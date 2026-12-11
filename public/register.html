@@ -2238,6 +2238,15 @@
             dobInput.max = new Date().toISOString().split('T')[0];
         }
 
+        function escapeHtmlReg(str) {
+            return String(str === null || str === undefined ? '' : str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
         async function loadDeploymentProjectContext() {
             const urlParams = new URLSearchParams(window.location.search);
             const projectSlug = urlParams.get('project');
@@ -2265,21 +2274,21 @@
                     nameEl.textContent = project.name;
                     let detailsHtml = '';
                     if (project.clientName) {
-                        detailsHtml += `<span class="tender-chip"><i data-lucide="shield" style="width:13px;height:13px;color:#818cf8;"></i> <strong>Client:</strong> ${project.clientName}</span>`;
+                        detailsHtml += `<span class="tender-chip"><i data-lucide="shield" style="width:13px;height:13px;color:#818cf8;"></i> <strong>Client:</strong> ${escapeHtmlReg(project.clientName)}</span>`;
                     }
                     if (project.location) {
-                        detailsHtml += `<span class="tender-chip"><i data-lucide="map-pin" style="width:13px;height:13px;color:#34d399;"></i> <strong>Location:</strong> ${project.location}</span>`;
+                        detailsHtml += `<span class="tender-chip"><i data-lucide="map-pin" style="width:13px;height:13px;color:#34d399;"></i> <strong>Location:</strong> ${escapeHtmlReg(project.location)}</span>`;
                     }
                     if (project.targetGuards > 0) {
-                        detailsHtml += `<span class="tender-chip"><i data-lucide="users" style="width:13px;height:13px;color:#f59e0b;"></i> <strong>Target Intake:</strong> ${project.targetGuards} Guards</span>`;
+                        detailsHtml += `<span class="tender-chip"><i data-lucide="users" style="width:13px;height:13px;color:#f59e0b;"></i> <strong>Target Intake:</strong> ${escapeHtmlReg(project.targetGuards)} Guards</span>`;
                     }
                     if (project.deadline) {
-                        detailsHtml += `<span class="tender-chip"><i data-lucide="calendar" style="width:13px;height:13px;color:#60a5fa;"></i> <strong>Deadline:</strong> ${project.deadline}</span>`;
+                        detailsHtml += `<span class="tender-chip"><i data-lucide="calendar" style="width:13px;height:13px;color:#60a5fa;"></i> <strong>Deadline:</strong> ${escapeHtmlReg(project.deadline)}</span>`;
                     }
                     detailsEl.innerHTML = detailsHtml;
 
                     if (project.instructions) {
-                        instEl.innerHTML = `<strong>Note:</strong> ${project.instructions}`;
+                        instEl.innerHTML = `<strong>Note:</strong> ${escapeHtmlReg(project.instructions)}`;
                         instEl.style.display = 'block';
                     }
 
@@ -2383,7 +2392,7 @@
                     const descEl = document.getElementById('success-description-text');
                     if (descEl) {
                         if (activeDeploymentProject) {
-                            descEl.innerHTML = `Your details and photo have been received for <strong>${activeDeploymentProject.name}</strong>.<br>Your profile has been linked to this deployment project and sent for office verification.`;
+                            descEl.innerHTML = `Your details and photo have been received for <strong>${escapeHtmlReg(activeDeploymentProject.name)}</strong>.<br>Your profile has been linked to this deployment project and sent for office verification.`;
                         } else {
                             descEl.innerHTML = `Your employee onboarding profile has been received and submitted to the office verification queue.`;
                         }

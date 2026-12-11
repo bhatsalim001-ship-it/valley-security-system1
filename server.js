@@ -11,16 +11,21 @@ const cookieParser = require('cookie-parser');
 const compression = require('compression');
 const sharp = require('sharp');
 const crypto = require('crypto');
+const security = require('./lib/security');
 
-// Load environment variables from .env file
+// Load environment variables from .env file (skip production DATABASE_URL in test isolation mode)
 const envPath = path.join(__dirname, '.env');
 if (fs.existsSync(envPath)) {
+  const isTestIsolation = process.env.VSA_TEST_MODE === '1' || process.env.NODE_ENV === 'test';
   const envContent = fs.readFileSync(envPath, 'utf8');
   envContent.split(/\r?\n/).forEach(line => {
     const parts = line.split('=');
     if (parts.length >= 2) {
       const key = parts[0].trim();
       const value = parts.slice(1).join('=').trim().replace(/^['"]|['"]$/g, '');
+      if (isTestIsolation && key === 'DATABASE_URL' && process.env.VSA_ALLOW_PROD_DB_IN_TEST !== 'true') {
+        return;
+      }
       if (key && !key.startsWith('#') && process.env[key] === undefined) {
         process.env[key] = value;
       }
@@ -90,12 +95,20 @@ const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '24h';
 const BCRYPT_COST = parseInt(process.env.BCRYPT_COST || '12', 10);
 const PORT = process.env.PORT || 3000;
 const NODE_ENV = process.env.NODE_ENV || 'development';
-const DB_PATH = path.join(__dirname, 'db.json');
-const PHOTOS_DB_PATH = path.join(__dirname, 'photos.json');
+const DB_PATH = (process.env.VSA_TEST_MODE === '1' && process.env.VSA_TEST_DB_PATH)
+  ? path.resolve(process.env.VSA_TEST_DB_PATH)
+  : path.join(__dirname, 'db.json');
+const PHOTOS_DB_PATH = (process.env.VSA_TEST_MODE === '1' && process.env.VSA_TEST_PHOTOS_PATH)
+  ? path.resolve(process.env.VSA_TEST_PHOTOS_PATH)
+  : path.join(__dirname, 'photos.json');
 
 let pool = null;
-const dbUrl = checkEnv('DATABASE_URL', { fallback: '' });
+const dbResolution = security.resolveDatabaseUrlForRuntime(process.env);
+const dbUrl = dbResolution.url;
 let usePostgres = dbUrl ? true : false;
+if (dbResolution.mode === 'isolated_test_fallback') {
+  console.log('🛡️ Test safety guard active: isolated local fallback database (production Neon DB protected).');
+}
 
 if (NODE_ENV === 'production') {
   if (!dbUrl) {
@@ -354,6 +367,13 @@ async function compressImageBase64(base64Str, width, height, fit = 'cover') {
     throw err;
   }
 
+  const magicCheck = security.validateImageMagicBytes(buffer, mimeType);
+  if (!magicCheck.valid) {
+    const err = new Error(magicCheck.reason || 'Invalid image file signature.');
+    err.statusCode = 400;
+    throw err;
+  }
+
   let metadata;
   try {
     metadata = await sharp(buffer).metadata();
@@ -462,6 +482,8 @@ app.use(cors({
       if (
         hostname === 'valleysecurityserviceagency.in' ||
         hostname === 'www.valleysecurityserviceagency.in' ||
+        hostname === 'valley-security-system1.onrender.com' ||
+        hostname === 'valley-security-system.onrender.com' ||
         hostname === renderHost ||
         hostname === 'localhost' ||
         hostname === '127.0.0.1'
@@ -489,6 +511,38 @@ app.use(compression());
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use(cookieParser());
+
+// SECURITY: Same-Origin CSRF guard for cookie-authenticated state-changing requests
+app.use((req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  const hasBearer = req.headers?.authorization && req.headers.authorization.startsWith('Bearer ');
+  if (!req.cookies?.auth_token || hasBearer) return next();
+
+  const sourceHeader = req.headers.origin || req.headers.referer;
+  if (!sourceHeader) return next();
+
+  try {
+    const srcHost = new URL(sourceHeader).hostname.toLowerCase();
+    const reqHost = String(req.headers.host || '').split(':')[0].toLowerCase();
+    const renderHost = (process.env.RENDER_EXTERNAL_HOSTNAME || '').toLowerCase();
+    const trustedHosts = new Set([
+      reqHost,
+      renderHost,
+      'valleysecurityserviceagency.in',
+      'www.valleysecurityserviceagency.in',
+      'valley-security-system1.onrender.com',
+      'valley-security-system.onrender.com',
+      'localhost',
+      '127.0.0.1'
+    ].filter(Boolean));
+    if (trustedHosts.has(srcHost) || allowedOrigins.includes(new URL(sourceHeader).origin)) {
+      return next();
+    }
+    return res.status(403).json({ success: false, error: 'CSRF validation failed: untrusted request origin.' });
+  } catch (e) {
+    return res.status(403).json({ success: false, error: 'CSRF validation failed: invalid origin header.' });
+  }
+});
 
 // SECURITY: HTTP Parameter Pollution (HPP) defense
 app.use((req, res, next) => {
@@ -535,7 +589,8 @@ app.use((req, res, next) => {
 // SECURITY: rate limiters
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,   // 15 minutes
-  max: 5,                     // 5 attempts per IP
+  max: 5,                     // 5 failed attempts per IP
+  skipSuccessfulRequests: true,
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, error: 'Too many authentication attempts. Try again in 15 minutes.' }
@@ -995,26 +1050,67 @@ function killSwitchMiddleware(req, res, next) {
 app.use(killSwitchMiddleware);
 
 // --------------------------------------------------------------------------
-// AUTHENTICATION MIDDLEWARE
+// AUTHENTICATION & RBAC MIDDLEWARE
 // --------------------------------------------------------------------------
-function authenticateToken(req, res, next) {
+async function resolveAuthenticatedUser(token) {
+  const verified = jwt.verify(token, JWT_SECRET);
+  let canonicalRole = security.normalizeRole(verified.role);
+
+  if (verified && verified.email) {
+    try {
+      let dbUserRow = null;
+      if (usePostgres && pool) {
+        const res = await pool.query('SELECT email, data, is_active FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1', [verified.email]).catch(async () => {
+          return await pool.query('SELECT email, data FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1', [verified.email]);
+        });
+        if (res.rows.length > 0) dbUserRow = res.rows[0];
+      } else {
+        const localDb = readLocalDb();
+        const found = (localDb.users || []).find(u => u.email && u.email.toLowerCase() === String(verified.email).toLowerCase());
+        if (found) dbUserRow = { email: found.email, data: { role: found.role, name: found.name, active: found.active }, is_active: found.active };
+      }
+
+      if (dbUserRow) {
+        const uData = typeof dbUserRow.data === 'string' ? JSON.parse(dbUserRow.data) : (dbUserRow.data || {});
+        if (dbUserRow.is_active === false || uData.active === false) {
+          const err = new Error('User account is deactivated.');
+          err.statusCode = 401;
+          throw err;
+        }
+        if (uData.role) {
+          canonicalRole = security.normalizeRole(uData.role);
+        }
+      }
+    } catch (lookupErr) {
+      if (lookupErr.statusCode === 401) throw lookupErr;
+    }
+  }
+
+  return {
+    ...verified,
+    role: verified.role || canonicalRole,
+    canonicalRole,
+    permissions: security.getPermissionsForRole(canonicalRole)
+  };
+}
+
+async function authenticateToken(req, res, next) {
   const token = req.cookies?.auth_token || (req.headers?.authorization && req.headers.authorization.startsWith('Bearer ') ? req.headers.authorization.slice(7) : null);
   if (!token) {
     return res.status(401).json({ success: false, error: 'Unauthorized: Session expired or missing' });
   }
 
   try {
-    const verified = jwt.verify(token, JWT_SECRET);
-    req.user = verified;
+    req.user = await resolveAuthenticatedUser(token);
     next();
   } catch (err) {
     res.clearCookie('auth_token');
-    return res.status(401).json({ success: false, error: 'Unauthorized: Invalid session' });
+    return res.status(401).json({ success: false, error: err.statusCode === 401 ? err.message : 'Unauthorized: Invalid session' });
   }
 }
 
-// Direct dynamic download routes for IUST contact files (Protected Admin Only)
-app.get('/IUST_Contacts.vcf', authenticateToken, async (req, res) => {
+// Direct dynamic download routes for IUST contact files (Protected Export Only)
+app.get('/IUST_Contacts.vcf', authenticateToken, security.requirePermission('employees:export'), async (req, res) => {
   try {
     res.setHeader('Content-Type', 'text/vcard; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="IUST_Contacts.vcf"');
@@ -1039,6 +1135,15 @@ app.get('/IUST_Contacts.vcf', authenticateToken, async (req, res) => {
       }
     });
 
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user?.email || 'unknown',
+      actorRole: req.user?.canonicalRole || 'ADMIN',
+      action: 'DATA_EXPORT_VCF',
+      targetType: 'employee_contacts',
+      details: `Exported IUST VCF contacts (${emps.length} records).`,
+      req
+    });
+
     return res.send(vcfContent);
   } catch (err) {
     console.error('VCF route error:', err);
@@ -1046,7 +1151,7 @@ app.get('/IUST_Contacts.vcf', authenticateToken, async (req, res) => {
   }
 });
 
-app.get('/IUST_Employees.csv', authenticateToken, async (req, res) => {
+app.get('/IUST_Employees.csv', authenticateToken, security.requirePermission('employees:export'), async (req, res) => {
   try {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="IUST_Employees.csv"');
@@ -1074,6 +1179,15 @@ app.get('/IUST_Employees.csv', authenticateToken, async (req, res) => {
         escapeCsvCell(e.currentAddress),
         escapeCsvCell(uploadLink)
       ].join(',') + '\n';
+    });
+
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user?.email || 'unknown',
+      actorRole: req.user?.canonicalRole || 'ADMIN',
+      action: 'DATA_EXPORT_CSV',
+      targetType: 'employee_contacts',
+      details: `Exported IUST Employees CSV (${emps.length} records).`,
+      req
     });
 
     return res.send(csvContent);
@@ -1306,16 +1420,29 @@ async function runImageMigration() {
 // --------------------------------------------------------------------------
 async function initDatabase() {
   if (!usePostgres || !pool) return;
-  try {
-    // Test if the connection works (database might be offline or incorrect credentials)
-    await pool.query('SELECT 1');
-    console.log('✅ PostgreSQL Connection Verified Online');
-  } catch (err) {
+  let connected = false;
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    try {
+      await pool.query('SELECT 1');
+      connected = true;
+      break;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < 4) {
+        const waitMs = attempt * 1500;
+        console.warn(`⚠️ PostgreSQL startup probe attempt ${attempt}/4 failed (${err.message}). Retrying in ${waitMs}ms...`);
+        await new Promise(r => setTimeout(r, waitMs));
+      }
+    }
+  }
+  if (!connected) {
     console.warn('⚠️ PostgreSQL is offline/unreachable. Falling back to local db.json database.');
-    console.warn(`Reason: ${err.message}`);
+    console.warn(`Reason: ${lastErr ? lastErr.message : 'unknown'}`);
     usePostgres = false;
     return;
   }
+  console.log('✅ PostgreSQL Connection Verified Online');
 
   try {
     await pool.query(`
@@ -1371,9 +1498,13 @@ async function initDatabase() {
         email TEXT UNIQUE NOT NULL,
         password TEXT NOT NULL,
         data JSONB,
+        is_active BOOLEAN DEFAULT TRUE,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       )
     `);
+    await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE`);
+
+    await security.initSecuritySchema(pool);
 
     await pool.query(`
       CREATE TABLE IF NOT EXISTS settings (
@@ -1772,100 +1903,31 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
       compressedPhoto = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
     }
 
-    // Check for existing employee strictly by normalized mobile number (last 10 digits)
+    // Detect existing employee mobile matches strictly as non-destructive duplicate signals
     const lastTen = cleanMobile.length >= 10 ? cleanMobile.slice(-10) : cleanMobile;
-
-    let existingEmpId = null;
-    let existingEmpData = null;
+    let duplicateMatchIds = [];
 
     if (usePostgres && pool) {
       const dupRes = await pool.query(
-        `SELECT id, data FROM employees 
-         WHERE right(regexp_replace(data->>'mobile', '[^0-9]', '', 'g'), 10) = $1
-         AND (data->>'status') <> 'Rejected'
-         LIMIT 1`,
+        `SELECT id FROM employees 
+         WHERE right(regexp_replace(COALESCE(data->>'mobile', ''), '[^0-9]', '', 'g'), 10) = $1
+         AND COALESCE(data->>'status', '') <> 'Rejected'
+         LIMIT 10`,
         [lastTen]
       );
-      if (dupRes.rows.length > 0) {
-        existingEmpId = dupRes.rows[0].id;
-        existingEmpData = typeof dupRes.rows[0].data === 'string' ? JSON.parse(dupRes.rows[0].data) : dupRes.rows[0].data;
-      }
+      duplicateMatchIds = dupRes.rows.map(r => r.id);
     } else if (db && Array.isArray(db.employees)) {
-      const dupLocal = db.employees.find(
-        e => {
+      duplicateMatchIds = db.employees
+        .filter(e => {
           const m = String(e.mobile || '').replace(/\D/g, '');
           const mobMatch = m.length >= 5 && m.slice(-10) === lastTen;
           return mobMatch && e.status !== 'Rejected';
-        }
-      );
-      if (dupLocal) {
-        existingEmpId = dupLocal.id;
-        existingEmpData = dupLocal;
-      }
+        })
+        .slice(0, 10)
+        .map(e => e.id);
     }
 
-    // --- CASE A: EXISTING EMPLOYEE FOUND -> MERGE DATA & UPDATE PHOTO ---
-    if (existingEmpId && existingEmpData) {
-      existingEmpData.name = sanitizedName || existingEmpData.name;
-      existingEmpData.mobile = mobile || existingEmpData.mobile;
-      if (sanitizedGuardian) {
-        existingEmpData.fatherName = sanitizedGuardian;
-        existingEmpData.guardianName = sanitizedGuardian;
-      }
-      if (relationType) existingEmpData.relationType = relationType;
-      if (dob) existingEmpData.dob = dob;
-      if (validBlood) existingEmpData.bloodGroup = validBlood;
-      if (validGender) existingEmpData.gender = validGender;
-      if (validDept) existingEmpData.department = validDept;
-      if (validDesig) existingEmpData.designation = validDesig;
-      if (sanitizedAddress) {
-        existingEmpData.currentAddress = sanitizedAddress;
-        existingEmpData.permanentAddress = sanitizedAddress;
-      }
-      if (matchedProject) {
-        existingEmpData.deployment_project_id = matchedProject.id;
-        existingEmpData.deployment_project_name = matchedProject.name;
-        existingEmpData.deployment_project_slug = matchedProject.slug;
-      }
-      existingEmpData.photoStatus = 'Available';
-      existingEmpData.documents = existingEmpData.documents || {};
-      existingEmpData.documents.photo = `/api/employees/${existingEmpId}/photo`;
-      existingEmpData.updatedAt = new Date().toISOString();
-
-      if (usePostgres && pool) {
-        await pool.query(
-          `INSERT INTO employee_photos (employee_id, photo, signature) VALUES ($1, $2, '')
-           ON CONFLICT (employee_id) DO UPDATE SET photo = EXCLUDED.photo, updated_at = NOW()`,
-          [existingEmpId, compressedPhoto]
-        );
-        await pool.query('UPDATE employees SET data = $1 WHERE id = $2', [JSON.stringify(existingEmpData), existingEmpId]);
-      } else {
-        const photosDb = readPhotosDb();
-        const existingSig = (photosDb[existingEmpId] && photosDb[existingEmpId].signature) || (existingEmpData.documents && existingEmpData.documents.signature) || "";
-        photosDb[existingEmpId] = { photo: compressedPhoto, signature: existingSig };
-        writePhotosDb(photosDb);
-
-        const idx = db.employees.findIndex(e => e.id === existingEmpId);
-        if (idx !== -1) {
-          db.employees[idx] = existingEmpData;
-          writeLocalDb(db);
-        }
-      }
-      invalidateEmployeeMediaCache(existingEmpId);
-
-      await recordNotification('RECORD_MERGED', existingEmpId, existingEmpData.name, existingEmpData.department, `Form & photo submitted by ${existingEmpData.name} (${existingEmpId}) merged into existing card.`);
-
-      console.log(`✅ Registration merged into existing employee record: ${existingEmpId} (${existingEmpData.name})`);
-      return res.json({
-        success: true,
-        merged: true,
-        employeeId: existingEmpId,
-        projectName: matchedProject ? matchedProject.name : null,
-        message: `Your details and photo have been updated for ${existingEmpData.name} (${existingEmpId}).`
-      });
-    }
-
-    // --- CASE B: NEW EMPLOYEE -> CREATE NEW RECORD ---
+    // --- CREATE PENDING INTAKE RECORD (NEVER OVERWRITE ACTIVE EMPLOYEES UNAUTHENTICATED) ---
     let nextNum = 1001;
     let allIds = [];
 
@@ -1906,6 +1968,9 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
       joiningDate: new Date().toISOString().substring(0, 10),
       cardValidity: 3,
       secureToken,
+      duplicateFlag: duplicateMatchIds.length > 0,
+      duplicateMatchIds,
+      submittedVia: 'public_register',
       emergencyContactName: sanitizedGuardian,
       emergencyContactRelation: relationType,
       emergencyContactMobile: mobile,
@@ -1937,6 +2002,27 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
     if (empData && empData.secureToken) {
       employeeTokenMemoryCache.set(empId, empData.secureToken);
     }
+
+    if (duplicateMatchIds.length > 0) {
+      await recordNotification(
+        'DUPLICATE_REGISTRATION_FLAGGED',
+        empId,
+        sanitizedName,
+        validDept,
+        `New submission ${empId} (${sanitizedName}) matches mobile on ${duplicateMatchIds.join(', ')}. Queued as Pending for admin review.`
+      );
+    }
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: 'public-portal',
+      actorRole: 'PUBLIC',
+      action: duplicateMatchIds.length > 0 ? 'PUBLIC_REGISTER_DUPLICATE_FLAG' : 'PUBLIC_REGISTER_CREATED',
+      targetType: 'employee',
+      targetId: empId,
+      details: duplicateMatchIds.length > 0
+        ? `Public registration queued as Pending (${empId}) with duplicate mobile flag matching [${duplicateMatchIds.join(', ')}].`
+        : `Public registration queued as Pending (${empId}).`,
+      req
+    });
 
     const notifMsg = matchedProject 
       ? `New deployment candidate ${sanitizedName} (${empId}) registered for project ${matchedProject.name}.`
@@ -2195,7 +2281,7 @@ async function recordNotification(type, empId, empName, dept, message) {
 }
 
 // GET /api/notifications - Get unread & recent notifications for admin dashboard
-app.get('/api/notifications', authenticateToken, apiLimiter, async (req, res) => {
+app.get('/api/notifications', authenticateToken, security.requirePermission('employees:read'), apiLimiter, async (req, res) => {
   try {
     let notifications = [];
     if (usePostgres && pool) {
@@ -2214,7 +2300,7 @@ app.get('/api/notifications', authenticateToken, apiLimiter, async (req, res) =>
 });
 
 // POST /api/notifications/mark-read - Mark all as read
-app.post('/api/notifications/mark-read', authenticateToken, apiLimiter, async (req, res) => {
+app.post('/api/notifications/mark-read', authenticateToken, security.requirePermission('employees:read'), apiLimiter, async (req, res) => {
   try {
     if (usePostgres && pool) {
       await pool.query('UPDATE activity_notifications SET is_read = TRUE WHERE is_read = FALSE');
@@ -2229,8 +2315,8 @@ app.post('/api/notifications/mark-read', authenticateToken, apiLimiter, async (r
   }
 });
 
-// PROTECTED API VCF DOWNLOAD (Admin Only)
-app.get('/api/public/iust-vcf', authenticateToken, async (req, res) => {
+// PROTECTED API VCF DOWNLOAD (Export Permission Required)
+app.get('/api/public/iust-vcf', authenticateToken, security.requirePermission('employees:export'), async (req, res) => {
   try {
     res.setHeader('Content-Type', 'text/vcard; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="IUST_Contacts.vcf"');
@@ -2255,6 +2341,15 @@ app.get('/api/public/iust-vcf', authenticateToken, async (req, res) => {
       }
     });
 
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user?.email || 'unknown',
+      actorRole: req.user?.canonicalRole || 'ADMIN',
+      action: 'DATA_EXPORT_VCF',
+      targetType: 'employee_contacts',
+      details: `Exported /api/public/iust-vcf (${emps.length} records).`,
+      req
+    });
+
     return res.send(vcfContent);
   } catch (err) {
     console.error('API VCF error:', err);
@@ -2262,8 +2357,8 @@ app.get('/api/public/iust-vcf', authenticateToken, async (req, res) => {
   }
 });
 
-// PROTECTED API CSV DOWNLOAD (Admin Only)
-app.get('/api/public/iust-csv', authenticateToken, async (req, res) => {
+// PROTECTED API CSV DOWNLOAD (Export Permission Required)
+app.get('/api/public/iust-csv', authenticateToken, security.requirePermission('employees:export'), async (req, res) => {
   try {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="IUST_Employees.csv"');
@@ -2291,6 +2386,15 @@ app.get('/api/public/iust-csv', authenticateToken, async (req, res) => {
         escapeCsvCell(e.currentAddress),
         escapeCsvCell(uploadLink)
       ].join(',') + '\n';
+    });
+
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user?.email || 'unknown',
+      actorRole: req.user?.canonicalRole || 'ADMIN',
+      action: 'DATA_EXPORT_CSV',
+      targetType: 'employee_contacts',
+      details: `Exported /api/public/iust-csv (${emps.length} records).`,
+      req
     });
 
     return res.send(csvContent);
@@ -2331,14 +2435,35 @@ app.post('/api/login', authLimiter, async (req, res) => {
 
     if (usePostgres && pool) {
       try {
-        const dbRes = await pool.query('SELECT * FROM users WHERE email = $1', [emailTrim]);
+        const dbRes = await pool.query('SELECT * FROM users WHERE LOWER(email) = LOWER($1)', [emailTrim]);
         if (dbRes.rows.length > 0) {
           const dbUser = dbRes.rows[0];
+          const uData = typeof dbUser.data === 'string' ? JSON.parse(dbUser.data) : (dbUser.data || {});
           const passMatch = await bcrypt.compare(password, dbUser.password);
           if (passMatch) {
+            if (dbUser.is_active === false || uData.active === false) {
+              await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+                actorEmail: emailTrim,
+                actorRole: security.normalizeRole(uData?.role),
+                action: 'AUTH_LOGIN_DISABLED_ACCOUNT',
+                targetType: 'user',
+                targetId: String(dbUser.id),
+                details: `Blocked login attempt for disabled user ${emailTrim}.`,
+                req
+              });
+              return res.status(403).json({ success: false, error: 'Account has been deactivated by administrator.' });
+            }
             authSuccess = true;
-            const uData = typeof dbUser.data === 'string' ? JSON.parse(dbUser.data) : dbUser.data;
-            userRecord = { email: dbUser.email, name: uData?.name || 'Admin', role: uData?.role || 'admin' };
+            const rawRole = uData?.role || 'admin';
+            const canonicalRole = security.normalizeRole(rawRole);
+            userRecord = {
+              id: dbUser.id,
+              email: dbUser.email,
+              name: uData?.name || 'Admin',
+              role: rawRole,
+              canonicalRole,
+              permissions: security.getPermissionsForRole(canonicalRole)
+            };
           }
         }
       } catch (err) {
@@ -2352,7 +2477,7 @@ app.post('/api/login', authLimiter, async (req, res) => {
     if (shouldRunFallback) {
       // Local DB Fallback (ONLY used if PostgreSQL is offline/disabled)
       const localDb = readLocalDb();
-      const localUser = localDb.users.find(u => u.email === emailTrim);
+      const localUser = (localDb.users || []).find(u => u.email && u.email.toLowerCase() === emailTrim);
       if (localUser) {
         let passMatch = false;
         if (localUser.password.startsWith('$2')) {
@@ -2367,8 +2492,19 @@ app.post('/api/login', authLimiter, async (req, res) => {
         }
 
         if (passMatch) {
+          if (localUser.active === false) {
+            return res.status(403).json({ success: false, error: 'Account has been deactivated by administrator.' });
+          }
           authSuccess = true;
-          userRecord = { email: localUser.email, name: localUser.name, role: localUser.role };
+          const canonicalRole = security.normalizeRole(localUser.role);
+          userRecord = {
+            id: localUser.id || 1,
+            email: localUser.email,
+            name: localUser.name,
+            role: localUser.role,
+            canonicalRole,
+            permissions: security.getPermissionsForRole(canonicalRole)
+          };
         }
       }
     }
@@ -2385,6 +2521,16 @@ app.post('/api/login', authLimiter, async (req, res) => {
         maxAge: 24 * 60 * 60 * 1000 // 24 hours
       });
 
+      await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+        actorEmail: userRecord.email,
+        actorRole: userRecord.canonicalRole,
+        action: 'AUTH_LOGIN_SUCCESS',
+        targetType: 'user',
+        targetId: String(userRecord.id || userRecord.email),
+        details: `Successful login as ${userRecord.canonicalRole}.`,
+        req
+      });
+
       return res.json({
         success: true,
         user: userRecord,
@@ -2392,6 +2538,15 @@ app.post('/api/login', authLimiter, async (req, res) => {
       });
     } else {
       recordFailedAttempt(emailTrim);
+      await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+        actorEmail: emailTrim,
+        actorRole: 'ANONYMOUS',
+        action: 'AUTH_LOGIN_FAILED',
+        targetType: 'user',
+        targetId: emailTrim,
+        details: 'Failed password login attempt.',
+        req
+      });
       // Generic error – do not reveal which field was wrong
       return res.status(401).json({ success: false, error: 'Invalid email or password.' });
     }
@@ -2405,6 +2560,242 @@ app.post('/api/login', authLimiter, async (req, res) => {
 app.post('/api/logout', (req, res) => {
   res.clearCookie('auth_token');
   res.json({ success: true, message: 'Logged out successfully' });
+});
+
+// 2B. Current Authenticated User Identity & Permissions
+app.get('/api/me', authenticateToken, (req, res) => {
+  return res.json({
+    success: true,
+    user: {
+      id: req.user.id || null,
+      email: req.user.email || '',
+      name: req.user.name || 'User',
+      role: req.user.canonicalRole || security.normalizeRole(req.user.role),
+      canonicalRole: req.user.canonicalRole || security.normalizeRole(req.user.role),
+      permissions: req.user.permissions || security.getPermissionsForRole(req.user.role)
+    }
+  });
+});
+
+// 2C. RBAC Roles Matrix (SUPER_ADMIN Only)
+app.get('/api/roles', authenticateToken, security.requirePermission('users:manage'), (req, res) => {
+  return res.json({
+    success: true,
+    roles: Object.values(security.CANONICAL_ROLES)
+  });
+});
+
+// 2D. User Management API (SUPER_ADMIN Only)
+app.get('/api/users', authenticateToken, security.requirePermission('users:manage'), async (req, res) => {
+  try {
+    let users = [];
+    if (usePostgres && pool) {
+      const dbRes = await pool.query('SELECT id, email, data, is_active, created_at FROM users ORDER BY id ASC');
+      users = dbRes.rows.map(r => {
+        const d = typeof r.data === 'string' ? JSON.parse(r.data) : (r.data || {});
+        const role = security.normalizeRole(d.role || 'VIEWER');
+        return {
+          id: r.id,
+          email: r.email,
+          name: d.name || r.email,
+          role,
+          active: r.is_active !== false && d.active !== false,
+          createdAt: r.created_at
+        };
+      });
+    } else {
+      const db = readLocalDb();
+      users = (db.users || []).map((u, idx) => ({
+        id: u.id || idx + 1,
+        email: u.email,
+        name: u.name || u.email,
+        role: security.normalizeRole(u.role || 'VIEWER'),
+        active: u.active !== false,
+        createdAt: u.createdAt || null
+      }));
+    }
+    return res.json({ success: true, users });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: 'Failed to load users.' });
+  }
+});
+
+app.post('/api/users', authenticateToken, security.requirePermission('users:manage'), async (req, res) => {
+  try {
+    const { email, name, password, role } = req.body || {};
+    if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      return res.status(400).json({ success: false, error: 'Valid email is required.' });
+    }
+    if (typeof password !== 'string' || password.length < 10) {
+      return res.status(400).json({ success: false, error: 'Password must be at least 10 characters long.' });
+    }
+    const canonicalRole = security.CANONICAL_ROLES[security.normalizeRole(role)] ? security.normalizeRole(role) : null;
+    if (!role || !canonicalRole) {
+      return res.status(400).json({ success: false, error: 'Invalid role specified.' });
+    }
+
+    const emailTrim = email.trim().toLowerCase();
+    const safeName = String(name || emailTrim.split('@')[0]).trim().slice(0, 120);
+    const hash = await bcrypt.hash(password, BCRYPT_COST);
+    let createdUser = null;
+
+    if (usePostgres && pool) {
+      const existing = await pool.query('SELECT id FROM users WHERE LOWER(email) = LOWER($1)', [emailTrim]);
+      if (existing.rows.length > 0) {
+        return res.status(409).json({ success: false, error: 'User with this email already exists.' });
+      }
+      const userData = { name: safeName, role: canonicalRole, active: true, createdAt: new Date().toISOString() };
+      const ins = await pool.query(
+        'INSERT INTO users (email, password, data, is_active) VALUES ($1, $2, $3, TRUE) RETURNING id, email, created_at',
+        [emailTrim, hash, JSON.stringify(userData)]
+      );
+      createdUser = { id: ins.rows[0].id, email: ins.rows[0].email, name: safeName, role: canonicalRole, active: true, createdAt: ins.rows[0].created_at };
+    } else {
+      const db = readLocalDb();
+      db.users = db.users || [];
+      if (db.users.some(u => u.email && u.email.toLowerCase() === emailTrim)) {
+        return res.status(409).json({ success: false, error: 'User with this email already exists.' });
+      }
+      const nextId = db.users.reduce((m, u) => Math.max(m, Number(u.id) || 0), 0) + 1;
+      createdUser = { id: nextId, email: emailTrim, name: safeName, role: canonicalRole, active: true, createdAt: new Date().toISOString() };
+      db.users.push({ ...createdUser, password: hash });
+      writeLocalDb(db);
+    }
+
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user.email || 'admin',
+      actorRole: req.user.canonicalRole,
+      action: 'USER_CREATED',
+      targetType: 'user',
+      targetId: String(createdUser.id),
+      details: `Created user ${emailTrim} with role ${canonicalRole}.`,
+      req
+    });
+
+    return res.status(201).json({ success: true, user: createdUser });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: 'Failed to create user.' });
+  }
+});
+
+app.put('/api/users/:id/role', authenticateToken, security.requirePermission('users:manage'), async (req, res) => {
+  try {
+    const targetId = req.params.id;
+    const requestedRole = String(req.body?.role || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+    if (!security.CANONICAL_ROLES[requestedRole]) {
+      return res.status(400).json({ success: false, error: 'Invalid RBAC role.' });
+    }
+
+    if (usePostgres && pool) {
+      const cur = await pool.query('SELECT id, email, data FROM users WHERE id::text = $1', [String(targetId)]);
+      if (cur.rows.length === 0) return res.status(404).json({ success: false, error: 'User not found.' });
+      const row = cur.rows[0];
+      if (req.user.email && row.email.toLowerCase() === req.user.email.toLowerCase() && requestedRole !== 'SUPER_ADMIN') {
+        return res.status(400).json({ success: false, error: 'Cannot demote your own active SUPER_ADMIN session.' });
+      }
+      const uData = typeof row.data === 'string' ? JSON.parse(row.data) : (row.data || {});
+      uData.role = requestedRole;
+      await pool.query('UPDATE users SET data = $1 WHERE id = $2', [JSON.stringify(uData), row.id]);
+    } else {
+      const db = readLocalDb();
+      const idx = (db.users || []).findIndex(u => String(u.id || '') === String(targetId));
+      if (idx === -1) return res.status(404).json({ success: false, error: 'User not found.' });
+      if (req.user.email && db.users[idx].email.toLowerCase() === req.user.email.toLowerCase() && requestedRole !== 'SUPER_ADMIN') {
+        return res.status(400).json({ success: false, error: 'Cannot demote your own active SUPER_ADMIN session.' });
+      }
+      db.users[idx].role = requestedRole;
+      writeLocalDb(db);
+    }
+
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user.email || 'admin',
+      actorRole: req.user.canonicalRole,
+      action: 'USER_ROLE_CHANGED',
+      targetType: 'user',
+      targetId: String(targetId),
+      details: `Updated user #${targetId} role to ${requestedRole}.`,
+      req
+    });
+
+    return res.json({ success: true, role: requestedRole });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: 'Failed to update user role.' });
+  }
+});
+
+app.put('/api/users/:id/status', authenticateToken, security.requirePermission('users:manage'), async (req, res) => {
+  try {
+    const targetId = req.params.id;
+    const active = req.body?.active !== false && req.body?.active !== 'false';
+
+    if (usePostgres && pool) {
+      const cur = await pool.query('SELECT id, email, data FROM users WHERE id::text = $1', [String(targetId)]);
+      if (cur.rows.length === 0) return res.status(404).json({ success: false, error: 'User not found.' });
+      const row = cur.rows[0];
+      if (!active && req.user.email && row.email.toLowerCase() === req.user.email.toLowerCase()) {
+        return res.status(400).json({ success: false, error: 'Cannot deactivate your own active session.' });
+      }
+      const uData = typeof row.data === 'string' ? JSON.parse(row.data) : (row.data || {});
+      uData.active = active;
+      await pool.query('UPDATE users SET data = $1, is_active = $2 WHERE id = $3', [JSON.stringify(uData), active, row.id]);
+    } else {
+      const db = readLocalDb();
+      const idx = (db.users || []).findIndex(u => String(u.id || '') === String(targetId));
+      if (idx === -1) return res.status(404).json({ success: false, error: 'User not found.' });
+      if (!active && req.user.email && db.users[idx].email.toLowerCase() === req.user.email.toLowerCase()) {
+        return res.status(400).json({ success: false, error: 'Cannot deactivate your own active session.' });
+      }
+      db.users[idx].active = active;
+      writeLocalDb(db);
+    }
+
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user.email || 'admin',
+      actorRole: req.user.canonicalRole,
+      action: active ? 'USER_ACTIVATED' : 'USER_DEACTIVATED',
+      targetType: 'user',
+      targetId: String(targetId),
+      details: `${active ? 'Activated' : 'Deactivated'} user #${targetId}.`,
+      req
+    });
+
+    return res.json({ success: true, active });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: 'Failed to update user status.' });
+  }
+});
+
+// 2E. Immutable Audit Log Feed (SUPER_ADMIN / ADMIN)
+app.get('/api/audit-logs', authenticateToken, security.requirePermission('audit:read'), async (req, res) => {
+  try {
+    const limit = Math.min(200, Math.max(1, parseInt(req.query.limit || '100', 10) || 100));
+    const offset = Math.max(0, parseInt(req.query.offset || '0', 10) || 0);
+    const actionFilter = req.query.action ? String(req.query.action).trim() : null;
+
+    if (usePostgres && pool) {
+      const params = [];
+      let where = '';
+      if (actionFilter) {
+        params.push(actionFilter);
+        where = `WHERE action = $${params.length}`;
+      }
+      const totalRes = await pool.query(`SELECT COUNT(*)::int AS total FROM audit_logs ${where}`, params);
+      params.push(limit, offset);
+      const rowsRes = await pool.query(
+        `SELECT id, timestamp, admin_email, actor_role, action, target_type, target_id, details, ip_address, metadata
+         FROM audit_logs ${where} ORDER BY timestamp DESC, id DESC LIMIT $${params.length - 1} OFFSET $${params.length}`,
+        params
+      );
+      return res.json({ success: true, total: totalRes.rows[0].total, logs: rowsRes.rows });
+    } else {
+      const db = readLocalDb();
+      let logs = Array.isArray(db.audit_logs) ? db.audit_logs : [];
+      if (actionFilter) logs = logs.filter(l => l.action === actionFilter);
+      return res.json({ success: true, total: logs.length, logs: logs.slice(offset, offset + limit) });
+    }
+  } catch (err) {
+    return res.status(500).json({ success: false, error: 'Failed to retrieve audit logs.' });
+  }
 });
 
 // Google Authentication Helper Function
@@ -2475,17 +2866,18 @@ app.post('/api/auth/google-login', authLimiter, async (req, res) => {
       return res.status(401).json({ success: false, error: 'Access Denied: Google email is not verified.' });
     }
 
-    // Restrict access to exactly vllscrtservice@gmail.com
+    // Restrict access to authorized Google account
     const allowedEmail = 'vllscrtservice@gmail.com';
     if (payload.email !== allowedEmail) {
       return res.status(403).json({ success: false, error: `Access Denied: Unauthorized Google account (${payload.email}).` });
     }
 
-    // Setup session identical to normal login
     const userRecord = {
       email: payload.email,
       name: payload.name || 'Salim Bhat',
-      role: 'admin'
+      role: 'SUPER_ADMIN',
+      canonicalRole: 'SUPER_ADMIN',
+      permissions: security.getPermissionsForRole('SUPER_ADMIN')
     };
 
     const sessionToken = jwt.sign(userRecord, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
@@ -2494,6 +2886,16 @@ app.post('/api/auth/google-login', authLimiter, async (req, res) => {
       secure: NODE_ENV === 'production',
       sameSite: 'strict',
       maxAge: 24 * 60 * 60 * 1000 // 24 hours
+    });
+
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: userRecord.email,
+      actorRole: 'SUPER_ADMIN',
+      action: 'AUTH_GOOGLE_LOGIN_SUCCESS',
+      targetType: 'user',
+      targetId: userRecord.email,
+      details: 'Authenticated via Google OAuth.',
+      req
     });
 
     return res.json({
@@ -2509,13 +2911,14 @@ app.post('/api/auth/google-login', authLimiter, async (req, res) => {
 });
 
 
-// Helper to check if current request has a valid Admin session cookie or Bearer token
+// Helper to check if current request has an authenticated session cookie or Bearer token
 function isAdmin(req) {
   const token = req.cookies?.auth_token || (req.headers?.authorization && req.headers.authorization.startsWith('Bearer ') ? req.headers.authorization.slice(7) : null);
   if (!token) return false;
   try {
     const verified = jwt.verify(token, JWT_SECRET);
-    req.user = verified;
+    const canonicalRole = security.normalizeRole(verified.role);
+    req.user = { ...verified, canonicalRole, permissions: security.getPermissionsForRole(canonicalRole) };
     return true;
   } catch (err) {
     return false;
@@ -2524,7 +2927,18 @@ function isAdmin(req) {
 
 // Helper to verify if the request has access to the employee's photo/signature
 async function verifyImageAccess(req, res, empId) {
-  if (isAdmin(req)) return true;
+  const token = req.cookies?.auth_token || (req.headers?.authorization && req.headers.authorization.startsWith('Bearer ') ? req.headers.authorization.slice(7) : null);
+  if (token) {
+    try {
+      const authedUser = await resolveAuthenticatedUser(token);
+      if (authedUser && security.hasPermission(authedUser.canonicalRole, 'employees:read')) {
+        req.user = authedUser;
+        return true;
+      }
+    } catch (_) {
+      // Stale/revoked JWT must not crash QR token verification fallback
+    }
+  }
 
   const queryToken = req.query.token;
   if (typeof queryToken === 'string' && queryToken.length > 0) {
@@ -2592,12 +3006,12 @@ app.get('/api/employees/:id/photo', async (req, res) => {
         res.setHeader('Content-Type', 'image/svg+xml');
         res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
         res.setHeader('X-Content-Type-Options', 'nosniff');
-        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.setHeader('Cache-Control', 'private, max-age=300');
         return res.send(defaultAvatarSvg);
       }
       res.setHeader('Content-Type', cached.mimeType);
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Cache-Control', 'private, max-age=300');
       return res.send(cached.buffer);
     }
 
@@ -2622,7 +3036,7 @@ app.get('/api/employees/:id/photo', async (req, res) => {
       res.setHeader('Content-Type', 'image/svg+xml');
       res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Cache-Control', 'private, max-age=300');
       return res.send(defaultAvatarSvg);
     }
 
@@ -2645,7 +3059,7 @@ app.get('/api/employees/:id/photo', async (req, res) => {
 
     res.setHeader('Content-Type', mimeType);
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'public, max-age=86400'); // Cache for 24 hours
+    res.setHeader('Cache-Control', 'private, max-age=300'); // Cache for 24 hours
     return res.send(buffer);
   } catch (e) {
     console.error('Error serving photo:', e);
@@ -2666,7 +3080,7 @@ app.get('/api/employees/default-avatar.svg', (req, res) => {
   res.setHeader('Content-Type', 'image/svg+xml');
   res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.setHeader('Cache-Control', 'private, max-age=300');
   return res.send(defaultAvatarSvg);
 });
 
@@ -2699,7 +3113,7 @@ app.get('/api/employees/:id/signature', async (req, res) => {
       }
       res.setHeader('Content-Type', cached.mimeType);
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Cache-Control', 'private, max-age=300');
       return res.send(cached.buffer);
     }
 
@@ -2740,7 +3154,7 @@ app.get('/api/employees/:id/signature', async (req, res) => {
 
     res.setHeader('Content-Type', mimeType);
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'public, max-age=86400'); // Cache for 24 hours
+    res.setHeader('Cache-Control', 'private, max-age=300'); // Cache for 24 hours
     return res.send(buffer);
   } catch (e) {
     console.error('Error serving signature:', e);
@@ -2778,8 +3192,21 @@ app.get('/api/employees/:id', async (req, res) => {
       return res.status(404).json({ error: 'Employee not found.' });
     }
 
-    const adminSession = isAdmin(req);
-    // Security Check: If requester is not an admin, they must provide the correct non-empty secureToken
+    let adminSession = false;
+    const rawSessionToken = req.cookies?.auth_token || (req.headers?.authorization && req.headers.authorization.startsWith('Bearer ') ? req.headers.authorization.slice(7) : null);
+    if (rawSessionToken) {
+      try {
+        req.user = await resolveAuthenticatedUser(rawSessionToken);
+        adminSession = security.hasPermission(req.user.canonicalRole, 'employees:read');
+      } catch (authErr) {
+        if (!token) {
+          res.clearCookie('auth_token');
+          return res.status(401).json({ error: authErr.message || 'Unauthorized: Invalid session.' });
+        }
+      }
+    }
+
+    // Security Check: If requester is not an authenticated staff role, verify QR secureToken
     if (!adminSession) {
       if (!timingSafeTokenMatch(empData.secureToken, token)) {
         return res.status(401).json({ error: 'Unauthorized: Invalid verification token.' });
@@ -2825,7 +3252,8 @@ app.get('/api/employees/:id', async (req, res) => {
       });
     }
 
-    return res.json(responseData);
+    const maskedOrFull = security.maskEmployeeRecord(responseData, req.user.canonicalRole, { includeFullSensitive: true });
+    return res.json(maskedOrFull);
   } catch (e) {
     console.error(e);
     return res.status(500).json({ error: 'Failed to retrieve employee.' });
@@ -2861,6 +3289,8 @@ app.get('/api/health', async (req, res) => {
     status: 'ok',
     uptime: uptimeSeconds,
     database: dbStatus,
+    databaseMode: usePostgres ? 'postgres' : (dbResolution?.mode || 'local_json_fallback'),
+    ...(NODE_ENV === 'production' && !usePostgres ? { productionWarning: 'CRITICAL: Production instance running on ephemeral local_json_fallback instead of PostgreSQL.' } : {}),
     timestamp: new Date().toISOString()
   });
 });
@@ -2868,7 +3298,7 @@ app.get('/api/health', async (req, res) => {
 
 
 // 4. Employee GET Directory List (Supports pagination, search, filtering, and summary projection)
-app.get('/api/employees', authenticateToken, async (req, res) => {
+app.get('/api/employees', authenticateToken, security.requirePermission('employees:read'), async (req, res) => {
   try {
     const pageParam = req.query.page ? parseInt(req.query.page, 10) : null;
     const limitParam = req.query.limit ? parseInt(req.query.limit, 10) : null;
@@ -2965,7 +3395,7 @@ app.get('/api/employees', authenticateToken, async (req, res) => {
       totalCount = emps.length;
     }
 
-    // Process security tokens and field projections
+    // Process security tokens, field projections & mask sensitive PII in directory lists
     const processedEmps = emps.map(emp => {
       if (emp && emp.id && emp.secureToken) {
         employeeTokenMemoryCache.set(emp.id, emp.secureToken);
@@ -2997,7 +3427,7 @@ app.get('/api/employees', authenticateToken, async (req, res) => {
           responseData.documents.signature = `${responseData.documents.signature}?token=${responseData.secureToken}`;
         }
       }
-      return responseData;
+      return security.maskEmployeeRecord(responseData, req.user?.canonicalRole, { includeFullSensitive: false });
     });
 
     res.setHeader('X-Total-Count', String(totalCount));
@@ -3019,7 +3449,7 @@ app.get('/api/employees', authenticateToken, async (req, res) => {
 });
 
 // 5. Employee Create Profile
-app.post('/api/employees', authenticateToken, async (req, res) => {
+app.post('/api/employees', authenticateToken, security.requirePermission('employees:create'), async (req, res) => {
   const newEmp = req.body;
   if (!newEmp || !newEmp.name || typeof newEmp.name !== 'string' || !newEmp.name.trim()) {
     return res.status(400).json({ error: 'Employee name is required.' });
@@ -3092,14 +3522,23 @@ app.post('/api/employees', authenticateToken, async (req, res) => {
       employeeTokenMemoryCache.set(newEmp.id, newEmp.secureToken);
     }
 
-    // Trigger Telegram alert for Admin Dashboard creation
+    // Trigger notification and audit log
     await recordNotification(
       'NEW_EMPLOYEE_ADDED',
       newEmp.id,
       newEmp.name,
       newEmp.department || 'General',
-      `New employee created via Admin Dashboard by admin.`
+      `New employee created via Admin Dashboard by ${req.user?.email || 'admin'}.`
     );
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user?.email || 'admin',
+      actorRole: req.user?.canonicalRole || 'ADMIN',
+      action: 'EMPLOYEE_CREATED',
+      targetType: 'employee',
+      targetId: newEmp.id,
+      details: `Created employee ${newEmp.name} (${newEmp.id}).`,
+      req
+    });
 
     // Dynamic token append for response
     const responseData = JSON.parse(JSON.stringify(newEmp));
@@ -3221,7 +3660,7 @@ async function getEffectiveGeminiApiKey(req = null) {
 }
 
 // GET Gemini API Key Status
-app.get('/api/settings/gemini-key', authenticateToken, async (req, res) => {
+app.get('/api/settings/gemini-key', authenticateToken, security.requirePermission('ai:use'), async (req, res) => {
   try {
     const key = await getEffectiveGeminiApiKey(req);
     const hasKey = !!(key && key.length > 5);
@@ -3246,7 +3685,7 @@ app.get('/api/settings/gemini-key', authenticateToken, async (req, res) => {
 });
 
 // POST Gemini API Key Save / Update
-app.post('/api/settings/gemini-key', authenticateToken, async (req, res) => {
+app.post('/api/settings/gemini-key', authenticateToken, security.requirePermission('settings:write'), async (req, res) => {
   try {
     const { apiKey } = req.body;
     
@@ -3261,6 +3700,15 @@ app.post('/api/settings/gemini-key', authenticateToken, async (req, res) => {
       }
       cachedDbGeminiApiKey = '';
       lastDbKeyFetchTime = Date.now();
+      await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+        actorEmail: req.user?.email || 'admin',
+        actorRole: req.user?.canonicalRole || 'SUPER_ADMIN',
+        action: 'SETTINGS_GEMINI_KEY_CLEARED',
+        targetType: 'settings',
+        targetId: 'gemini_api_key',
+        details: 'Cleared Gemini API key from system settings.',
+        req
+      });
       return res.json({ success: true, message: 'Gemini API key cleared successfully.', configured: false });
     }
 
@@ -3306,6 +3754,16 @@ app.post('/api/settings/gemini-key', authenticateToken, async (req, res) => {
     lastDbKeyFetchTime = Date.now();
     const preview = `${trimmedKey.substring(0, 6)}...${trimmedKey.substring(trimmedKey.length - 4)}`;
 
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user?.email || 'admin',
+      actorRole: req.user?.canonicalRole || 'SUPER_ADMIN',
+      action: 'SETTINGS_GEMINI_KEY_UPDATED',
+      targetType: 'settings',
+      targetId: 'gemini_api_key',
+      details: 'Verified and updated server Gemini API key.',
+      req
+    });
+
     return res.json({
       success: true,
       message: 'Gemini API key verified and saved successfully to database!',
@@ -3319,7 +3777,7 @@ app.post('/api/settings/gemini-key', authenticateToken, async (req, res) => {
 });
 
 // POST Test Gemini API Key
-app.post('/api/ai/test-key', authenticateToken, async (req, res) => {
+app.post('/api/ai/test-key', authenticateToken, security.requirePermission('ai:use'), async (req, res) => {
   try {
     const key = (req.body && req.body.apiKey) ? req.body.apiKey.trim() : await getEffectiveGeminiApiKey(req);
     if (!key) {
@@ -3342,7 +3800,7 @@ app.post('/api/ai/test-key', authenticateToken, async (req, res) => {
 });
 
 // AI OCR Document Auto-Enrollment Endpoint
-app.post('/api/employees/ocr', authenticateToken, async (req, res) => {
+app.post('/api/employees/ocr', authenticateToken, security.requirePermission('employees:create'), async (req, res) => {
   const { image } = req.body;
   if (!image) {
     return res.status(400).json({ error: 'Image data is required.' });
@@ -3361,6 +3819,10 @@ app.post('/api/employees/ocr', authenticateToken, async (req, res) => {
 
     const mimeType = matches[1];
     const base64Data = matches[2];
+    const magicCheck = security.validateImageMagicBytes(Buffer.from(base64Data, 'base64'), mimeType);
+    if (!magicCheck.valid) {
+      return res.status(400).json({ error: magicCheck.reason });
+    }
 
     const part = {
       inlineData: {
@@ -3416,10 +3878,20 @@ Do not include markdown or code block tags. Return only the raw JSON.`;
 });
 
 // 5B. One-Shot Form Scanner
-app.post('/api/employees/scan-form', authenticateToken, async (req, res) => {
+app.post('/api/employees/scan-form', authenticateToken, security.requirePermission('employees:create'), async (req, res) => {
   const { image } = req.body;
   if (!image) {
     return res.status(400).json({ error: 'Form image data is required.' });
+  }
+  if (typeof image === 'string' && image.startsWith('data:image/')) {
+    const m = image.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
+    if (!m || m.length !== 3) {
+      return res.status(400).json({ error: 'Invalid image data URI format.' });
+    }
+    const magicCheck = security.validateImageMagicBytes(Buffer.from(m[2], 'base64'), m[1], 10 * 1024 * 1024);
+    if (!magicCheck.valid) {
+      return res.status(400).json({ error: magicCheck.reason });
+    }
   }
 
   const apiKey = await getEffectiveGeminiApiKey(req);
@@ -3447,7 +3919,7 @@ app.post('/api/employees/scan-form', authenticateToken, async (req, res) => {
 });
 
 // AI Template Designer Route (Gemini Multimodal layout generation)
-app.post('/api/templates/generate-ai', authenticateToken, async (req, res) => {
+app.post('/api/templates/generate-ai', authenticateToken, security.requirePermission('templates:write'), async (req, res) => {
   const { prompt, image } = req.body;
   if (!prompt || typeof prompt !== 'string') {
     return res.status(400).json({ error: 'Text prompt description is required.' });
@@ -3575,9 +4047,19 @@ CRITICAL DESIGN ARCHETYPES & CONTRAST RULES (EXACT VISUAL REPLICATION):
 
 
 // 6. Employee Update Profile
-app.put('/api/employees/:id', authenticateToken, async (req, res) => {
+const ALLOWED_EMPLOYEE_STATUSES = [
+  'Active', 'Pending', 'Rejected', 'Suspended', 'Fired', 'Left',
+  'Inactive', 'On Leave', 'Terminated', 'Transferred',
+  'Pending Verification', 'Documents Incomplete'
+];
+
+app.put('/api/employees/:id', authenticateToken, security.requirePermission('employees:update'), async (req, res) => {
   const empId = req.params.id;
-  const updateData = req.body;
+  const updateData = { ...(req.body || {}) };
+
+  if (updateData.status !== undefined && !ALLOWED_EMPLOYEE_STATUSES.includes(updateData.status)) {
+    return res.status(400).json({ error: `Invalid employee status: ${updateData.status}` });
+  }
 
   try {
     let existingEmp = null;
@@ -3596,7 +4078,19 @@ app.put('/api/employees/:id', authenticateToken, async (req, res) => {
       return res.status(404).json({ error: 'Employee not found.' });
     }
 
-    const mergedEmp = { ...existingEmp, ...updateData, id: empId };
+    if (updateData.status !== undefined && updateData.status !== existingEmp.status && !security.hasPermission(req.user.canonicalRole, 'employees:status')) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Role lacks employees:status permission.' });
+    }
+
+    // Preserve server-managed token & creation timestamp on profile edits
+    delete updateData.secureToken;
+    const mergedEmp = {
+      ...existingEmp,
+      ...updateData,
+      id: empId,
+      secureToken: existingEmp.secureToken || crypto.randomBytes(16).toString('hex'),
+      updatedAt: new Date().toISOString()
+    };
 
     // Apply compression and separate updated photo or signature if changed
     let photoBase64 = null;
@@ -3706,6 +4200,22 @@ app.put('/api/employees/:id', authenticateToken, async (req, res) => {
       }
     }
 
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user?.email || 'system',
+      actorRole: req.user?.canonicalRole || 'ADMIN',
+      action: 'EMPLOYEE_UPDATED',
+      targetType: 'employee',
+      targetId: empId,
+      details: `Updated employee ${mergedEmp.name || empId} (status=${mergedEmp.status || 'Active'}).`,
+      metadata: {
+        previousStatus: existingEmp.status || null,
+        newStatus: mergedEmp.status || null,
+        photoUpdated: updatePhoto,
+        signatureUpdated: updateSignature
+      },
+      req
+    });
+
     return res.json(responseData);
   } catch (e) {
     console.error('Error updating employee:', e);
@@ -3714,7 +4224,7 @@ app.put('/api/employees/:id', authenticateToken, async (req, res) => {
 });
 
 // 7. Employee Delete Profile
-app.delete('/api/employees/:id', authenticateToken, async (req, res) => {
+app.delete('/api/employees/:id', authenticateToken, security.requirePermission('employees:delete'), async (req, res) => {
   const empId = req.params.id;
   try {
     if (usePostgres && pool) {
@@ -3732,6 +4242,15 @@ app.delete('/api/employees/:id', authenticateToken, async (req, res) => {
       }
     }
     invalidateEmployeeMediaCache(empId);
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user?.email || 'system',
+      actorRole: req.user?.canonicalRole || 'ADMIN',
+      action: 'EMPLOYEE_DELETED',
+      targetType: 'employee',
+      targetId: empId,
+      details: `Deleted employee record ${empId}.`,
+      req
+    });
     return res.json({ success: true, message: 'Employee deleted successfully.' });
   } catch (e) {
     return res.status(500).json({ error: 'Failed to delete employee.' });
@@ -3739,7 +4258,7 @@ app.delete('/api/employees/:id', authenticateToken, async (req, res) => {
 });
 
 // 7B. Bulk Employee Delete
-app.post('/api/employees/bulk-delete', authenticateToken, async (req, res) => {
+app.post('/api/employees/bulk-delete', authenticateToken, security.requirePermission('employees:delete'), async (req, res) => {
   const { employeeIds } = req.body || {};
   if (!Array.isArray(employeeIds) || employeeIds.length === 0) {
     return res.status(400).json({ error: 'No employee IDs provided for bulk deletion.' });
@@ -3764,6 +4283,16 @@ app.post('/api/employees/bulk-delete', authenticateToken, async (req, res) => {
       writeLocalDb(db);
     }
     employeeIds.forEach(id => invalidateEmployeeMediaCache(id));
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user?.email || 'system',
+      actorRole: req.user?.canonicalRole || 'ADMIN',
+      action: 'EMPLOYEE_BULK_DELETED',
+      targetType: 'employee',
+      targetId: `${deletedCount}_records`,
+      details: `Bulk deleted ${deletedCount} employee record(s).`,
+      metadata: { count: deletedCount, employeeIds: employeeIds.slice(0, 50) },
+      req
+    });
     return res.json({ success: true, count: deletedCount, message: `Successfully deleted ${deletedCount} employee(s).` });
   } catch (e) {
     console.error('Error in bulk delete:', e);
@@ -3771,15 +4300,17 @@ app.post('/api/employees/bulk-delete', authenticateToken, async (req, res) => {
   }
 });
 
-// 7C. Bulk Employee Status Update (Accept / Reject / Suspend)
-app.post('/api/employees/bulk-status', authenticateToken, async (req, res) => {
+// 7C. Bulk Employee Status Update (Accept / Reject / Suspend / Fired / Left)
+app.post('/api/employees/bulk-status', authenticateToken, security.requirePermission('employees:status'), async (req, res) => {
   const { employeeIds, status } = req.body || {};
   if (!Array.isArray(employeeIds) || employeeIds.length === 0) {
     return res.status(400).json({ error: 'No employee IDs provided for bulk status update.' });
   }
 
-  const validStatuses = ['Active', 'Pending', 'Rejected', 'Suspended'];
-  const targetStatus = validStatuses.includes(status) ? status : 'Active';
+  if (!status || !ALLOWED_EMPLOYEE_STATUSES.includes(status)) {
+    return res.status(400).json({ error: `Invalid target status: ${status || 'empty'}` });
+  }
+  const targetStatus = status;
 
   try {
     let updatedCount = 0;
@@ -3803,6 +4334,16 @@ app.post('/api/employees/bulk-status', authenticateToken, async (req, res) => {
       });
       writeLocalDb(db);
     }
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user?.email || 'system',
+      actorRole: req.user?.canonicalRole || 'ADMIN',
+      action: 'EMPLOYEE_BULK_STATUS',
+      targetType: 'employee',
+      targetId: targetStatus,
+      details: `Bulk updated ${updatedCount} employee(s) to status '${targetStatus}'.`,
+      metadata: { targetStatus, count: updatedCount, employeeIds: employeeIds.slice(0, 50) },
+      req
+    });
     return res.json({ success: true, count: updatedCount, status: targetStatus, message: `Successfully set ${updatedCount} employee(s) to ${targetStatus}.` });
   } catch (e) {
     console.error('Error in bulk status update:', e);
@@ -3821,7 +4362,7 @@ async function syncDatabaseToGit() {
 }
 
 // 7.5. AI Dashboard Insights Endpoint (Protected)
-app.get('/api/ai/dashboard-insights', authenticateToken, async (req, res) => {
+app.get('/api/ai/dashboard-insights', authenticateToken, security.requirePermission('analytics:read'), async (req, res) => {
   try {
     const apiKey = (await getEffectiveGeminiApiKey(req) || '').trim();
     if (!apiKey) {
@@ -3925,7 +4466,7 @@ Format the output strictly as a JSON object matching this schema:
 });
 
 // 8. Classifications GET (Protected)
-app.get('/api/classifications', authenticateToken, async (req, res) => {
+app.get('/api/classifications', authenticateToken, security.requirePermission('classifications:read'), async (req, res) => {
   try {
     if (usePostgres && pool) {
       const depts = await pool.query('SELECT "value" FROM settings WHERE key = \'departments\'');
@@ -3951,7 +4492,7 @@ app.get('/api/classifications', authenticateToken, async (req, res) => {
 });
 
 // 9. Classifications POST Update (Protected)
-app.post('/api/classifications', authenticateToken, async (req, res) => {
+app.post('/api/classifications', authenticateToken, security.requirePermission('classifications:write'), async (req, res) => {
   const { departments, designations, manpowerTypes } = req.body;
   try {
     if (usePostgres && pool) {
@@ -3967,6 +4508,16 @@ app.post('/api/classifications', authenticateToken, async (req, res) => {
     }
     // Trigger background Git Sync to GitHub and Render
     syncDatabaseToGit();
+
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user?.email || 'system',
+      actorRole: req.user?.canonicalRole || 'ADMIN',
+      action: 'CLASSIFICATIONS_UPDATED',
+      targetType: 'settings',
+      targetId: 'classifications',
+      details: `Updated classifications taxonomy (${Array.isArray(departments) ? departments.length : 0} depts, ${Array.isArray(designations) ? designations.length : 0} designations).`,
+      req
+    });
 
     return res.json({ success: true, departments, designations, manpowerTypes });
   } catch (e) {
@@ -4027,7 +4578,7 @@ const OFFICE_TEMPLATE_SEED = {
   isVisualTemplate: true
 };
 
-app.get('/api/templates', authenticateToken, async (req, res) => {
+app.get('/api/templates', authenticateToken, security.requirePermission('templates:read'), async (req, res) => {
   try {
     if (usePostgres && pool) {
       const dbRes = await pool.query('SELECT data FROM templates ORDER BY id ASC');
@@ -4058,7 +4609,7 @@ app.get('/api/templates', authenticateToken, async (req, res) => {
 });
 
 // 11. Templates POST Save (Protected)
-app.post('/api/templates', authenticateToken, async (req, res) => {
+app.post('/api/templates', authenticateToken, security.requirePermission('templates:write'), async (req, res) => {
   const tpl = req.body;
   if (!tpl.id) {
     tpl.id = `tpl-${Date.now()}`;
@@ -4081,6 +4632,16 @@ app.post('/api/templates', authenticateToken, async (req, res) => {
     // Trigger background Git Sync to GitHub and Render
     syncDatabaseToGit();
 
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user?.email || 'system',
+      actorRole: req.user?.canonicalRole || 'ADMIN',
+      action: 'TEMPLATE_SAVED',
+      targetType: 'template',
+      targetId: tpl.id,
+      details: `Saved ID card template '${tpl.name || tpl.id}'.`,
+      req
+    });
+
     return res.json(tpl);
   } catch (e) {
     return res.status(500).json({ error: 'Failed to save template.' });
@@ -4088,7 +4649,7 @@ app.post('/api/templates', authenticateToken, async (req, res) => {
 });
 
 // 12. Templates DELETE (Protected)
-app.delete('/api/templates/:id', authenticateToken, async (req, res) => {
+app.delete('/api/templates/:id', authenticateToken, security.requirePermission('templates:delete'), async (req, res) => {
   const tplId = req.params.id;
   try {
     if (usePostgres && pool) {
@@ -4105,6 +4666,16 @@ app.delete('/api/templates/:id', authenticateToken, async (req, res) => {
     // Trigger background Git Sync to GitHub and Render
     syncDatabaseToGit();
 
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user?.email || 'system',
+      actorRole: req.user?.canonicalRole || 'ADMIN',
+      action: 'TEMPLATE_DELETED',
+      targetType: 'template',
+      targetId: tplId,
+      details: `Deleted ID card template '${tplId}'.`,
+      req
+    });
+
     return res.json({ success: true, message: 'Template deleted.' });
   } catch (e) {
     return res.status(500).json({ error: 'Failed to delete template.' });
@@ -4112,7 +4683,7 @@ app.delete('/api/templates/:id', authenticateToken, async (req, res) => {
 });
 
 // Resolve colloquial/location query to official name using Gemini
-app.get('/api/resolve-official-name', authenticateToken, async (req, res) => {
+app.get('/api/resolve-official-name', authenticateToken, security.requirePermission('ai:use'), async (req, res) => {
   const query = req.query.query;
   if (!query) {
     return res.status(400).json({ error: 'Query is required.' });
@@ -4165,7 +4736,7 @@ app.get('/api/resolve-official-name', authenticateToken, async (req, res) => {
 });
 
 // Batch audit current departments list using Gemini
-app.get('/api/audit-departments', authenticateToken, async (req, res) => {
+app.get('/api/audit-departments', authenticateToken, security.requirePermission('ai:use'), async (req, res) => {
   const apiKey = (await getEffectiveGeminiApiKey(req) || '').trim();
   if (!apiKey) {
     return res.status(503).json({
@@ -4221,7 +4792,7 @@ app.get('/api/audit-departments', authenticateToken, async (req, res) => {
 });
 
 // Rename a department (updates settings list and all assigned employees)
-app.post('/api/rename-department', authenticateToken, async (req, res) => {
+app.post('/api/rename-department', authenticateToken, security.requirePermission('classifications:write'), async (req, res) => {
   const { oldName, newName } = req.body;
   if (!oldName || !newName) {
     return res.status(400).json({ error: 'oldName and newName are required.' });
@@ -4268,6 +4839,17 @@ app.post('/api/rename-department', authenticateToken, async (req, res) => {
     // Trigger background Git Sync
     syncDatabaseToGit();
 
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user?.email || 'system',
+      actorRole: req.user?.canonicalRole || 'ADMIN',
+      action: 'DEPARTMENT_RENAMED',
+      targetType: 'settings',
+      targetId: oldName,
+      details: `Renamed department '${oldName}' -> '${newName}'.`,
+      metadata: { oldName, newName },
+      req
+    });
+
     return res.json({ success: true, message: `Successfully renamed '${oldName}' to '${newName}' everywhere.` });
   } catch (error) {
     console.error('Rename department error:', error);
@@ -4276,7 +4858,7 @@ app.post('/api/rename-department', authenticateToken, async (req, res) => {
 });
 
 // POST /api/employees/:id/renew-card - Renew and extend card validity
-app.post('/api/employees/:id/renew-card', authenticateToken, async (req, res) => {
+app.post('/api/employees/:id/renew-card', authenticateToken, security.requirePermission('cards:renew'), async (req, res) => {
   const empId = req.params.id;
   const { validityYears, renewalFee, paymentMethod } = req.body;
 
@@ -4347,6 +4929,17 @@ app.post('/api/employees/:id/renew-card', authenticateToken, async (req, res) =>
     // Trigger background Git Sync to save changes and back up db
     syncDatabaseToGit();
 
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user?.email || 'system',
+      actorRole: req.user?.canonicalRole || 'ADMIN',
+      action: 'CARD_RENEWED',
+      targetType: 'employee',
+      targetId: empId,
+      details: `Renewed ID card for ${employeeName || empId} for ${parseInt(validityYears, 10)} year(s).`,
+      metadata: { validityYears: parseInt(validityYears, 10), fee: parseFloat(renewalFee) },
+      req
+    });
+
     return res.json({ 
       success: true, 
       message: `Card for ${employeeName} renewed successfully for ${validityYears} years.`,
@@ -4359,7 +4952,7 @@ app.post('/api/employees/:id/renew-card', authenticateToken, async (req, res) =>
 });
 
 // GET /api/card-renewals - Fetch card renewal transactions history
-app.get('/api/card-renewals', authenticateToken, async (req, res) => {
+app.get('/api/card-renewals', authenticateToken, security.requirePermission('employees:read'), async (req, res) => {
   try {
     if (usePostgres && pool) {
       const renewalsRes = await pool.query('SELECT * FROM card_renewals ORDER BY renewal_date DESC');
@@ -4388,7 +4981,7 @@ app.get('/api/card-renewals', authenticateToken, async (req, res) => {
 });
 
 // 13. System Database Dump GET (Protected)
-app.get('/api/db', authenticateToken, async (req, res) => {
+app.get('/api/db', authenticateToken, security.requirePermission('db:export'), async (req, res) => {
   try {
     let dbPayload = null;
     let shouldRunFallback = false;
@@ -4449,7 +5042,7 @@ app.get('/api/db', authenticateToken, async (req, res) => {
     if (shouldRunFallback) {
       const localDb = readLocalDb();
       const photosDb = readPhotosDb();
-      localDb.employees = localDb.employees.map(emp => {
+      localDb.employees = (localDb.employees || []).map(emp => {
         const photoRec = photosDb[emp.id];
         if (photoRec) {
           if (!emp.documents) emp.documents = {};
@@ -4458,8 +5051,32 @@ app.get('/api/db', authenticateToken, async (req, res) => {
         }
         return emp;
       });
+      if (Array.isArray(localDb.users)) {
+        localDb.users = localDb.users.map(u => ({ email: u.email, name: u.name, role: u.role, active: u.active !== false, createdAt: u.createdAt }));
+      }
+      await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+        actorEmail: req.user?.email || 'system',
+        actorRole: req.user?.canonicalRole || 'SUPER_ADMIN',
+        action: 'DB_EXPORTED',
+        targetType: 'database',
+        targetId: 'full_export_local',
+        details: `Exported local database snapshot (${localDb.employees.length} employees).`,
+        metadata: { employeeCount: localDb.employees.length },
+        req
+      });
       return res.json(localDb);
     }
+
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user?.email || 'system',
+      actorRole: req.user?.canonicalRole || 'SUPER_ADMIN',
+      action: 'DB_EXPORTED',
+      targetType: 'database',
+      targetId: 'full_export_postgres',
+      details: `Exported PostgreSQL database snapshot (${(dbPayload.employees || []).length} employees).`,
+      metadata: { employeeCount: (dbPayload.employees || []).length },
+      req
+    });
 
     return res.json(dbPayload);
   } catch (e) {
@@ -4468,7 +5085,7 @@ app.get('/api/db', authenticateToken, async (req, res) => {
 });
 
 // 14. System Database Import POST (Protected)
-app.post('/api/db/import', authenticateToken, async (req, res) => {
+app.post('/api/db/import', authenticateToken, security.requirePermission('db:import'), async (req, res) => {
   const incoming = req.body;
   if (!incoming.employees) {
     return res.status(400).json({ success: false, error: 'Invalid database backup format.' });
@@ -4522,6 +5139,20 @@ app.post('/api/db/import', authenticateToken, async (req, res) => {
     await runImageMigration();
     clearAllEmployeeMediaCache();
     await warmEmployeeMediaCache();
+
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user?.email || 'system',
+      actorRole: req.user?.canonicalRole || 'SUPER_ADMIN',
+      action: 'DB_IMPORTED',
+      targetType: 'database',
+      targetId: 'full_import',
+      details: `Imported database snapshot (${(incoming.employees || []).length} employees, ${(incoming.templates || []).length} templates).`,
+      metadata: {
+        employeeCount: (incoming.employees || []).length,
+        templateCount: (incoming.templates || []).length
+      },
+      req
+    });
     
     return res.json({ success: true, message: 'Database imported successfully.' });
   } catch (e) {
@@ -4605,7 +5236,7 @@ app.get('/api/public/project-info/:slug', apiLimiter, async (req, res) => {
 });
 
 // Protected: List all deployment projects with live stats
-app.get('/api/deployment-projects', authenticateToken, async (req, res) => {
+app.get('/api/deployment-projects', authenticateToken, security.requirePermission('deployments:read'), async (req, res) => {
   try {
     let projects = [];
 
@@ -4720,7 +5351,7 @@ app.get('/api/deployment-projects', authenticateToken, async (req, res) => {
 });
 
 // Protected: Create new deployment project
-app.post('/api/deployment-projects', authenticateToken, async (req, res) => {
+app.post('/api/deployment-projects', authenticateToken, security.requirePermission('deployments:write'), async (req, res) => {
   try {
     const { name, clientName, location, targetGuards, department, designation, deadline, notes, instructions } = req.body || {};
     if (!name || typeof name !== 'string' || !name.trim()) {
@@ -4777,6 +5408,16 @@ app.post('/api/deployment-projects', authenticateToken, async (req, res) => {
       writeLocalDb(db);
     }
 
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user?.email || 'system',
+      actorRole: req.user?.canonicalRole || 'ADMIN',
+      action: 'DEPLOYMENT_PROJECT_CREATED',
+      targetType: 'deployment_project',
+      targetId: id,
+      details: `Created deployment project '${cleanName}' (${slug}).`,
+      req
+    });
+
     return res.status(201).json({
       success: true,
       project: {
@@ -4794,7 +5435,7 @@ app.post('/api/deployment-projects', authenticateToken, async (req, res) => {
 });
 
 // Protected: Get single deployment project with linked employees
-app.get('/api/deployment-projects/:id', authenticateToken, async (req, res) => {
+app.get('/api/deployment-projects/:id', authenticateToken, security.requirePermission('deployments:read'), async (req, res) => {
   try {
     const project = await getDeploymentProject(req.params.id);
     if (!project) {
@@ -4818,13 +5459,13 @@ app.get('/api/deployment-projects/:id', authenticateToken, async (req, res) => {
       employees = (db.employees || []).filter(e => e.deployment_project_id === project.id || (e.data && e.data.deployment_project_id === project.id));
     }
 
-    // Process image URLs with secure tokens
+    // Process image URLs with secure tokens and mask confidential PII by RBAC role
     const processedEmployees = employees.map(emp => {
-      const copy = { ...emp };
+      const copy = JSON.parse(JSON.stringify(emp));
       if (copy.documents?.photo?.startsWith('/api/')) {
         copy.documents.photo = `${copy.documents.photo}?token=${copy.secureToken || ''}`;
       }
-      return copy;
+      return security.maskEmployeeRecord(copy, req.user?.canonicalRole, { includeFullSensitive: false });
     });
 
     return res.json({
@@ -4847,7 +5488,7 @@ app.get('/api/deployment-projects/:id', authenticateToken, async (req, res) => {
 });
 
 // Protected: Update deployment project
-app.put('/api/deployment-projects/:id', authenticateToken, async (req, res) => {
+app.put('/api/deployment-projects/:id', authenticateToken, security.requirePermission('deployments:write'), async (req, res) => {
   try {
     const project = await getDeploymentProject(req.params.id);
     if (!project) {
@@ -4885,6 +5526,16 @@ app.put('/api/deployment-projects/:id', authenticateToken, async (req, res) => {
       }
     }
 
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user?.email || 'system',
+      actorRole: req.user?.canonicalRole || 'ADMIN',
+      action: 'DEPLOYMENT_PROJECT_UPDATED',
+      targetType: 'deployment_project',
+      targetId: project.id,
+      details: `Updated deployment project '${updatedName}' (status=${updatedData.status}).`,
+      req
+    });
+
     return res.json({
       success: true,
       project: {
@@ -4901,7 +5552,7 @@ app.put('/api/deployment-projects/:id', authenticateToken, async (req, res) => {
 });
 
 // Protected: Delete or Archive deployment project
-app.delete('/api/deployment-projects/:id', authenticateToken, async (req, res) => {
+app.delete('/api/deployment-projects/:id', authenticateToken, security.requirePermission('deployments:write'), async (req, res) => {
   try {
     const project = await getDeploymentProject(req.params.id);
     if (!project) {
@@ -4931,6 +5582,15 @@ app.delete('/api/deployment-projects/:id', authenticateToken, async (req, res) =
           writeLocalDb(db);
         }
       }
+      await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+        actorEmail: req.user?.email || 'system',
+        actorRole: req.user?.canonicalRole || 'ADMIN',
+        action: 'DEPLOYMENT_PROJECT_ARCHIVED',
+        targetType: 'deployment_project',
+        targetId: project.id,
+        details: `Archived deployment project '${project.name}' (${linkedCount} linked employees).`,
+        req
+      });
       return res.json({ success: true, archived: true, message: `Project has ${linkedCount} registered employee(s). It has been archived instead of deleted.` });
     }
 
@@ -4943,6 +5603,16 @@ app.delete('/api/deployment-projects/:id', authenticateToken, async (req, res) =
       writeLocalDb(db);
     }
 
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user?.email || 'system',
+      actorRole: req.user?.canonicalRole || 'ADMIN',
+      action: 'DEPLOYMENT_PROJECT_DELETED',
+      targetType: 'deployment_project',
+      targetId: project.id,
+      details: `Deleted empty deployment project '${project.name}'.`,
+      req
+    });
+
     return res.json({ success: true, deleted: true, message: 'Deployment project deleted successfully.' });
   } catch (err) {
     console.error('Error deleting deployment project:', err);
@@ -4951,7 +5621,7 @@ app.delete('/api/deployment-projects/:id', authenticateToken, async (req, res) =
 });
 
 // Protected: Bulk approve pending employees tagged for a deployment project
-app.post('/api/deployment-projects/:id/bulk-approve', authenticateToken, async (req, res) => {
+app.post('/api/deployment-projects/:id/bulk-approve', authenticateToken, security.requirePermission('deployments:approve'), async (req, res) => {
   try {
     const project = await getDeploymentProject(req.params.id);
     if (!project) {
@@ -5007,6 +5677,17 @@ app.post('/api/deployment-projects/:id/bulk-approve', authenticateToken, async (
       writeLocalDb(db);
     }
 
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user?.email || 'system',
+      actorRole: req.user?.canonicalRole || 'ADMIN',
+      action: 'DEPLOYMENT_BULK_APPROVED',
+      targetType: 'deployment_project',
+      targetId: project.id,
+      details: `Bulk approved ${approvedCount} guard(s) for deployment project '${project.name}'.`,
+      metadata: { approvedCount, approvedIds: approvedIds.slice(0, 50) },
+      req
+    });
+
     return res.json({
       success: true,
       count: approvedCount,
@@ -5021,7 +5702,7 @@ app.post('/api/deployment-projects/:id/bulk-approve', authenticateToken, async (
 });
 
 // Protected: Export deployment project candidate roster to CSV
-app.get('/api/deployment-projects/:id/export', authenticateToken, async (req, res) => {
+app.get('/api/deployment-projects/:id/export', authenticateToken, security.requirePermission('deployments:export'), async (req, res) => {
   try {
     const project = await getDeploymentProject(req.params.id);
     if (!project) {
@@ -5086,6 +5767,17 @@ app.get('/api/deployment-projects/:id/export', authenticateToken, async (req, re
     const csvContent = '\uFEFF' + rows.join('\r\n');
     const safeSlug = (project.slug || project.name || 'deployment').replace(/[^a-zA-Z0-9_-]/g, '_');
     const filename = `roster_${safeSlug}_${new Date().toISOString().slice(0, 10)}.csv`;
+
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail: req.user?.email || 'system',
+      actorRole: req.user?.canonicalRole || 'ADMIN',
+      action: 'DEPLOYMENT_ROSTER_EXPORTED',
+      targetType: 'deployment_project',
+      targetId: project.id,
+      details: `Exported roster CSV (${employees.length} rows) for project '${project.name}'.`,
+      metadata: { rowCount: employees.length },
+      req
+    });
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);

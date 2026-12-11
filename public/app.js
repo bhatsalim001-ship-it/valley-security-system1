@@ -563,12 +563,14 @@ function updateUserHeader() {
     }
     
     if (userWidget) {
+        const safeName = escapeHtml(user.name || 'User');
+        const safeRole = escapeHtml(String(user.role || 'VIEWER').toUpperCase());
         userWidget.innerHTML = `
             <div class="user-profile">
-                <div class="user-avatar">${user.name.charAt(0).toUpperCase()}</div>
+                <div class="user-avatar">${safeName.charAt(0).toUpperCase()}</div>
                 <div class="user-info">
-                    <div class="user-name">${user.name}</div>
-                    <div class="user-role">${user.role.toUpperCase()}</div>
+                    <div class="user-name">${safeName}</div>
+                    <div class="user-role">${safeRole}</div>
                 </div>
                 <button class="logout-btn" onclick="logoutUser()" title="Logout">
                     <i data-lucide="log-out" style="width: 18px; height: 18px;"></i>
@@ -781,24 +783,11 @@ async function fetchData() {
 
         if (incomingEmps && incomingEmps.length > 0) {
             VSA_STATE.employees = incomingEmps;
-            try {
-                localStorage.setItem('vsa_last_employees_cache', JSON.stringify(incomingEmps));
-            } catch (storageErr) {}
+            try { localStorage.removeItem('vsa_last_employees_cache'); } catch (_) {}
         } else {
-            // Emps returned empty or fetch failed due to server rate-limit or wake-up delay
+            // Emps returned empty or fetch failed due to transient server delay — never read unencrypted PII from localStorage
             if (Array.isArray(VSA_STATE.employees) && VSA_STATE.employees.length > 0) {
                 console.warn(`⚠️ Retaining existing ${VSA_STATE.employees.length} loaded employees across transient network/server response.`);
-            } else {
-                try {
-                    const cached = localStorage.getItem('vsa_last_employees_cache');
-                    if (cached) {
-                        const parsed = JSON.parse(cached);
-                        if (Array.isArray(parsed) && parsed.length > 0) {
-                            console.info(`⚡ Restored ${parsed.length} employees from persistent local storage cache.`);
-                            VSA_STATE.employees = parsed;
-                        }
-                    }
-                } catch (e) {}
             }
         }
         VSA_STATE.clients = [];
@@ -4367,7 +4356,7 @@ function compileOperationalReport(e) {
 
     // Render Headers
     reportHeaders.forEach(h => {
-        headersRow.innerHTML += `<th>${h}</th>`;
+        headersRow.innerHTML += `<th>${escapeHtml(h)}</th>`;
     });
 
     // Render Body Rows
@@ -4379,7 +4368,7 @@ function compileOperationalReport(e) {
     reportData.forEach(row => {
         const tr = document.createElement('tr');
         row.forEach(val => {
-            tr.innerHTML += `<td>${val}</td>`;
+            tr.innerHTML += `<td>${escapeHtml(val === null || val === undefined ? '' : val)}</td>`;
         });
         tbody.appendChild(tr);
     });
@@ -5217,7 +5206,12 @@ function handleGlobalSearchInput() {
 async function exportFullDatabase() {
     try {
         const response = await fetch('/api/db');
-        const dbData = response.ok ? await response.json() : VSA_STATE;
+        if (!response.ok) {
+            const errBody = await response.json().catch(() => ({}));
+            alert(errBody.error || `Export denied or failed (HTTP ${response.status}).`);
+            return;
+        }
+        const dbData = await response.json();
         const blob = new Blob([JSON.stringify(dbData, null, 2)], { type: 'application/json' });
         const blobUrl = URL.createObjectURL(blob);
         const dlAnchorElem = document.createElement('a');
@@ -5229,6 +5223,7 @@ async function exportFullDatabase() {
         setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
     } catch (err) {
         console.error("Backup export failed:", err);
+        alert("Backup export failed: " + err.message);
     }
 }
 
@@ -5250,8 +5245,11 @@ function importFullDatabase(e) {
                 body: JSON.stringify(db)
             });
 
-            if (!response.ok) throw new Error("Sync import failed on local server.");
-            alert("Local Database Backup Synced Successfully!");
+            if (!response.ok) {
+                const errBody = await response.json().catch(() => ({}));
+                throw new Error(errBody.error || `Import failed (HTTP ${response.status}).`);
+            }
+            alert("Database Backup Imported Successfully!");
             fetchData();
         } catch (err) {
             alert("Error importing database: " + err.message);
@@ -15069,10 +15067,10 @@ function refreshUiceBatchPreflight() {
         } else {
             let listHtml = '';
             report.critical.forEach(item => {
-                listHtml += `<div style="color: #ef4444; margin-bottom: 4px;">❌ [CRITICAL] ${item.emp.name || item.emp.id}: ${item.messages.join('; ')}</div>`;
+                listHtml += `<div style="color: #ef4444; margin-bottom: 4px;">❌ [CRITICAL] ${escapeHtml(item.emp.name || item.emp.id)}: ${escapeHtml(item.messages.join('; '))}</div>`;
             });
             report.warnings.forEach(item => {
-                listHtml += `<div style="color: #f59e0b; margin-bottom: 4px;">⚠️ [WARNING] ${item.emp.name || item.emp.id}: ${item.messages.join('; ')}</div>`;
+                listHtml += `<div style="color: #f59e0b; margin-bottom: 4px;">⚠️ [WARNING] ${escapeHtml(item.emp.name || item.emp.id)}: ${escapeHtml(item.messages.join('; '))}</div>`;
             });
             issuesEl.innerHTML = listHtml;
         }
@@ -16683,8 +16681,8 @@ function setupTemplatesManager() {
                 return;
             }
 
-            // Retrieve active Gemini API key from localStorage or Card Studio input field
-            const activeKey = (localStorage.getItem('vsa_gemini_api_key') || document.getElementById('tpl-gemini-api-key')?.value || '').trim();
+            try { localStorage.removeItem('vsa_gemini_api_key'); } catch (_) {}
+            const activeKey = (document.getElementById('tpl-gemini-api-key')?.value || '').trim();
 
             const loader = document.getElementById('tpl-ai-loader');
             if (loader) loader.classList.remove('hidden');
@@ -16839,6 +16837,49 @@ function setupTemplatesManager() {
         });
     }
 
+    // 7. Save / Reset buttons
+    const btnSave = document.getElementById('btn-tpl-save');
+    if (btnSave) btnSave.addEventListener('click', saveTemplate);
+
+    const btnReset = document.getElementById('btn-tpl-reset');
+    if (btnReset) btnReset.addEventListener('click', resetTemplateForm);
+
+    const btnNew = document.getElementById('btn-tpl-new');
+    if (btnNew) btnNew.addEventListener('click', () => promptAndCreateNewTemplate('classic'));
+
+    const btnNewTop = document.getElementById('btn-tpl-new-top');
+    if (btnNewTop) btnNewTop.addEventListener('click', () => promptAndCreateNewTemplate('classic'));
+
+    const tplEditSel = document.getElementById('tpl-edit-select');
+    if (tplEditSel) {
+        tplEditSel.addEventListener('change', function() {
+            const id = this.value;
+            if (id) {
+                loadTemplateInStudio(id);
+            }
+        });
+    }
+
+    const btnDeleteSelected = document.getElementById('btn-tpl-delete-selected');
+    if (btnDeleteSelected) {
+        btnDeleteSelected.addEventListener('click', function() {
+            const id = document.getElementById('tpl-edit-select').value;
+            if (id && id !== 'tpl-default') {
+                if (confirm('Are you sure you want to delete this template?')) {
+                    deleteTemplate(id);
+                }
+            }
+        });
+    }
+
+    // Initial render / load
+    if (VSA_STATE.templates && VSA_STATE.templates.length > 0) {
+        loadTemplateInStudio(VSA_STATE.templates[0].id);
+    } else {
+        resetTemplateForm();
+    }
+}
+
 // ==========================================
 // GEMINI API KEY CONTROLLER & SYNCHRONIZER
 // ==========================================
@@ -16899,7 +16940,7 @@ async function initGeminiApiKeyManager() {
             if (cardStatusLabel) cardStatusLabel.textContent = 'Key Needed';
             if (cardKeyPreview) cardKeyPreview.textContent = '';
             if (lblDrawerToggle) lblDrawerToggle.textContent = 'Configure Key';
-            if (cardKeyMsg) cardKeyMsg.textContent = 'Stored securely in system settings & browser storage.';
+            if (cardKeyMsg) cardKeyMsg.textContent = 'Stored securely in server settings database.';
             if (settingsBadge) {
                 settingsBadge.textContent = 'Unconfigured';
                 settingsBadge.style.background = 'rgba(245, 158, 11, 0.15)';
@@ -16963,20 +17004,19 @@ async function initGeminiApiKeyManager() {
                 throw new Error(data.error || 'Key verification failed.');
             }
 
-            // Save in localStorage for immediate frontend access
-            localStorage.setItem('vsa_gemini_api_key', trimmed);
-            if (cardKeyInput) cardKeyInput.value = trimmed;
-            if (settingsInput) settingsInput.value = trimmed;
+            try { localStorage.removeItem('vsa_gemini_api_key'); } catch (_) {}
+            if (cardKeyInput) cardKeyInput.value = '';
+            if (settingsInput) settingsInput.value = '';
 
             updateUIState(true, data.preview || `${trimmed.substring(0, 6)}...`);
             if (cardKeyDrawer) cardKeyDrawer.style.display = 'none';
             isDrawerOpen = false;
 
-            alert('Google Gemini API Key successfully verified and saved!');
+            alert('Google Gemini API Key successfully verified and saved on the server!');
         } catch (err) {
             console.error('Error saving Gemini key:', err);
             alert('Failed to verify Gemini API Key: ' + err.message);
-            if (cardKeyMsg) cardKeyMsg.innerHTML = `<span style="color:#f87171;">Error: ${err.message}</span>`;
+            if (cardKeyMsg) cardKeyMsg.innerHTML = `<span style="color:#f87171;">Error: ${escapeHtml(err.message)}</span>`;
         } finally {
             if (saveLbl) saveLbl.textContent = 'Save & Verify';
             if (btnSaveKey) btnSaveKey.disabled = false;
@@ -17009,7 +17049,7 @@ async function initGeminiApiKeyManager() {
                 credentials: 'same-origin',
                 body: JSON.stringify({ apiKey: '' })
             });
-            localStorage.removeItem('vsa_gemini_api_key');
+            try { localStorage.removeItem('vsa_gemini_api_key'); } catch (_) {}
             if (cardKeyInput) cardKeyInput.value = '';
             if (settingsInput) settingsInput.value = '';
             updateUIState(false);
@@ -17022,16 +17062,12 @@ async function initGeminiApiKeyManager() {
     if (btnClearKey) btnClearKey.addEventListener('click', handleClearKey);
     if (btnSettingsClear) btnSettingsClear.addEventListener('click', handleClearKey);
 
-    // Initial check from localStorage and server
-    const localKey = localStorage.getItem('vsa_gemini_api_key');
-    if (localKey && cardKeyInput) cardKeyInput.value = localKey;
-    if (localKey && settingsInput) settingsInput.value = localKey;
+    // Purge any legacy client-side secret and inspect server configuration state
+    try { localStorage.removeItem('vsa_gemini_api_key'); } catch (_) {}
 
     try {
-        const headers = localKey ? { 'x-gemini-api-key': localKey } : {};
         const res = await fetch('/api/settings/gemini-key', {
-            credentials: 'same-origin',
-            headers
+            credentials: 'same-origin'
         });
         if (res.ok) {
             const data = await res.json();
@@ -17046,54 +17082,9 @@ async function initGeminiApiKeyManager() {
         }
     } catch (e) {
         console.warn('Could not inspect Gemini settings from server:', e.message);
-        if (localKey) updateUIState(true, `${localKey.substring(0, 6)}...`);
     }
 
     if (window.lucide) window.lucide.createIcons();
-}
-
-
-    // 7. Save / Reset buttons
-    const btnSave = document.getElementById('btn-tpl-save');
-    if (btnSave) btnSave.addEventListener('click', saveTemplate);
-
-    const btnReset = document.getElementById('btn-tpl-reset');
-    if (btnReset) btnReset.addEventListener('click', resetTemplateForm);
-
-    const btnNew = document.getElementById('btn-tpl-new');
-    if (btnNew) btnNew.addEventListener('click', () => promptAndCreateNewTemplate('classic'));
-
-    const btnNewTop = document.getElementById('btn-tpl-new-top');
-    if (btnNewTop) btnNewTop.addEventListener('click', () => promptAndCreateNewTemplate('classic'));
-
-    const tplEditSel = document.getElementById('tpl-edit-select');
-    if (tplEditSel) {
-        tplEditSel.addEventListener('change', function() {
-            const id = this.value;
-            if (id) {
-                loadTemplateInStudio(id);
-            }
-        });
-    }
-
-    const btnDeleteSelected = document.getElementById('btn-tpl-delete-selected');
-    if (btnDeleteSelected) {
-        btnDeleteSelected.addEventListener('click', function() {
-            const id = document.getElementById('tpl-edit-select').value;
-            if (id && id !== 'tpl-default') {
-                if (confirm('Are you sure you want to delete this template?')) {
-                    deleteTemplate(id);
-                }
-            }
-        });
-    }
-
-    // Initial render / load
-    if (VSA_STATE.templates && VSA_STATE.templates.length > 0) {
-        loadTemplateInStudio(VSA_STATE.templates[0].id);
-    } else {
-        resetTemplateForm();
-    }
 }
 
 // --- Image Cropper Logic ---
@@ -17203,11 +17194,18 @@ function openPhotoCropper(fileInput, previewBoxId) {
             }
         }
 
-        // Step 8: set image src and init after 150ms
-        // 150ms gives the browser time to: show modal + render image
-        // Works even if image is cached (doesn't rely on onload firing)
+        // Step 8: initialize Cropper once image finishes decoding (fallback for immediate cached decode)
+        let initStarted = false;
+        const triggerInit = () => {
+            if (initStarted) return;
+            initStarted = true;
+            setTimeout(initCropper, 40);
+        };
+        targetImage.onload = triggerInit;
         targetImage.src = e.target.result;
-        setTimeout(initCropper, 150);
+        if (targetImage.complete && targetImage.naturalWidth > 0) {
+            triggerInit();
+        }
     };
     reader.readAsDataURL(file);
 }
@@ -17337,13 +17335,18 @@ function setupCropperControls() {
                 
                 const inputEl = document.getElementById(cropperTriggerInputId);
                 const previewBox = document.getElementById(cropperPreviewBoxId);
-                
+
+                // Always commit the valid cropped image immediately so employee registration & cards never wait or stall
+                if (inputEl) {
+                    inputEl.dataset.imageData = base64Str;
+                }
+                if (previewBox) {
+                    previewBox.innerHTML = `<img src="${base64Str}" alt="Processed Photo" style="max-height: 100px;">`;
+                }
+
                 if (cropperPreviewBoxId === 'reg-photo-preview' || cropperPreviewBoxId === 'form-photo-preview-box') {
-                    if (previewBox) {
-                        previewBox.innerHTML = '<span class="preview-placeholder" style="color: var(--theme-accent); font-weight: 500;">✨ Auto-cleaning background...</span>';
-                    }
-                    
                     removePortraitBackground(base64Str, 55).then(processedBase64 => {
+                        if (!processedBase64 || !processedBase64.startsWith('data:image/')) return;
                         if (inputEl) {
                             inputEl.dataset.imageData = processedBase64;
                         }
@@ -17352,27 +17355,15 @@ function setupCropperControls() {
                         }
                         // Instantly update live card previews if visible
                         const selectedId = document.getElementById('id-select-employee')?.value;
-                        if (selectedId) {
+                        if (selectedId && typeof loadIdCardDetails === 'function') {
                             loadIdCardDetails(selectedId);
                         }
-                        updateLivePreview();
+                        if (typeof updateLivePreview === 'function') {
+                            updateLivePreview();
+                        }
                     }).catch(err => {
-                        console.error("Auto background cleaning failed:", err);
-                        if (inputEl) {
-                            inputEl.dataset.imageData = base64Str;
-                        }
-                        if (previewBox) {
-                            previewBox.innerHTML = `<img src="${base64Str}" alt="Processed Photo" style="max-height: 100px;">`;
-                        }
+                        console.error("Auto background cleaning failed (keeping clean crop):", err);
                     });
-                } else {
-                    // Normal behavior for other uploads
-                    if (inputEl) {
-                        inputEl.dataset.imageData = base64Str;
-                    }
-                    if (previewBox) {
-                        previewBox.innerHTML = `<img src="${base64Str}" alt="Processed Photo" style="max-height: 100px;">`;
-                    }
                 }
             }
             
@@ -19750,6 +19741,206 @@ async function deleteOrArchiveProject(projectId) {
         alert("Network error while removing project.");
     }
 }
+
+/* ==========================================================================
+   PHASE 1 RBAC SESSION SYNC, USER MANAGEMENT & AUDIT LOG VIEWER
+   ========================================================================== */
+(function initPhase1RbacController() {
+    function hasClientPerm(perm) {
+        const user = window.VSA_STATE?.currentUser;
+        if (!user || !Array.isArray(user.permissions)) return true;
+        if (user.permissions.includes('*')) return true;
+        return user.permissions.includes(perm);
+    }
+
+    function applyUiPermissionGuards(user) {
+        const roleBadge = document.querySelector('.admin-role');
+        if (roleBadge && user.canonicalRole) {
+            roleBadge.textContent = user.canonicalRole;
+        }
+        const curBadge = document.getElementById('rbac-current-role-badge');
+        if (curBadge && user.canonicalRole) {
+            curBadge.textContent = user.canonicalRole;
+        }
+
+        const adminPanel = document.getElementById('rbac-admin-panel');
+        const usersCard = document.getElementById('rbac-users-card');
+        const auditCard = document.getElementById('rbac-audit-card');
+        const canUsers = hasClientPerm('users:manage');
+        const canAudit = hasClientPerm('audit:read');
+
+        if (adminPanel) adminPanel.classList.toggle('hidden', !(canUsers || canAudit));
+        if (usersCard) usersCard.classList.toggle('hidden', !canUsers);
+        if (auditCard) auditCard.classList.toggle('hidden', !canAudit);
+
+        const backupBtn = document.getElementById('btn-backup-download');
+        const importInput = document.getElementById('file-backup-import')?.closest('.backup-import-container');
+        if (backupBtn) backupBtn.classList.toggle('hidden', !hasClientPerm('db:export'));
+        if (importInput) importInput.classList.toggle('hidden', !hasClientPerm('db:import'));
+
+        const geminiCard = document.getElementById('settings-gemini-api-key')?.closest('.settings-card');
+        if (geminiCard) geminiCard.classList.toggle('hidden', !hasClientPerm('settings:write') && !hasClientPerm('ai:use'));
+    }
+
+    async function loadRbacUsers() {
+        const tbody = document.getElementById('rbac-users-tbody');
+        if (!tbody || !hasClientPerm('users:manage')) return;
+        try {
+            const res = await fetch('/api/users');
+            if (!res.ok) return;
+            const data = await res.json();
+            const users = Array.isArray(data.users) ? data.users : [];
+            const roles = ['SUPER_ADMIN', 'ADMIN', 'HR', 'ID_CARD_OPERATOR', 'VIEWER'];
+            tbody.innerHTML = users.map(u => {
+                const safeEmail = typeof escapeHtml === 'function' ? escapeHtml(u.email || '') : String(u.email || '');
+                const safeName = typeof escapeHtml === 'function' ? escapeHtml(u.name || '') : String(u.name || '');
+                const isActive = u.active !== false;
+                const optionsHtml = roles.map(r => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${r}</option>`).join('');
+                return `
+                    <tr>
+                        <td><strong>${safeName || safeEmail}</strong><br><small class="text-muted">${safeEmail}</small></td>
+                        <td>
+                            <select class="settings-field-input rbac-role-select" data-user-id="${String(u.id)}" aria-label="Change role for ${safeEmail}" style="min-height: 44px; padding: 6px 10px; font-size: 12px;">
+                                ${optionsHtml}
+                            </select>
+                        </td>
+                        <td><span class="badge ${isActive ? 'badge-success' : 'badge-danger'}">${isActive ? 'Active' : 'Disabled'}</span></td>
+                        <td>
+                            <button type="button" class="btn btn-secondary rbac-toggle-status-btn" data-user-id="${String(u.id)}" data-next-active="${isActive ? 'false' : 'true'}" style="min-height: 44px; font-size: 12px;">
+                                ${isActive ? 'Disable' : 'Enable'}
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('') || '<tr><td colspan="4" class="text-muted">No users found.</td></tr>';
+        } catch (err) {
+            console.warn('Could not load RBAC users:', err);
+        }
+    }
+
+    async function loadAuditLogs() {
+        const tbody = document.getElementById('rbac-audit-tbody');
+        if (!tbody || !hasClientPerm('audit:read')) return;
+        try {
+            const res = await fetch('/api/audit-logs?limit=40');
+            if (!res.ok) return;
+            const data = await res.json();
+            const logs = Array.isArray(data.logs) ? data.logs : [];
+            const esc = typeof escapeHtml === 'function' ? escapeHtml : (v => String(v || '').replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c])));
+            tbody.innerHTML = logs.map(l => `
+                <tr>
+                    <td style="white-space: nowrap; font-size: 11px;">${esc(String(l.timestamp || '').slice(0, 19).replace('T', ' '))}</td>
+                    <td style="font-size: 12px;">${esc(l.admin_email || '')}<br><small class="text-muted">${esc(l.actor_role || '')}</small></td>
+                    <td><span class="badge badge-gold" style="font-size: 11px;">${esc(l.action || '')}</span></td>
+                    <td style="font-size: 12px;">${esc(l.details || '')}</td>
+                </tr>
+            `).join('') || '<tr><td colspan="4" class="text-muted">No audit events recorded yet.</td></tr>';
+        } catch (err) {
+            console.warn('Could not load audit logs:', err);
+        }
+    }
+
+    async function syncCurrentSession() {
+        try {
+            const res = await fetch('/api/me');
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data && data.user) {
+                if (window.VSA_STATE) window.VSA_STATE.currentUser = data.user;
+                try {
+                    localStorage.setItem('vsa_user', JSON.stringify({
+                        email: data.user.email,
+                        name: data.user.name,
+                        role: data.user.canonicalRole || data.user.role
+                    }));
+                } catch (_) {}
+                if (typeof updateUserHeader === 'function') updateUserHeader();
+                applyUiPermissionGuards(data.user);
+                if (hasClientPerm('users:manage')) loadRbacUsers();
+                if (hasClientPerm('audit:read')) loadAuditLogs();
+            }
+        } catch (err) {
+            console.warn('Session RBAC sync skipped:', err);
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        syncCurrentSession();
+
+        const createForm = document.getElementById('form-rbac-create-user');
+        if (createForm) {
+            createForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const name = document.getElementById('rbac-new-name')?.value?.trim();
+                const email = document.getElementById('rbac-new-email')?.value?.trim();
+                const password = document.getElementById('rbac-new-password')?.value;
+                const role = document.getElementById('rbac-new-role')?.value;
+                try {
+                    const res = await fetch('/api/users', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ name, email, password, role })
+                    });
+                    const payload = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                        alert(payload.error || 'Failed to create user account.');
+                        return;
+                    }
+                    createForm.reset();
+                    loadRbacUsers();
+                    loadAuditLogs();
+                } catch (err) {
+                    alert('Network error creating user: ' + err.message);
+                }
+            });
+        }
+
+        const usersTbody = document.getElementById('rbac-users-tbody');
+        if (usersTbody) {
+            usersTbody.addEventListener('change', async (e) => {
+                const sel = e.target.closest('.rbac-role-select');
+                if (!sel) return;
+                const userId = sel.getAttribute('data-user-id');
+                const res = await fetch(`/api/users/${encodeURIComponent(userId)}/role`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ role: sel.value })
+                });
+                const payload = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    alert(payload.error || 'Failed to update role.');
+                    loadRbacUsers();
+                    return;
+                }
+                loadAuditLogs();
+            });
+
+            usersTbody.addEventListener('click', async (e) => {
+                const btn = e.target.closest('.rbac-toggle-status-btn');
+                if (!btn) return;
+                const userId = btn.getAttribute('data-user-id');
+                const nextActive = btn.getAttribute('data-next-active') === 'true';
+                const res = await fetch(`/api/users/${encodeURIComponent(userId)}/status`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ active: nextActive })
+                });
+                const payload = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    alert(payload.error || 'Failed to update account status.');
+                    return;
+                }
+                loadAuditLogs();
+                loadRbacUsers();
+            });
+        }
+
+        const refreshAuditBtn = document.getElementById('btn-refresh-audit-logs');
+        if (refreshAuditBtn) {
+            refreshAuditBtn.addEventListener('click', loadAuditLogs);
+        }
+    });
+})();
 
 
 

@@ -3,7 +3,7 @@
  * Phase 11: Offline PWA Capabilities, Asset Resilience & Cache Sentinel
  */
 
-const CACHE_NAME = 'vsa-cache-v7';
+const CACHE_NAME = 'vsa-cache-v8';
 
 // Critical core application shell assets to pre-cache on install
 const PRECACHE_ASSETS = [
@@ -26,13 +26,10 @@ const STATIC_EXTENSIONS = [
   '.woff', '.woff2', '.ttf', '.eot'
 ];
 
-// Read-only API endpoints eligible for stale-while-revalidate / cache fallback
+// Read-only public/classification endpoints eligible for cache fallback (excludes /api/settings & PII)
 const CACHEABLE_API_PREFIXES = [
   '/api/firm-config',
-  '/api/clients',
-  '/api/departments',
-  '/api/classifications',
-  '/api/settings'
+  '/api/public/classifications'
 ];
 
 self.addEventListener('install', (event) => {
