@@ -12,6 +12,8 @@ const compression = require('compression');
 const sharp = require('sharp');
 const crypto = require('crypto');
 const security = require('./lib/security');
+const migrator = require('./lib/migrator');
+const employeesLib = require('./lib/employees');
 
 // Load environment variables from .env file (skip production DATABASE_URL in test isolation mode)
 const envPath = path.join(__dirname, '.env');
@@ -1562,6 +1564,9 @@ async function initDatabase() {
 
     console.log('✅ PostgreSQL Database Tables & Indexes Verified/Initialized');
 
+    // Run versioned, idempotent SQL migrations (Phase 2 canonical schema & future migrations)
+    await migrator.migrateUp(pool, { logger: console });
+
     // Check if initial seeding has already been performed in the past
     const seedCheck = await pool.query('SELECT "value" FROM settings WHERE key = \'initial_seeding_done\'');
     if (seedCheck.rows.length > 0 && (seedCheck.rows[0].value === true || seedCheck.rows[0].value === 'true')) {
@@ -1903,56 +1908,15 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
       compressedPhoto = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
     }
 
-    // Detect existing employee mobile matches strictly as non-destructive duplicate signals
-    const lastTen = cleanMobile.length >= 10 ? cleanMobile.slice(-10) : cleanMobile;
-    let duplicateMatchIds = [];
-
-    if (usePostgres && pool) {
-      const dupRes = await pool.query(
-        `SELECT id FROM employees 
-         WHERE right(regexp_replace(COALESCE(data->>'mobile', ''), '[^0-9]', '', 'g'), 10) = $1
-         AND COALESCE(data->>'status', '') <> 'Rejected'
-         LIMIT 10`,
-        [lastTen]
-      );
-      duplicateMatchIds = dupRes.rows.map(r => r.id);
-    } else if (db && Array.isArray(db.employees)) {
-      duplicateMatchIds = db.employees
-        .filter(e => {
-          const m = String(e.mobile || '').replace(/\D/g, '');
-          const mobMatch = m.length >= 5 && m.slice(-10) === lastTen;
-          return mobMatch && e.status !== 'Rejected';
-        })
-        .slice(0, 10)
-        .map(e => e.id);
-    }
-
-    // --- CREATE PENDING INTAKE RECORD (NEVER OVERWRITE ACTIVE EMPLOYEES UNAUTHENTICATED) ---
-    let nextNum = 1001;
-    let allIds = [];
-
-    if (usePostgres && pool) {
-      const [empRes, photoRes] = await Promise.all([
-        pool.query('SELECT id FROM employees'),
-        pool.query('SELECT employee_id FROM employee_photos')
-      ]);
-      const empIds = empRes.rows.map(r => parseInt(String(r.id).replace(/\D+/g, ''))).filter(n => !isNaN(n));
-      const photoIds = photoRes.rows.map(r => parseInt(String(r.employee_id).replace(/\D+/g, ''))).filter(n => !isNaN(n));
-      allIds = empIds.concat(photoIds);
-    } else if (db && Array.isArray(db.employees)) {
-      allIds = db.employees.map(e => parseInt(String(e.id).replace(/\D+/g, ''))).filter(n => !isNaN(n));
-    }
-
-    if (allIds.length > 0) {
-      nextNum = Math.max(...allIds) + 1;
-    }
-    
-    const empId = `VSA-${nextNum}`;
+    // --- CREATE PENDING INTAKE RECORD WITH ATOMIC SEQUENCE ID (NEVER OVERWRITE ACTIVE EMPLOYEES) ---
+    const empCtx = { usePostgres, pool, readLocalDb, writeLocalDb };
+    const empId = await employeesLib.allocateNextEmployeeCode(empCtx);
     const secureToken = crypto.randomBytes(16).toString('hex');
 
-    const empData = {
+    const empData = employeesLib.normalizeEmployeePayload({
       id: empId,
       name: sanitizedName,
+      fullName: sanitizedName,
       mobile,
       fatherName: sanitizedGuardian,
       guardianName: sanitizedGuardian,
@@ -1968,8 +1932,6 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
       joiningDate: new Date().toISOString().substring(0, 10),
       cardValidity: 3,
       secureToken,
-      duplicateFlag: duplicateMatchIds.length > 0,
-      duplicateMatchIds,
       submittedVia: 'public_register',
       emergencyContactName: sanitizedGuardian,
       emergencyContactRelation: relationType,
@@ -1979,24 +1941,83 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
       deployment_project_name: matchedProject ? matchedProject.name : null,
       deployment_project_slug: matchedProject ? matchedProject.slug : null,
       documents: {
-        aadhaar: "Pending Verification",
-        policeVerification: "Pending Verification",
-        pan: "Pending Verification",
+        aadhaar: 'Pending Verification',
+        policeVerification: 'Pending Verification',
+        pan: 'Pending Verification',
         photo: `/api/employees/${empId}/photo`,
-        signature: ""
+        signature: ''
       }
-    };
+    }, null);
+
+    // Multi-signal duplicate check (mobile, Aadhaar, normalized full name + DOB) before inserting
+    const dupPreview = await employeesLib.detectEmployeeDuplicates(empCtx, empData, {
+      excludeId: empId,
+      persistFlag: false
+    });
+    const duplicateMatchIds = dupPreview.duplicateMatchIds;
+    empData.duplicateFlag = dupPreview.duplicateFlag;
+    empData.duplicateMatchIds = duplicateMatchIds;
 
     if (usePostgres && pool) {
-      await pool.query('INSERT INTO employee_photos (employee_id, photo, signature) VALUES ($1, $2, $3) ON CONFLICT (employee_id) DO UPDATE SET photo = EXCLUDED.photo, signature = COALESCE(NULLIF(EXCLUDED.signature, \'\'), employee_photos.signature), updated_at = NOW()', [empId, compressedPhoto, ""]);
-      await pool.query('INSERT INTO employees (id, data) VALUES ($1, $2)', [empId, JSON.stringify(empData)]);
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('INSERT INTO employees (id, data) VALUES ($1, $2)', [empId, JSON.stringify(empData)]);
+        await client.query(
+          `INSERT INTO employee_photos (employee_id, photo, signature)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (employee_id) DO UPDATE
+             SET photo = EXCLUDED.photo,
+                 signature = COALESCE(NULLIF(EXCLUDED.signature, ''), employee_photos.signature),
+                 updated_at = NOW()`,
+          [empId, compressedPhoto, '']
+        );
+        if (dupPreview.duplicateFlag) {
+          await employeesLib.detectEmployeeDuplicates(empCtx, empData, {
+            excludeId: empId,
+            persistFlag: true,
+            client
+          });
+        }
+        await employeesLib.persistEmployeeNormalizedData(empCtx, empData, {
+          previousEmp: null,
+          action: 'CREATE',
+          actorEmail: 'public-portal',
+          actorRole: 'PUBLIC',
+          sourceEndpoint: 'POST /api/public/register',
+          reason: 'SELF_REGISTRATION_INTAKE',
+          client
+        });
+        await client.query('COMMIT');
+      } catch (txErr) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw txErr;
+      } finally {
+        client.release();
+      }
     } else {
       const photosDb = readPhotosDb();
-      photosDb[empId] = { photo: compressedPhoto, signature: "" };
+      photosDb[empId] = { photo: compressedPhoto, signature: '' };
       writePhotosDb(photosDb);
 
-      db.employees.push(empData);
-      writeLocalDb(db);
+      const latestDb = readLocalDb();
+      latestDb.employees.push(empData);
+      writeLocalDb(latestDb);
+
+      if (dupPreview.duplicateFlag) {
+        await employeesLib.detectEmployeeDuplicates(empCtx, empData, {
+          excludeId: empId,
+          persistFlag: true
+        });
+      }
+      await employeesLib.persistEmployeeNormalizedData(empCtx, empData, {
+        previousEmp: null,
+        action: 'CREATE',
+        actorEmail: 'public-portal',
+        actorRole: 'PUBLIC',
+        sourceEndpoint: 'POST /api/public/register',
+        reason: 'SELF_REGISTRATION_INTAKE'
+      });
     }
     invalidateEmployeeMediaCache(empId);
     if (empData && empData.secureToken) {
@@ -3162,6 +3183,172 @@ app.get('/api/employees/:id/signature', async (req, res) => {
   }
 });
 
+// 2C. Duplicate Review Queue (Must precede /api/employees/:id so 'duplicates' is never captured as an ID)
+app.get('/api/employees/duplicates', authenticateToken, security.requirePermission('employees:read'), async (req, res) => {
+  try {
+    const statusFilter = String(req.query.status || 'OPEN').trim().toUpperCase();
+    let flags = [];
+
+    if (usePostgres && pool) {
+      const conds = [];
+      const vals = [];
+      if (statusFilter && statusFilter !== 'ALL') {
+        vals.push(statusFilter);
+        conds.push(`f.status = $${vals.length}`);
+      }
+      const whereSql = conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : '';
+      const qRes = await pool.query(
+        `SELECT f.*, e.data AS employee_data
+         FROM duplicate_review_flags f
+         JOIN employees e ON e.id = f.employee_id
+         ${whereSql}
+         ORDER BY f.created_at DESC
+         LIMIT 200`,
+        vals
+      );
+      flags = qRes.rows.map(r => {
+        const emp = typeof r.employee_data === 'string' ? JSON.parse(r.employee_data) : (r.employee_data || {});
+        const masked = security.maskEmployeeRecord(emp, req.user?.canonicalRole, { includeFullSensitive: false });
+        return {
+          id: r.id,
+          employeeId: r.employee_id,
+          employeeName: masked.name || emp.fullName || r.employee_id,
+          mobile: masked.mobile || '',
+          department: emp.department || '',
+          matchedEmployeeIds: Array.isArray(r.matched_employee_ids) ? r.matched_employee_ids : [],
+          signalTypes: Array.isArray(r.signal_types) ? r.signal_types : [],
+          severity: r.severity || 'MEDIUM',
+          details: r.details || {},
+          status: r.status || 'OPEN',
+          resolvedBy: r.resolved_by || null,
+          resolutionNote: r.resolution_note || null,
+          resolvedAt: r.resolved_at || null,
+          createdAt: r.created_at
+        };
+      });
+    } else {
+      const db = readLocalDb();
+      const rawFlags = Array.isArray(db.duplicate_review_flags) ? db.duplicate_review_flags : [];
+      const empMap = new Map((db.employees || []).map(e => [e.id, e]));
+      flags = rawFlags
+        .filter(f => statusFilter === 'ALL' || String(f.status || 'OPEN').toUpperCase() === statusFilter)
+        .map(f => {
+          const emp = empMap.get(f.employeeId) || {};
+          const masked = security.maskEmployeeRecord(emp, req.user?.canonicalRole, { includeFullSensitive: false });
+          return {
+            id: f.id,
+            employeeId: f.employeeId,
+            employeeName: masked.name || emp.fullName || f.employeeId,
+            mobile: masked.mobile || '',
+            department: emp.department || '',
+            matchedEmployeeIds: Array.isArray(f.matchedEmployeeIds) ? f.matchedEmployeeIds : [],
+            signalTypes: Array.isArray(f.signalTypes) ? f.signalTypes : [],
+            severity: f.severity || 'MEDIUM',
+            details: f.details || {},
+            status: f.status || 'OPEN',
+            resolvedBy: f.resolvedBy || null,
+            resolutionNote: f.resolutionNote || null,
+            resolvedAt: f.resolvedAt || null,
+            createdAt: f.createdAt || null
+          };
+        });
+    }
+
+    return res.json({ success: true, total: flags.length, flags });
+  } catch (err) {
+    console.error('Error listing duplicate flags:', err);
+    return res.status(500).json({ error: 'Failed to retrieve duplicate review queue.' });
+  }
+});
+
+app.post('/api/employees/duplicates/:flagId/resolve', authenticateToken, security.requirePermission('employees:update'), async (req, res) => {
+  try {
+    const flagId = parseInt(req.params.flagId, 10);
+    if (Number.isNaN(flagId)) {
+      return res.status(400).json({ error: 'Invalid duplicate flag ID.' });
+    }
+    const rawAction = String(req.body?.status || req.body?.resolution || 'RESOLVED').trim().toUpperCase();
+    const targetStatus = (rawAction === 'DISMISSED' || rawAction === 'FALSE_POSITIVE') ? 'DISMISSED' : 'RESOLVED';
+    const note = String(req.body?.note || req.body?.resolutionNote || '').trim().slice(0, 500);
+    const actorEmail = req.user?.email || 'system';
+    const actorRole = req.user?.canonicalRole || 'ADMIN';
+
+    let flagRecord = null;
+    if (usePostgres && pool) {
+      const updRes = await pool.query(
+        `UPDATE duplicate_review_flags
+         SET status = $2,
+             resolved_by = $3,
+             resolution_note = $4,
+             resolved_at = NOW(),
+             updated_at = NOW()
+         WHERE id = $1
+         RETURNING *`,
+        [flagId, targetStatus, actorEmail, note]
+      );
+      if (updRes.rows.length === 0) {
+        return res.status(404).json({ error: 'Duplicate flag not found.' });
+      }
+      flagRecord = updRes.rows[0];
+
+      // Clear duplicate_flag on employee if no other OPEN flags remain
+      const remRes = await pool.query(
+        `SELECT COUNT(*)::int AS open_count FROM duplicate_review_flags WHERE employee_id = $1 AND status = 'OPEN'`,
+        [flagRecord.employee_id]
+      );
+      if ((remRes.rows[0]?.open_count || 0) === 0) {
+        await pool.query(
+          `UPDATE employees
+           SET duplicate_flag = FALSE,
+               data = jsonb_set(data, '{duplicateFlag}', 'false'::jsonb, true),
+               updated_at = NOW()
+           WHERE id = $1`,
+          [flagRecord.employee_id]
+        );
+      }
+    } else {
+      const db = readLocalDb();
+      if (!Array.isArray(db.duplicate_review_flags)) db.duplicate_review_flags = [];
+      const found = db.duplicate_review_flags.find(f => Number(f.id) === flagId);
+      if (!found) {
+        return res.status(404).json({ error: 'Duplicate flag not found.' });
+      }
+      found.status = targetStatus;
+      found.resolvedBy = actorEmail;
+      found.resolutionNote = note;
+      found.resolvedAt = new Date().toISOString();
+      found.updatedAt = new Date().toISOString();
+      flagRecord = found;
+
+      const remainingOpen = db.duplicate_review_flags.some(f => f.employeeId === found.employeeId && f.status === 'OPEN');
+      if (!remainingOpen) {
+        const emp = (db.employees || []).find(e => e.id === found.employeeId);
+        if (emp) {
+          emp.duplicateFlag = false;
+          emp.updatedAt = new Date().toISOString();
+        }
+      }
+      writeLocalDb(db);
+    }
+
+    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      actorEmail,
+      actorRole,
+      action: 'EMPLOYEE_DUPLICATE_FLAG_RESOLVED',
+      targetType: 'duplicate_review_flag',
+      targetId: String(flagId),
+      details: `Marked duplicate flag #${flagId} as ${targetStatus}${note ? ` (${note})` : ''}.`,
+      metadata: { flagId, employeeId: flagRecord.employee_id || flagRecord.employeeId, targetStatus },
+      req
+    });
+
+    return res.json({ success: true, flag: flagRecord });
+  } catch (err) {
+    console.error('Error resolving duplicate flag:', err);
+    return res.status(500).json({ error: 'Failed to resolve duplicate flag.' });
+  }
+});
+
 // 3. Employee GET Details (Public for QR Code Verification with security token check)
 app.get('/api/employees/:id', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -3215,6 +3402,14 @@ app.get('/api/employees/:id', async (req, res) => {
 
     // Dynamically append verification token to image URLs so client can fetch them securely
     const responseData = JSON.parse(JSON.stringify(empData));
+    const normStatus = employeesLib.normalizeEmployeeStatus(responseData.status || 'Active');
+    if (normStatus.valid) {
+      responseData.canonicalStatus = responseData.canonicalStatus || normStatus.canonicalStatus;
+      responseData.isArchived = responseData.isArchived !== undefined ? Boolean(responseData.isArchived) : normStatus.isArchived;
+    }
+    responseData.duplicateFlag = Boolean(responseData.duplicateFlag);
+    responseData.duplicateMatchIds = Array.isArray(responseData.duplicateMatchIds) ? responseData.duplicateMatchIds : [];
+
     if (responseData.photo && typeof responseData.photo === 'string' && responseData.photo.startsWith('/api/')) {
       const cleanPhoto = responseData.photo.split('?')[0];
       responseData.photo = `${cleanPhoto}?token=${responseData.secureToken || ''}`;
@@ -3241,6 +3436,7 @@ app.get('/api/employees/:id', async (req, res) => {
         department: responseData.department || '',
         designation: responseData.designation || '',
         status: responseData.status || 'Active',
+        canonicalStatus: responseData.canonicalStatus || 'ACTIVE',
         bloodGroup: responseData.bloodGroup || '',
         joiningDate: responseData.joiningDate || '',
         cardIssueDate: responseData.cardIssueDate || '',
@@ -3305,6 +3501,8 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
     const search = req.query.search ? String(req.query.search).trim().toLowerCase() : null;
     const department = req.query.department ? String(req.query.department).trim().toLowerCase() : null;
     const status = req.query.status ? String(req.query.status).trim().toLowerCase() : null;
+    const archivedParam = req.query.archived !== undefined ? String(req.query.archived).trim().toLowerCase() : null;
+    const duplicateFlagParam = req.query.duplicateFlag !== undefined ? String(req.query.duplicateFlag).trim().toLowerCase() : null;
     const isSummary = req.query.fields === 'summary';
     const isPaginated = pageParam !== null || limitParam !== null;
 
@@ -3317,7 +3515,8 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
 
     try {
       if (usePostgres && pool) {
-        if (isPaginated || search || department || status) {
+        const hasFilters = Boolean(isPaginated || search || department || status || archivedParam || duplicateFlagParam);
+        if (hasFilters) {
           const conditions = [];
           const values = [];
 
@@ -3326,21 +3525,37 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
             const sIdx = values.length;
             conditions.push(`(
               LOWER(id) LIKE $${sIdx} OR
-              LOWER(COALESCE(data->>'name', '')) LIKE $${sIdx} OR
-              LOWER(COALESCE(data->>'mobile', '')) LIKE $${sIdx} OR
-              LOWER(COALESCE(data->>'department', '')) LIKE $${sIdx} OR
-              LOWER(COALESCE(data->>'designation', '')) LIKE $${sIdx}
+              LOWER(COALESCE(full_name, data->>'name', '')) LIKE $${sIdx} OR
+              LOWER(COALESCE(mobile_normalized, data->>'mobile', '')) LIKE $${sIdx} OR
+              LOWER(COALESCE(department, data->>'department', '')) LIKE $${sIdx} OR
+              LOWER(COALESCE(designation, data->>'designation', '')) LIKE $${sIdx} OR
+              LOWER(COALESCE(work_location, data->>'workLocation', '')) LIKE $${sIdx}
             )`);
           }
 
           if (department && department !== 'all') {
             values.push(department);
-            conditions.push(`LOWER(COALESCE(data->>'department', '')) = $${values.length}`);
+            conditions.push(`LOWER(COALESCE(department, data->>'department', '')) = $${values.length}`);
           }
 
           if (status && status !== 'all') {
-            values.push(status);
-            conditions.push(`LOWER(COALESCE(data->>'status', '')) = $${values.length}`);
+            if (status === 'archived') {
+              conditions.push(`COALESCE(is_archived, FALSE) = TRUE`);
+            } else {
+              values.push(status);
+              const stIdx = values.length;
+              conditions.push(`(LOWER(COALESCE(status, data->>'status', '')) = $${stIdx} OR LOWER(COALESCE(canonical_status, '')) = $${stIdx})`);
+            }
+          }
+
+          if (archivedParam === 'true' || archivedParam === 'false') {
+            values.push(archivedParam === 'true');
+            conditions.push(`COALESCE(is_archived, (data->>'isArchived')::boolean, FALSE) = $${values.length}`);
+          }
+
+          if (duplicateFlagParam === 'true' || duplicateFlagParam === 'false') {
+            values.push(duplicateFlagParam === 'true');
+            conditions.push(`COALESCE(duplicate_flag, (data->>'duplicateFlag')::boolean, FALSE) = $${values.length}`);
           }
 
           const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -3368,17 +3583,33 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
         if (search) {
           allEmps = allEmps.filter(e =>
             (e.id && e.id.toLowerCase().includes(search)) ||
-            (e.name && e.name.toLowerCase().includes(search)) ||
+            ((e.fullName || e.name) && String(e.fullName || e.name).toLowerCase().includes(search)) ||
             (e.mobile && e.mobile.toLowerCase().includes(search)) ||
             (e.department && e.department.toLowerCase().includes(search)) ||
-            (e.designation && e.designation.toLowerCase().includes(search))
+            (e.designation && e.designation.toLowerCase().includes(search)) ||
+            (e.workLocation && e.workLocation.toLowerCase().includes(search))
           );
         }
         if (department && department !== 'all') {
           allEmps = allEmps.filter(e => e.department && e.department.toLowerCase() === department);
         }
         if (status && status !== 'all') {
-          allEmps = allEmps.filter(e => e.status && e.status.toLowerCase() === status);
+          if (status === 'archived') {
+            allEmps = allEmps.filter(e => Boolean(e.isArchived));
+          } else {
+            allEmps = allEmps.filter(e =>
+              (e.status && e.status.toLowerCase() === status) ||
+              (e.canonicalStatus && e.canonicalStatus.toLowerCase() === status)
+            );
+          }
+        }
+        if (archivedParam === 'true' || archivedParam === 'false') {
+          const wantArchived = archivedParam === 'true';
+          allEmps = allEmps.filter(e => Boolean(e.isArchived) === wantArchived);
+        }
+        if (duplicateFlagParam === 'true' || duplicateFlagParam === 'false') {
+          const wantDup = duplicateFlagParam === 'true';
+          allEmps = allEmps.filter(e => Boolean(e.duplicateFlag) === wantDup);
         }
 
         totalCount = allEmps.length;
@@ -3400,15 +3631,24 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
       if (emp && emp.id && emp.secureToken) {
         employeeTokenMemoryCache.set(emp.id, emp.secureToken);
       }
+      const normStatus = employeesLib.normalizeEmployeeStatus(emp.status || 'Active');
+      const canonicalStatus = emp.canonicalStatus || (normStatus.valid ? normStatus.canonicalStatus : 'ACTIVE');
+      const isArchived = emp.isArchived !== undefined ? Boolean(emp.isArchived) : (normStatus.valid ? normStatus.isArchived : false);
+      const duplicateFlag = Boolean(emp.duplicateFlag);
+
       if (isSummary) {
         return {
           id: emp.id,
-          name: emp.name,
+          name: emp.name || emp.fullName,
+          fullName: emp.fullName || emp.name,
           fatherName: emp.fatherName,
           mobile: emp.mobile,
           department: emp.department,
           designation: emp.designation,
           status: emp.status || 'Active',
+          canonicalStatus,
+          isArchived,
+          duplicateFlag,
           bloodGroup: emp.bloodGroup,
           joiningDate: emp.joiningDate,
           secureToken: emp.secureToken,
@@ -3419,6 +3659,10 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
       }
 
       const responseData = JSON.parse(JSON.stringify(emp));
+      responseData.canonicalStatus = canonicalStatus;
+      responseData.isArchived = isArchived;
+      responseData.duplicateFlag = duplicateFlag;
+      responseData.duplicateMatchIds = Array.isArray(responseData.duplicateMatchIds) ? responseData.duplicateMatchIds : [];
       if (responseData.documents) {
         if (responseData.documents.photo && responseData.documents.photo.startsWith('/api/')) {
           responseData.documents.photo = `${responseData.documents.photo}?token=${responseData.secureToken}`;
@@ -3450,31 +3694,24 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
 
 // 5. Employee Create Profile
 app.post('/api/employees', authenticateToken, security.requirePermission('employees:create'), async (req, res) => {
-  const newEmp = req.body;
-  if (!newEmp || !newEmp.name || typeof newEmp.name !== 'string' || !newEmp.name.trim()) {
+  const rawBody = req.body && typeof req.body === 'object' ? { ...req.body } : {};
+  const candidateName = String(rawBody.name || rawBody.fullName || rawBody.employeeName || '').trim();
+  if (!candidateName) {
     return res.status(400).json({ error: 'Employee name is required.' });
   }
-  newEmp.name = newEmp.name.trim();
+  rawBody.name = candidateName;
 
   try {
-    const db = readLocalDb();
-    
-    // Auto calculate ID (VSA-XXXX)
-    let nextNum = 1001;
-    let allIds = [];
-
-    if (usePostgres && pool) {
-      const dbRes = await pool.query('SELECT id FROM employees');
-      allIds = dbRes.rows.map(r => parseInt(String(r.id || '').replace(/^vsa-/i, ''))).filter(n => !isNaN(n));
-    } else {
-      allIds = (db.employees || []).map(e => parseInt(String(e.id || '').replace(/^vsa-/i, ''))).filter(n => !isNaN(n));
-    }
-
-    if (allIds.length > 0) {
-      nextNum = Math.max(...allIds) + 1;
-    }
-    newEmp.id = `VSA-${nextNum}`;
+    const empCtx = { usePostgres, pool, readLocalDb, writeLocalDb };
+    const newEmp = employeesLib.normalizeEmployeePayload(rawBody, null);
+    const empId = await employeesLib.allocateNextEmployeeCode(empCtx);
+    newEmp.id = empId;
+    newEmp.employeeCode = empId;
     newEmp.secureToken = crypto.randomBytes(16).toString('hex');
+    if (!newEmp.createdAt) {
+      newEmp.createdAt = new Date().toISOString();
+    }
+    newEmp.updatedAt = new Date().toISOString();
 
     // Server-Side Compression and separation of Profile Photo and Signature
     let photoBase64 = null;
@@ -3493,29 +3730,97 @@ app.post('/api/employees', authenticateToken, security.requirePermission('employ
       }
     }
 
+    const dupPreview = await employeesLib.detectEmployeeDuplicates(empCtx, newEmp, {
+      excludeId: newEmp.id,
+      persistFlag: false
+    });
+    newEmp.duplicateFlag = dupPreview.duplicateFlag;
+    newEmp.duplicateMatchIds = dupPreview.duplicateMatchIds;
+
+    const actorEmail = req.user?.email || 'admin';
+    const actorRole = req.user?.canonicalRole || 'ADMIN';
+
     if (usePostgres && pool) {
-      if (photoBase64 || signatureBase64) {
-        await pool.query(
-          `INSERT INTO employee_photos (employee_id, photo, signature) 
-           VALUES ($1, $2, $3) 
-           ON CONFLICT (employee_id) DO UPDATE SET photo = EXCLUDED.photo, signature = EXCLUDED.signature, updated_at = CURRENT_TIMESTAMP`,
-          [newEmp.id, photoBase64, signatureBase64]
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const insRes = await client.query(
+          `INSERT INTO employees (id, data)
+           VALUES ($1, $2)
+           ON CONFLICT (id) DO NOTHING
+           RETURNING id`,
+          [newEmp.id, JSON.stringify(newEmp)]
         );
+        if (insRes.rows.length === 0) {
+          const retryId = await employeesLib.allocateNextEmployeeCode(empCtx);
+          newEmp.id = retryId;
+          newEmp.employeeCode = retryId;
+          if (photoBase64) newEmp.documents.photo = `/api/employees/${retryId}/photo`;
+          if (signatureBase64) newEmp.documents.signature = `/api/employees/${retryId}/signature`;
+          await client.query('INSERT INTO employees (id, data) VALUES ($1, $2)', [retryId, JSON.stringify(newEmp)]);
+        }
+
+        if (photoBase64 || signatureBase64) {
+          await client.query(
+            `INSERT INTO employee_photos (employee_id, photo, signature)
+             VALUES ($1, $2, $3)
+             ON CONFLICT (employee_id) DO UPDATE
+               SET photo = EXCLUDED.photo,
+                   signature = EXCLUDED.signature,
+                   updated_at = CURRENT_TIMESTAMP`,
+            [newEmp.id, photoBase64, signatureBase64]
+          );
+        }
+
+        if (dupPreview.duplicateFlag) {
+          await employeesLib.detectEmployeeDuplicates(empCtx, newEmp, {
+            excludeId: newEmp.id,
+            persistFlag: true,
+            client
+          });
+        }
+
+        await employeesLib.persistEmployeeNormalizedData(empCtx, newEmp, {
+          previousEmp: null,
+          action: 'CREATE',
+          actorEmail,
+          actorRole,
+          sourceEndpoint: 'POST /api/employees',
+          reason: 'ADMIN_EMPLOYEE_CREATED',
+          client
+        });
+
+        await client.query('COMMIT');
+      } catch (txErr) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw txErr;
+      } finally {
+        client.release();
       }
-      await pool.query(
-        `INSERT INTO employees (id, data) 
-         VALUES ($1, $2) 
-         ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = CURRENT_TIMESTAMP`,
-        [newEmp.id, JSON.stringify(newEmp)]
-      );
     } else {
       if (photoBase64 || signatureBase64) {
         const photosDb = readPhotosDb();
         photosDb[newEmp.id] = { photo: photoBase64, signature: signatureBase64 };
         writePhotosDb(photosDb);
       }
-      db.employees.push(newEmp);
-      writeLocalDb(db);
+      const latestDb = readLocalDb();
+      latestDb.employees.push(newEmp);
+      writeLocalDb(latestDb);
+
+      if (dupPreview.duplicateFlag) {
+        await employeesLib.detectEmployeeDuplicates(empCtx, newEmp, {
+          excludeId: newEmp.id,
+          persistFlag: true
+        });
+      }
+      await employeesLib.persistEmployeeNormalizedData(empCtx, newEmp, {
+        previousEmp: null,
+        action: 'CREATE',
+        actorEmail,
+        actorRole,
+        sourceEndpoint: 'POST /api/employees',
+        reason: 'ADMIN_EMPLOYEE_CREATED'
+      });
     }
     invalidateEmployeeMediaCache(newEmp.id);
     if (newEmp.secureToken) {
@@ -4047,23 +4352,22 @@ CRITICAL DESIGN ARCHETYPES & CONTRAST RULES (EXACT VISUAL REPLICATION):
 
 
 // 6. Employee Update Profile
-const ALLOWED_EMPLOYEE_STATUSES = [
-  'Active', 'Pending', 'Rejected', 'Suspended', 'Fired', 'Left',
-  'Inactive', 'On Leave', 'Terminated', 'Transferred',
-  'Pending Verification', 'Documents Incomplete'
-];
+const ALLOWED_EMPLOYEE_STATUSES = employeesLib.ALLOWED_EMPLOYEE_STATUSES;
 
 app.put('/api/employees/:id', authenticateToken, security.requirePermission('employees:update'), async (req, res) => {
   const empId = req.params.id;
   const updateData = { ...(req.body || {}) };
 
-  if (updateData.status !== undefined && !ALLOWED_EMPLOYEE_STATUSES.includes(updateData.status)) {
-    return res.status(400).json({ error: `Invalid employee status: ${updateData.status}` });
+  if (updateData.status !== undefined) {
+    const checkSt = employeesLib.normalizeEmployeeStatus(updateData.status);
+    if (!checkSt.valid) {
+      return res.status(400).json({ error: checkSt.error });
+    }
   }
 
   try {
     let existingEmp = null;
-    const db = readLocalDb();
+    const empCtx = { usePostgres, pool, readLocalDb, writeLocalDb };
 
     if (usePostgres && pool) {
       const dbRes = await pool.query('SELECT data FROM employees WHERE id = $1', [empId]);
@@ -4071,6 +4375,7 @@ app.put('/api/employees/:id', authenticateToken, security.requirePermission('emp
         existingEmp = typeof dbRes.rows[0].data === 'string' ? JSON.parse(dbRes.rows[0].data) : dbRes.rows[0].data;
       }
     } else {
+      const db = readLocalDb();
       existingEmp = db.employees.find(e => e.id === empId);
     }
 
@@ -4082,17 +4387,18 @@ app.put('/api/employees/:id', authenticateToken, security.requirePermission('emp
       return res.status(403).json({ success: false, error: 'Forbidden: Role lacks employees:status permission.' });
     }
 
-    // Preserve server-managed token & creation timestamp on profile edits
+    // Preserve server-managed token & creation timestamp on profile edits, and deep-merge documents safely
     delete updateData.secureToken;
-    const mergedEmp = {
-      ...existingEmp,
-      ...updateData,
-      id: empId,
-      secureToken: existingEmp.secureToken || crypto.randomBytes(16).toString('hex'),
-      updatedAt: new Date().toISOString()
-    };
+    const mergedEmp = employeesLib.normalizeEmployeePayload(updateData, existingEmp);
+    mergedEmp.id = empId;
+    mergedEmp.employeeCode = empId;
+    mergedEmp.secureToken = existingEmp.secureToken || crypto.randomBytes(16).toString('hex');
+    mergedEmp.updatedAt = new Date().toISOString();
 
-    // Apply compression and separate updated photo or signature if changed
+    const prevHadPhoto = Boolean(existingEmp.documents && existingEmp.documents.photo);
+    const prevHadSig = Boolean(existingEmp.documents && existingEmp.documents.signature);
+
+    // Apply compression and separate updated photo or signature only if added/replaced/explicitly cleared
     let photoBase64 = null;
     let signatureBase64 = null;
     let updatePhoto = false;
@@ -4107,11 +4413,11 @@ app.put('/api/employees/:id', authenticateToken, security.requirePermission('emp
           mergedEmp.documents.photo = `/api/employees/${empId}/photo`;
           updatePhoto = true;
         } else if (mergedEmp.documents.photo.startsWith('/api/') || mergedEmp.documents.photo.startsWith('http')) {
-          // Keep existing clean URL
+          // Keep existing clean URL (strip ephemeral ?token= query param before persisting)
           mergedEmp.documents.photo = `/api/employees/${empId}/photo`;
         }
-      } else {
-        // Photo deleted
+      } else if (prevHadPhoto) {
+        // Explicit photo clear
         updatePhoto = true;
       }
 
@@ -4123,40 +4429,66 @@ app.put('/api/employees/:id', authenticateToken, security.requirePermission('emp
           mergedEmp.documents.signature = `/api/employees/${empId}/signature`;
           updateSignature = true;
         } else if (mergedEmp.documents.signature.startsWith('/api/') || mergedEmp.documents.signature.startsWith('http')) {
-          // Keep existing clean URL
           mergedEmp.documents.signature = `/api/employees/${empId}/signature`;
         }
-      } else {
-        // Signature deleted
+      } else if (prevHadSig) {
+        // Explicit signature clear
         updateSignature = true;
       }
     }
 
+    const dupResult = await employeesLib.detectEmployeeDuplicates(empCtx, mergedEmp, {
+      excludeId: empId,
+      persistFlag: true
+    });
+    mergedEmp.duplicateFlag = dupResult.duplicateFlag;
+    mergedEmp.duplicateMatchIds = dupResult.duplicateMatchIds;
+
+    const actorEmail = req.user?.email || 'system';
+    const actorRole = req.user?.canonicalRole || 'ADMIN';
+
     if (usePostgres && pool) {
-      if (updatePhoto || updateSignature) {
-        // Check if record exists in employee_photos
-        const checkRes = await pool.query('SELECT 1 FROM employee_photos WHERE employee_id = $1', [empId]);
-        if (checkRes.rows.length > 0) {
-          let query = 'UPDATE employee_photos SET updated_at = NOW()';
-          let params = [empId];
-          let paramIdx = 2;
-          if (updatePhoto) {
-            query += `, photo = $${paramIdx}`;
-            params.push(photoBase64);
-            paramIdx++;
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        if (updatePhoto || updateSignature) {
+          const checkRes = await client.query('SELECT 1 FROM employee_photos WHERE employee_id = $1', [empId]);
+          if (checkRes.rows.length > 0) {
+            let query = 'UPDATE employee_photos SET updated_at = NOW()';
+            const params = [empId];
+            let paramIdx = 2;
+            if (updatePhoto) {
+              query += `, photo = $${paramIdx}`;
+              params.push(photoBase64);
+              paramIdx++;
+            }
+            if (updateSignature) {
+              query += `, signature = $${paramIdx}`;
+              params.push(signatureBase64);
+              paramIdx++;
+            }
+            query += ` WHERE employee_id = $1`;
+            await client.query(query, params);
+          } else {
+            await client.query('INSERT INTO employee_photos (employee_id, photo, signature) VALUES ($1, $2, $3)', [empId, photoBase64, signatureBase64]);
           }
-          if (updateSignature) {
-            query += `, signature = $${paramIdx}`;
-            params.push(signatureBase64);
-            paramIdx++;
-          }
-          query += ` WHERE employee_id = $1`;
-          await pool.query(query, params);
-        } else {
-          await pool.query('INSERT INTO employee_photos (employee_id, photo, signature) VALUES ($1, $2, $3)', [empId, photoBase64, signatureBase64]);
         }
+        await client.query('UPDATE employees SET data = $2, updated_at = NOW() WHERE id = $1', [empId, JSON.stringify(mergedEmp)]);
+        await employeesLib.persistEmployeeNormalizedData(empCtx, mergedEmp, {
+          previousEmp: existingEmp,
+          action: 'UPDATE',
+          actorEmail,
+          actorRole,
+          sourceEndpoint: 'PUT /api/employees/:id',
+          client
+        });
+        await client.query('COMMIT');
+      } catch (txErr) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw txErr;
+      } finally {
+        client.release();
       }
-      await pool.query('UPDATE employees SET data = $2, updated_at = NOW() WHERE id = $1', [empId, JSON.stringify(mergedEmp)]);
     } else {
       if (updatePhoto || updateSignature) {
         const photosDb = readPhotosDb();
@@ -4171,9 +4503,19 @@ app.put('/api/employees/:id', authenticateToken, security.requirePermission('emp
         }
         writePhotosDb(photosDb);
       }
+      const db = readLocalDb();
       const idx = db.employees.findIndex(e => e.id === empId);
-      db.employees[idx] = mergedEmp;
-      writeLocalDb(db);
+      if (idx !== -1) {
+        db.employees[idx] = mergedEmp;
+        writeLocalDb(db);
+      }
+      await employeesLib.persistEmployeeNormalizedData(empCtx, mergedEmp, {
+        previousEmp: existingEmp,
+        action: 'UPDATE',
+        actorEmail,
+        actorRole,
+        sourceEndpoint: 'PUT /api/employees/:id'
+      });
     }
     invalidateEmployeeMediaCache(empId);
     if (mergedEmp && mergedEmp.secureToken) {
@@ -4201,8 +4543,8 @@ app.put('/api/employees/:id', authenticateToken, security.requirePermission('emp
     }
 
     await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
-      actorEmail: req.user?.email || 'system',
-      actorRole: req.user?.canonicalRole || 'ADMIN',
+      actorEmail,
+      actorRole,
       action: 'EMPLOYEE_UPDATED',
       targetType: 'employee',
       targetId: empId,
@@ -4220,6 +4562,28 @@ app.put('/api/employees/:id', authenticateToken, security.requirePermission('emp
   } catch (e) {
     console.error('Error updating employee:', e);
     return res.status(e.statusCode || 500).json({ error: e.message || 'Failed to update employee details.' });
+  }
+});
+
+// 6B. Safe Employee Archival (Preserves documents, photos, renewals, and full audit history)
+app.post('/api/employees/:id/archive', authenticateToken, security.requirePermission('employees:status'), async (req, res) => {
+  const empId = req.params.id;
+  const reason = String(req.body?.reason || 'ARCHIVED_BY_ADMIN').trim().slice(0, 300);
+  try {
+    const empCtx = { usePostgres, pool, readLocalDb, writeLocalDb };
+    const archivedEmp = await employeesLib.archiveEmployeeRecord(empCtx, empId, {
+      reason,
+      actorEmail: req.user?.email || 'system',
+      actorRole: req.user?.canonicalRole || 'ADMIN',
+      req
+    });
+    if (!archivedEmp) {
+      return res.status(404).json({ error: 'Employee not found.' });
+    }
+    return res.json({ success: true, archived: true, employee: archivedEmp });
+  } catch (e) {
+    console.error('Error archiving employee:', e);
+    return res.status(500).json({ error: 'Failed to archive employee record.' });
   }
 });
 
@@ -4300,51 +4664,98 @@ app.post('/api/employees/bulk-delete', authenticateToken, security.requirePermis
   }
 });
 
-// 7C. Bulk Employee Status Update (Accept / Reject / Suspend / Fired / Left)
+// 7C. Bulk Employee Status Update (Accept / Reject / Suspend / Fired / Left / Archived)
 app.post('/api/employees/bulk-status', authenticateToken, security.requirePermission('employees:status'), async (req, res) => {
   const { employeeIds, status } = req.body || {};
   if (!Array.isArray(employeeIds) || employeeIds.length === 0) {
     return res.status(400).json({ error: 'No employee IDs provided for bulk status update.' });
   }
 
-  if (!status || !ALLOWED_EMPLOYEE_STATUSES.includes(status)) {
+  const normSt = employeesLib.normalizeEmployeeStatus(status);
+  if (!status || !normSt.valid) {
     return res.status(400).json({ error: `Invalid target status: ${status || 'empty'}` });
   }
-  const targetStatus = status;
+  const targetStatus = normSt.status;
+  const canonicalStatus = normSt.canonicalStatus;
+  const isArchived = Boolean(normSt.isArchived);
+  const actorEmail = req.user?.email || 'system';
 
   try {
     let updatedCount = 0;
     if (usePostgres && pool) {
-      const updRes = await pool.query(
-        `UPDATE employees 
-         SET data = jsonb_set(data::jsonb, '{status}', to_jsonb($1::text), true),
-             updated_at = NOW() 
-         WHERE id = ANY($2::text[])`,
-        [targetStatus, employeeIds]
+      const prevRes = await pool.query(
+        'SELECT id, COALESCE(status, data->>\'status\') AS prev_status FROM employees WHERE id = ANY($1::text[])',
+        [employeeIds]
       );
-      updatedCount = updRes.rowCount || employeeIds.length;
+      const updRes = await pool.query(
+        `UPDATE employees
+         SET data = data || jsonb_strip_nulls(jsonb_build_object(
+               'status', $1::text,
+               'canonicalStatus', $2::text,
+               'isArchived', $3::boolean,
+               'archivedAt', CASE WHEN $3::boolean THEN to_jsonb(to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) ELSE NULL END
+             )),
+             status = $1::text,
+             canonical_status = $2::text,
+             is_archived = $3::boolean,
+             archived_at = CASE WHEN $3::boolean THEN COALESCE(archived_at, NOW()) ELSE archived_at END,
+             updated_by = $4::text,
+             record_version = COALESCE(record_version, 1) + 1,
+             updated_at = NOW()
+         WHERE id = ANY($5::text[])`,
+        [targetStatus, canonicalStatus, isArchived, actorEmail, employeeIds]
+      );
+      updatedCount = updRes.rowCount || 0;
+      for (const r of prevRes.rows) {
+        await pool.query(
+          `INSERT INTO employee_status_history (
+             employee_id, from_status, to_status, canonical_status, reason, changed_by, metadata
+           ) VALUES ($1, $2, $3, $4, 'BULK_STATUS_UPDATE', $5, $6::jsonb)`,
+          [r.id, r.prev_status || null, targetStatus, canonicalStatus, actorEmail, JSON.stringify({ isArchived })]
+        );
+      }
     } else {
       const db = readLocalDb();
+      if (!Array.isArray(db.employee_status_history)) db.employee_status_history = [];
+      const nowIso = new Date().toISOString();
       (db.employees || []).forEach(emp => {
         if (employeeIds.includes(emp.id)) {
+          const prevStatus = emp.status || null;
           emp.status = targetStatus;
-          emp.updatedAt = new Date().toISOString();
+          emp.canonicalStatus = canonicalStatus;
+          if (isArchived) {
+            emp.isArchived = true;
+            emp.archivedAt = emp.archivedAt || nowIso;
+          } else {
+            emp.isArchived = false;
+          }
+          emp.updatedAt = nowIso;
+          db.employee_status_history.unshift({
+            id: (db.employee_status_history[0]?.id || 0) + 1,
+            employeeId: emp.id,
+            fromStatus: prevStatus,
+            toStatus: targetStatus,
+            canonicalStatus,
+            reason: 'BULK_STATUS_UPDATE',
+            changedBy: actorEmail,
+            changedAt: nowIso
+          });
           updatedCount++;
         }
       });
       writeLocalDb(db);
     }
     await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
-      actorEmail: req.user?.email || 'system',
+      actorEmail,
       actorRole: req.user?.canonicalRole || 'ADMIN',
       action: 'EMPLOYEE_BULK_STATUS',
       targetType: 'employee',
       targetId: targetStatus,
       details: `Bulk updated ${updatedCount} employee(s) to status '${targetStatus}'.`,
-      metadata: { targetStatus, count: updatedCount, employeeIds: employeeIds.slice(0, 50) },
+      metadata: { targetStatus, canonicalStatus, count: updatedCount, employeeIds: employeeIds.slice(0, 50) },
       req
     });
-    return res.json({ success: true, count: updatedCount, status: targetStatus, message: `Successfully set ${updatedCount} employee(s) to ${targetStatus}.` });
+    return res.json({ success: true, count: updatedCount, status: targetStatus, canonicalStatus, message: `Successfully set ${updatedCount} employee(s) to ${targetStatus}.` });
   } catch (e) {
     console.error('Error in bulk status update:', e);
     return res.status(500).json({ error: 'Failed to bulk update status.' });
@@ -5634,6 +6045,10 @@ app.post('/api/deployment-projects/:id/bulk-approve', authenticateToken, securit
     let approvedCount = 0;
     const approvedIds = [];
 
+    const empCtx = { usePostgres, pool, readLocalDb, writeLocalDb };
+    const actorEmail = req.user?.email || 'system';
+    const actorRole = req.user?.canonicalRole || 'ADMIN';
+
     if (usePostgres && pool) {
       let query = `
         SELECT id, data FROM employees 
@@ -5648,12 +6063,24 @@ app.post('/api/deployment-projects/:id/bulk-approve', authenticateToken, securit
 
       const pendingRes = await pool.query(query, params);
       for (const row of pendingRes.rows) {
-        const empData = typeof row.data === 'string' ? JSON.parse(row.data) : row.data;
-        empData.status = 'Active';
-        empData.approvedAt = new Date().toISOString();
-        empData.updatedAt = new Date().toISOString();
+        const prevData = typeof row.data === 'string' ? JSON.parse(row.data) : row.data;
+        const empData = employeesLib.normalizeEmployeePayload({
+          status: 'Active',
+          verificationStatus: 'VERIFIED',
+          isArchived: false,
+          approvedAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        }, prevData);
 
-        await pool.query('UPDATE employees SET data = $1 WHERE id = $2', [JSON.stringify(empData), row.id]);
+        await pool.query('UPDATE employees SET data = $1, updated_at = NOW() WHERE id = $2', [JSON.stringify(empData), row.id]);
+        await employeesLib.persistEmployeeNormalizedData(empCtx, empData, {
+          previousEmp: prevData,
+          action: 'UPDATE',
+          actorEmail,
+          actorRole,
+          sourceEndpoint: 'POST /api/deployment-projects/:id/bulk-approve',
+          reason: 'DEPLOYMENT_BULK_APPROVED'
+        });
         approvedCount++;
         approvedIds.push(row.id);
 
@@ -5662,19 +6089,37 @@ app.post('/api/deployment-projects/:id/bulk-approve', authenticateToken, securit
     } else {
       const db = readLocalDb();
       const emps = db.employees || [];
-      emps.forEach(emp => {
+      const approvedTransitions = [];
+      emps.forEach((emp, idx) => {
         const isProjectMatch = emp.deployment_project_id === project.id || (emp.data && emp.data.deployment_project_id === project.id);
         if (isProjectMatch && emp.status === 'Pending') {
           if (!specificIds || specificIds.includes(emp.id)) {
-            emp.status = 'Active';
-            emp.approvedAt = new Date().toISOString();
-            emp.updatedAt = new Date().toISOString();
+            const prevEmp = { ...emp };
+            const updated = employeesLib.normalizeEmployeePayload({
+              status: 'Active',
+              verificationStatus: 'VERIFIED',
+              isArchived: false,
+              approvedAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString()
+            }, prevEmp);
+            emps[idx] = updated;
+            approvedTransitions.push({ prevEmp, updated });
             approvedCount++;
-            approvedIds.push(emp.id);
+            approvedIds.push(updated.id);
           }
         }
       });
       writeLocalDb(db);
+      for (const item of approvedTransitions) {
+        await employeesLib.persistEmployeeNormalizedData(empCtx, item.updated, {
+          previousEmp: item.prevEmp,
+          action: 'UPDATE',
+          actorEmail,
+          actorRole,
+          sourceEndpoint: 'POST /api/deployment-projects/:id/bulk-approve',
+          reason: 'DEPLOYMENT_BULK_APPROVED'
+        });
+      }
     }
 
     await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
