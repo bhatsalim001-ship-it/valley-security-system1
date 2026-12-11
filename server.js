@@ -3183,6 +3183,39 @@ app.get('/api/employees/:id/signature', async (req, res) => {
   }
 });
 
+// 2B. Lightweight Employee Dashboard & Filter Metrics (avoids loading entire JSONB table at startup)
+app.get('/api/employees/summary-metrics', authenticateToken, security.requirePermission('employees:read'), async (req, res) => {
+  try {
+    const startMs = Date.now();
+    const empCtx = { usePostgres, pool, readLocalDb, writeLocalDb };
+    const metrics = await employeesLib.getEmployeeSummaryMetrics(empCtx);
+    return res.json({
+      success: true,
+      queryTimeMs: Date.now() - startMs,
+      ...metrics
+    });
+  } catch (err) {
+    console.error('Error building employee summary metrics:', err);
+    return res.status(500).json({ error: 'Failed to load employee summary metrics.' });
+  }
+});
+
+// 2B-2. Complete Employee Relational Profile (overview, addresses, assignments, status history, renewals, duplicates, audits)
+app.get('/api/employees/:id/profile', authenticateToken, security.requirePermission('employees:read'), async (req, res) => {
+  try {
+    const empId = req.params.id;
+    const empCtx = { usePostgres, pool, readLocalDb, writeLocalDb };
+    const profile = await employeesLib.getEmployeeFullProfile(empCtx, empId, req.user?.canonicalRole || 'VIEWER');
+    if (!profile) {
+      return res.status(404).json({ error: 'Employee not found.' });
+    }
+    return res.json({ success: true, ...profile });
+  } catch (err) {
+    console.error('Error loading full employee profile:', err);
+    return res.status(500).json({ error: 'Failed to retrieve employee profile.' });
+  }
+});
+
 // 2C. Duplicate Review Queue (Must precede /api/employees/:id so 'duplicates' is never captured as an ID)
 app.get('/api/employees/duplicates', authenticateToken, security.requirePermission('employees:read'), async (req, res) => {
   try {
@@ -3493,43 +3526,116 @@ app.get('/api/health', async (req, res) => {
 
 
 
-// 4. Employee GET Directory List (Supports pagination, search, filtering, and summary projection)
+// 4. Employee GET Directory List (Supports server-side FTS search, multi-filters, summary projection, offset & keyset pagination)
 app.get('/api/employees', authenticateToken, security.requirePermission('employees:read'), async (req, res) => {
+  const firstParam = (val) => (Array.isArray(val) ? val[0] : val);
+  const queryStartMs = Date.now();
   try {
-    const pageParam = req.query.page ? parseInt(req.query.page, 10) : null;
-    const limitParam = req.query.limit ? parseInt(req.query.limit, 10) : null;
-    const search = req.query.search ? String(req.query.search).trim().toLowerCase() : null;
-    const department = req.query.department ? String(req.query.department).trim().toLowerCase() : null;
-    const status = req.query.status ? String(req.query.status).trim().toLowerCase() : null;
-    const archivedParam = req.query.archived !== undefined ? String(req.query.archived).trim().toLowerCase() : null;
-    const duplicateFlagParam = req.query.duplicateFlag !== undefined ? String(req.query.duplicateFlag).trim().toLowerCase() : null;
-    const isSummary = req.query.fields === 'summary';
-    const isPaginated = pageParam !== null || limitParam !== null;
+    const pageRaw = firstParam(req.query.page);
+    const limitRaw = firstParam(req.query.limit);
+    const cursorRaw = firstParam(req.query.cursor || req.query.afterId);
+    const pageParam = pageRaw ? parseInt(pageRaw, 10) : null;
+    const limitParam = limitRaw ? parseInt(limitRaw, 10) : null;
+    const cursor = cursorRaw ? String(cursorRaw).trim() : null;
+
+    const searchRaw = firstParam(req.query.search || req.query.q);
+    const search = searchRaw ? String(searchRaw).trim().toLowerCase() : null;
+    const deptRaw = firstParam(req.query.department || req.query.dept);
+    const department = deptRaw ? String(deptRaw).trim().toLowerCase() : null;
+    const desigRaw = firstParam(req.query.designation || req.query.desig);
+    const designation = desigRaw ? String(desigRaw).trim().toLowerCase() : null;
+    const districtRaw = firstParam(req.query.district);
+    const district = districtRaw ? String(districtRaw).trim().toLowerCase() : null;
+    const stateRaw = firstParam(req.query.state);
+    const state = stateRaw ? String(stateRaw).trim().toLowerCase() : null;
+    const locRaw = firstParam(req.query.location || req.query.workLocation);
+    const location = locRaw ? String(locRaw).trim().toLowerCase() : null;
+    const statusRaw = firstParam(req.query.status);
+    const status = statusRaw ? String(statusRaw).trim().toLowerCase() : null;
+    const docCompleteRaw = firstParam(req.query.docComplete || req.query.doc_complete);
+    const docComplete = docCompleteRaw ? String(docCompleteRaw).trim().toLowerCase() : null;
+    const cardStatusRaw = firstParam(req.query.cardStatus || req.query.card_status);
+    const cardStatus = cardStatusRaw ? String(cardStatusRaw).trim().toLowerCase() : null;
+    const dateFromRaw = firstParam(req.query.dateFrom || req.query.joiningDateFrom);
+    const dateFrom = dateFromRaw ? employeesLib.formatYmdDate(dateFromRaw) : null;
+    const dateToRaw = firstParam(req.query.dateTo || req.query.joiningDateTo);
+    const dateTo = dateToRaw ? employeesLib.formatYmdDate(dateToRaw) : null;
+    const archivedRaw = firstParam(req.query.archived);
+    const archivedParam = archivedRaw !== undefined ? String(archivedRaw).trim().toLowerCase() : null;
+    const dupRaw = firstParam(req.query.duplicateFlag);
+    const duplicateFlagParam = dupRaw !== undefined ? String(dupRaw).trim().toLowerCase() : null;
+    const excludePending = String(firstParam(req.query.excludePending) || '').toLowerCase() === 'true';
+
+    const isSummary = firstParam(req.query.fields) === 'summary';
+    const isPaginated = pageParam !== null || limitParam !== null || Boolean(cursor);
 
     const page = Math.max(1, pageParam || 1);
     const limit = Math.min(500, Math.max(1, limitParam || 50));
     const offset = (page - 1) * limit;
 
+    const activeFilterSpec = {
+      search,
+      department,
+      designation,
+      district,
+      state,
+      location,
+      status,
+      archived: archivedParam,
+      duplicateFlag: duplicateFlagParam,
+      docComplete,
+      cardStatus,
+      dateFrom,
+      dateTo,
+      excludePending
+    };
+
+    const needsInMemoryCalc = Boolean(
+      docComplete === 'complete' ||
+      docComplete === 'incomplete' ||
+      (cardStatus && cardStatus !== 'all') ||
+      status === 'expired' ||
+      dateFrom ||
+      dateTo
+    );
+
     let emps = [];
     let totalCount = 0;
+    let hasMore = false;
+    let nextCursor = null;
 
     try {
       if (usePostgres && pool) {
-        const hasFilters = Boolean(isPaginated || search || department || status || archivedParam || duplicateFlagParam);
-        if (hasFilters) {
+        const hasSqlFilter = Boolean(
+          isPaginated || search || department || designation || district || state || location ||
+          status || archivedParam || duplicateFlagParam || excludePending || needsInMemoryCalc
+        );
+        if (hasSqlFilter) {
           const conditions = [];
           const values = [];
 
           if (search) {
+            values.push(search);
+            const tsIdx = values.length;
             values.push(`%${search}%`);
             const sIdx = values.length;
             conditions.push(`(
+              to_tsvector(
+                'simple',
+                COALESCE(id, '') || ' ' ||
+                COALESCE(full_name, data->>'name', '') || ' ' ||
+                COALESCE(father_or_guardian_name, data->>'fatherName', '') || ' ' ||
+                COALESCE(designation, data->>'designation', '') || ' ' ||
+                COALESCE(department, data->>'department', '') || ' ' ||
+                COALESCE(mobile_normalized, data->>'mobile', '') || ' ' ||
+                COALESCE(work_location, data->>'workLocation', '')
+              ) @@ plainto_tsquery('simple', $${tsIdx}) OR
               LOWER(id) LIKE $${sIdx} OR
               LOWER(COALESCE(full_name, data->>'name', '')) LIKE $${sIdx} OR
               LOWER(COALESCE(mobile_normalized, data->>'mobile', '')) LIKE $${sIdx} OR
               LOWER(COALESCE(department, data->>'department', '')) LIKE $${sIdx} OR
               LOWER(COALESCE(designation, data->>'designation', '')) LIKE $${sIdx} OR
-              LOWER(COALESCE(work_location, data->>'workLocation', '')) LIKE $${sIdx}
+              LOWER(COALESCE(work_location, data->>'workLocation', data->>'clientLocation', '')) LIKE $${sIdx}
             )`);
           }
 
@@ -3538,7 +3644,27 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
             conditions.push(`LOWER(COALESCE(department, data->>'department', '')) = $${values.length}`);
           }
 
-          if (status && status !== 'all') {
+          if (designation && designation !== 'all') {
+            values.push(designation);
+            conditions.push(`LOWER(COALESCE(designation, data->>'designation', '')) = $${values.length}`);
+          }
+
+          if (district && district !== 'all') {
+            values.push(district);
+            conditions.push(`LOWER(COALESCE(data->>'district', '')) = $${values.length}`);
+          }
+
+          if (state && state !== 'all') {
+            values.push(state);
+            conditions.push(`LOWER(COALESCE(data->>'state', '')) = $${values.length}`);
+          }
+
+          if (location && location !== 'all') {
+            values.push(location);
+            conditions.push(`LOWER(COALESCE(work_location, data->>'workLocation', data->>'clientLocation', assigned_office, '')) = $${values.length}`);
+          }
+
+          if (status && status !== 'all' && status !== 'expired') {
             if (status === 'archived') {
               conditions.push(`COALESCE(is_archived, FALSE) = TRUE`);
             } else {
@@ -3546,6 +3672,10 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
               const stIdx = values.length;
               conditions.push(`(LOWER(COALESCE(status, data->>'status', '')) = $${stIdx} OR LOWER(COALESCE(canonical_status, '')) = $${stIdx})`);
             }
+          }
+
+          if (excludePending) {
+            conditions.push(`COALESCE(status, data->>'status', 'Active') NOT IN ('Pending', 'Rejected')`);
           }
 
           if (archivedParam === 'true' || archivedParam === 'false') {
@@ -3560,17 +3690,52 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
 
           const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
-          const countRes = await pool.query(`SELECT COUNT(*) AS total FROM employees ${whereClause}`, values);
-          totalCount = parseInt(countRes.rows[0].total, 10) || 0;
+          if (needsInMemoryCalc) {
+            const dbRes = await pool.query(`SELECT data FROM employees ${whereClause} ORDER BY id ASC`, values);
+            let candidates = dbRes.rows.map(r => r.data).filter(e => employeesLib.matchesEmployeeFilters(e, activeFilterSpec));
+            totalCount = candidates.length;
+            if (cursor) {
+              candidates = candidates.filter(e => e.id > cursor);
+              emps = candidates.slice(0, limit);
+              hasMore = candidates.length > limit;
+              nextCursor = hasMore && emps.length > 0 ? emps[emps.length - 1].id : null;
+            } else if (isPaginated) {
+              emps = candidates.slice(offset, offset + limit);
+              hasMore = offset + emps.length < totalCount;
+              nextCursor = hasMore && emps.length > 0 ? emps[emps.length - 1].id : null;
+            } else {
+              emps = candidates;
+            }
+          } else if (cursor) {
+            const countRes = await pool.query(`SELECT COUNT(*)::int AS total FROM employees ${whereClause}`, values);
+            totalCount = countRes.rows[0]?.total || 0;
 
-          let dataQuery = `SELECT data FROM employees ${whereClause} ORDER BY id ASC`;
-          if (isPaginated) {
-            values.push(limit);
-            values.push(offset);
-            dataQuery += ` LIMIT $${values.length - 1} OFFSET $${values.length}`;
+            const cursorCond = conditions.length > 0 ? `${whereClause} AND id > $${values.length + 1}` : `WHERE id > $${values.length + 1}`;
+            const cursorVals = [...values, cursor, limit + 1];
+            const dbRes = await pool.query(
+              `SELECT data FROM employees ${cursorCond} ORDER BY id ASC LIMIT $${cursorVals.length}`,
+              cursorVals
+            );
+            const rows = dbRes.rows.map(r => r.data);
+            hasMore = rows.length > limit;
+            emps = hasMore ? rows.slice(0, limit) : rows;
+            nextCursor = hasMore && emps.length > 0 ? emps[emps.length - 1].id : null;
+          } else {
+            const countRes = await pool.query(`SELECT COUNT(*)::int AS total FROM employees ${whereClause}`, values);
+            totalCount = countRes.rows[0]?.total || 0;
+
+            let dataQuery = `SELECT data FROM employees ${whereClause} ORDER BY id ASC`;
+            const dataVals = [...values];
+            if (isPaginated) {
+              dataVals.push(limit);
+              dataVals.push(offset);
+              dataQuery += ` LIMIT $${dataVals.length - 1} OFFSET $${dataVals.length}`;
+            }
+            const dbRes = await pool.query(dataQuery, dataVals);
+            emps = dbRes.rows.map(r => r.data);
+            hasMore = isPaginated && offset + emps.length < totalCount;
+            nextCursor = hasMore && emps.length > 0 ? emps[emps.length - 1].id : null;
           }
-          const dbRes = await pool.query(dataQuery, values);
-          emps = dbRes.rows.map(r => r.data);
         } else {
           const dbRes = await pool.query('SELECT data FROM employees ORDER BY id ASC');
           emps = dbRes.rows.map(r => r.data);
@@ -3578,43 +3743,20 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
         }
       } else {
         const db = readLocalDb();
-        let allEmps = db.employees || [];
-
-        if (search) {
-          allEmps = allEmps.filter(e =>
-            (e.id && e.id.toLowerCase().includes(search)) ||
-            ((e.fullName || e.name) && String(e.fullName || e.name).toLowerCase().includes(search)) ||
-            (e.mobile && e.mobile.toLowerCase().includes(search)) ||
-            (e.department && e.department.toLowerCase().includes(search)) ||
-            (e.designation && e.designation.toLowerCase().includes(search)) ||
-            (e.workLocation && e.workLocation.toLowerCase().includes(search))
-          );
-        }
-        if (department && department !== 'all') {
-          allEmps = allEmps.filter(e => e.department && e.department.toLowerCase() === department);
-        }
-        if (status && status !== 'all') {
-          if (status === 'archived') {
-            allEmps = allEmps.filter(e => Boolean(e.isArchived));
-          } else {
-            allEmps = allEmps.filter(e =>
-              (e.status && e.status.toLowerCase() === status) ||
-              (e.canonicalStatus && e.canonicalStatus.toLowerCase() === status)
-            );
-          }
-        }
-        if (archivedParam === 'true' || archivedParam === 'false') {
-          const wantArchived = archivedParam === 'true';
-          allEmps = allEmps.filter(e => Boolean(e.isArchived) === wantArchived);
-        }
-        if (duplicateFlagParam === 'true' || duplicateFlagParam === 'false') {
-          const wantDup = duplicateFlagParam === 'true';
-          allEmps = allEmps.filter(e => Boolean(e.duplicateFlag) === wantDup);
-        }
+        let allEmps = (db.employees || [])
+          .filter(e => employeesLib.matchesEmployeeFilters(e, activeFilterSpec))
+          .sort((a, b) => String(a.id || '').localeCompare(String(b.id || '')));
 
         totalCount = allEmps.length;
-        if (isPaginated) {
+        if (cursor) {
+          const afterCursor = allEmps.filter(e => String(e.id || '') > cursor);
+          hasMore = afterCursor.length > limit;
+          emps = afterCursor.slice(0, limit);
+          nextCursor = hasMore && emps.length > 0 ? emps[emps.length - 1].id : null;
+        } else if (isPaginated) {
           emps = allEmps.slice(offset, offset + limit);
+          hasMore = offset + emps.length < totalCount;
+          nextCursor = hasMore && emps.length > 0 ? emps[emps.length - 1].id : null;
         } else {
           emps = allEmps;
         }
@@ -3622,8 +3764,9 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
     } catch (err) {
       console.warn('⚠️ /api/employees failed during cloud DB query. Falling back to local JSON.', err.message);
       const db = readLocalDb();
-      emps = db.employees || [];
-      totalCount = emps.length;
+      const filtered = (db.employees || []).filter(e => employeesLib.matchesEmployeeFilters(e, activeFilterSpec));
+      totalCount = filtered.length;
+      emps = isPaginated ? filtered.slice(offset, offset + limit) : filtered;
     }
 
     // Process security tokens, field projections & mask sensitive PII in directory lists
@@ -3637,24 +3780,40 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
       const duplicateFlag = Boolean(emp.duplicateFlag);
 
       if (isSummary) {
+        const rawPhoto = (emp.documents && emp.documents.photo) ? String(emp.documents.photo).split('?')[0] : '';
+        const tokenPhoto = rawPhoto && rawPhoto.startsWith('/api/') ? `${rawPhoto}?token=${emp.secureToken || ''}` : rawPhoto;
         return {
           id: emp.id,
           name: emp.name || emp.fullName,
           fullName: emp.fullName || emp.name,
           fatherName: emp.fatherName,
-          mobile: emp.mobile,
+          mobile: security.maskLast4(emp.mobile || '', 4),
           department: emp.department,
           designation: emp.designation,
+          manpowerType: emp.manpowerType || '',
+          workLocation: emp.workLocation || emp.clientLocation || '',
+          clientLocation: emp.clientLocation || emp.workLocation || '',
+          district: emp.district || '',
+          state: emp.state || '',
           status: emp.status || 'Active',
           canonicalStatus,
           isArchived,
           duplicateFlag,
+          duplicateMatchIds: Array.isArray(emp.duplicateMatchIds) ? emp.duplicateMatchIds : [],
           bloodGroup: emp.bloodGroup,
           joiningDate: emp.joiningDate,
+          cardIssueDate: emp.cardIssueDate || '',
+          cardValidity: emp.cardValidity || 3,
+          cardStatus: employeesLib.computeCardStatus(emp),
+          documentationComplete: employeesLib.isDocumentationComplete(emp),
+          documents: {
+            photo: tokenPhoto || '',
+            aadhaar: emp.documents?.aadhaar || 'Pending Verification',
+            pan: emp.documents?.pan || 'Pending Verification',
+            policeVerification: emp.documents?.policeVerification || 'Pending Verification'
+          },
           secureToken: emp.secureToken,
-          photoUrl: (emp.documents && emp.documents.photo)
-            ? (emp.documents.photo.startsWith('/api/') ? `${emp.documents.photo}?token=${emp.secureToken}` : emp.documents.photo)
-            : null
+          photoUrl: tokenPhoto || null
         };
       }
 
@@ -3665,16 +3824,18 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
       responseData.duplicateMatchIds = Array.isArray(responseData.duplicateMatchIds) ? responseData.duplicateMatchIds : [];
       if (responseData.documents) {
         if (responseData.documents.photo && responseData.documents.photo.startsWith('/api/')) {
-          responseData.documents.photo = `${responseData.documents.photo}?token=${responseData.secureToken}`;
+          responseData.documents.photo = `${responseData.documents.photo.split('?')[0]}?token=${responseData.secureToken}`;
         }
         if (responseData.documents.signature && responseData.documents.signature.startsWith('/api/')) {
-          responseData.documents.signature = `${responseData.documents.signature}?token=${responseData.secureToken}`;
+          responseData.documents.signature = `${responseData.documents.signature.split('?')[0]}?token=${responseData.secureToken}`;
         }
       }
       return security.maskEmployeeRecord(responseData, req.user?.canonicalRole, { includeFullSensitive: false });
     });
 
+    const queryTimeMs = Date.now() - queryStartMs;
     res.setHeader('X-Total-Count', String(totalCount));
+    res.setHeader('X-Query-Time-Ms', String(queryTimeMs));
 
     if (isPaginated) {
       return res.json({
@@ -3682,12 +3843,16 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
         total: totalCount,
         page,
         limit,
-        totalPages: Math.ceil(totalCount / limit)
+        totalPages: Math.max(1, Math.ceil(totalCount / limit)),
+        nextCursor,
+        hasMore,
+        queryTimeMs
       });
     }
 
     return res.json(processedEmps);
   } catch (e) {
+    console.error('Error loading guard directory:', e);
     return res.status(500).json({ error: 'Failed to load guard directory.' });
   }
 });

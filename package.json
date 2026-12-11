@@ -7,7 +7,8 @@
     "start": "node server.js",
     "test": "node scripts/safe_test_runner.js verify_phase14_comprehensive_e2e_qa.test.js",
     "test:security": "node scripts/safe_test_runner.js verify_phase1_security_rbac.test.js",
-    "test:phase2": "node scripts/safe_test_runner.js verify_phase2_canonical_db.test.js"
+    "test:phase2": "node scripts/safe_test_runner.js verify_phase2_canonical_db.test.js",
+    "test:phase3": "node scripts/safe_test_runner.js verify_phase3_emp_management.test.js"
   },
   "engines": {
     "node": ">=18.0.0"

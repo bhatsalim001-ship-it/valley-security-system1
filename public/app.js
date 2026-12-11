@@ -77,6 +77,18 @@ const showToast = (msg) => window.alert(msg);
 // Global State
 let VSA_STATE = {
     employees: [],
+    employeesById: new Map(),
+    summaryMetrics: null,
+    directoryPagination: {
+        page: 1,
+        limit: 24,
+        total: 0,
+        totalPages: 1,
+        nextCursor: null,
+        hasMore: false,
+        queryTimeMs: 0
+    },
+    selectorLoaded: false,
     clients: [],
     departments: [],
     designations: [],
@@ -617,6 +629,13 @@ function switchToView(targetView) {
     // Update Headers Text
     updateHeaderTitles(targetView);
 
+    // Lazy view data loading so startup never fetches full unpaginated DB
+    if (targetView === 'employees' && typeof renderEmployeeDirectory === 'function') {
+        renderEmployeeDirectory(VSA_STATE.directoryPagination?.page || 1);
+    } else if ((targetView === 'id-cards' || targetView === 'emp-record' || targetView === 'reports') && typeof ensureSummarySelectorPool === 'function') {
+        ensureSummarySelectorPool();
+    }
+
     // Refresh UICE Studio Stage if entering templates view
     if (targetView === 'templates' && typeof renderUiceStage === 'function') {
         setTimeout(() => {
@@ -709,93 +728,131 @@ function updateHeaderTitles(view) {
     }
 }
 
-// Fetch All Database details (Optimized: parallel lightweight endpoints with /api/db fallback)
+// On-demand single full-employee loader so edits/renewals/ID cards work for any record across all pages
+async function ensureEmployeeLoaded(empId) {
+    if (!empId) return null;
+    const cachedFull = VSA_STATE.employeesById.get(empId);
+    if (cachedFull && cachedFull._isFullRecord) {
+        return cachedFull;
+    }
+    try {
+        const res = await fetch(`/api/employees/${encodeURIComponent(empId)}`);
+        if (!res.ok) return VSA_STATE.employees.find(e => e.id === empId) || null;
+        const fullEmp = await res.json();
+        fullEmp._isFullRecord = true;
+        VSA_STATE.employeesById.set(empId, fullEmp);
+        const idx = VSA_STATE.employees.findIndex(e => e.id === empId);
+        if (idx !== -1) {
+            VSA_STATE.employees[idx] = fullEmp;
+        } else {
+            VSA_STATE.employees.push(fullEmp);
+        }
+        return fullEmp;
+    } catch (err) {
+        console.warn('On-demand employee fetch failed:', err);
+        return VSA_STATE.employees.find(e => e.id === empId) || null;
+    }
+}
+
+// Lazy bounded selector pool for ID Card Studio / Letterhead Studio / Reports when user opens those views
+async function ensureSummarySelectorPool() {
+    if (VSA_STATE.selectorLoaded) return;
+    try {
+        const res = await fetch('/api/employees?page=1&limit=500&fields=summary');
+        if (!res.ok) return;
+        const payload = await res.json();
+        const items = Array.isArray(payload?.employees) ? payload.employees : [];
+        items.forEach(item => {
+            if (item && item.id) {
+                const existing = VSA_STATE.employeesById.get(item.id);
+                if (!existing || !existing._isFullRecord) {
+                    VSA_STATE.employeesById.set(item.id, item);
+                }
+            }
+        });
+        // Merge uniquely without overwriting already-hydrated full records
+        const mergedMap = new Map(VSA_STATE.employees.map(e => [e.id, e]));
+        items.forEach(item => {
+            if (item && item.id && !mergedMap.has(item.id)) {
+                mergedMap.set(item.id, item);
+            }
+        });
+        VSA_STATE.employees = Array.from(mergedMap.values());
+        VSA_STATE.selectorLoaded = true;
+        if (typeof populateIdEmployeeSelect === 'function') populateIdEmployeeSelect();
+        if (typeof populateRecEmployeeSelect === 'function') populateRecEmployeeSelect();
+        const tplPreviewEmpSel = document.getElementById('tpl-preview-emp-select');
+        if (tplPreviewEmpSel && typeof populateSelectors === 'function') populateSelectors();
+    } catch (err) {
+        console.warn('Lazy summary selector load skipped:', err.message);
+    }
+}
+
+// Fetch lightweight startup state (summary KPIs + paginated page 1 summaries + classifications — zero unbounded /api/db dump)
 async function fetchData() {
     try {
-        let emps = null;
         let classifications = {};
+        let initialPageRows = null;
 
         try {
-            const [empRes, classRes] = await Promise.all([
-                fetch('/api/employees'),
+            const [metricsRes, pageRes, classRes] = await Promise.all([
+                fetch('/api/employees/summary-metrics'),
+                fetch(`/api/employees?page=${VSA_STATE.directoryPagination?.page || 1}&limit=${VSA_STATE.directoryPagination?.limit || 24}&excludePending=true&fields=summary`),
                 fetch('/api/classifications')
             ]);
-            if (empRes.status === 401) {
+
+            if (metricsRes.status === 401 || pageRes.status === 401) {
                 sessionStorage.removeItem('currentUser');
                 window.location.href = '/login.html';
                 return;
             }
-            if (empRes.ok) {
-                emps = await empRes.json();
-                if (classRes.ok) {
-                    classifications = await classRes.json();
+
+            if (metricsRes.ok) {
+                VSA_STATE.summaryMetrics = await metricsRes.json();
+                const dupBadge = document.getElementById('dup-queue-badge');
+                if (dupBadge && VSA_STATE.summaryMetrics) {
+                    const cnt = Number(VSA_STATE.summaryMetrics.duplicateFlagsOpen || 0);
+                    dupBadge.textContent = String(cnt);
+                    dupBadge.className = cnt > 0 ? 'badge badge-pending' : 'badge badge-active';
                 }
-            } else {
-                console.warn(`/api/employees returned status ${empRes.status}, attempting fallback to /api/db`);
-                // Graceful fallback to /api/db if /api/employees fails
-                const dbRes = await fetch('/api/db');
-                if (dbRes.status === 401) {
-                    sessionStorage.removeItem('currentUser');
-                    window.location.href = '/login.html';
-                    return;
-                }
-                if (dbRes.ok) {
-                    const db = await dbRes.json();
-                    emps = db.employees || [];
-                    classifications = {
-                        departments: db.departments || [],
-                        designations: db.designations || [],
-                        manpowerTypes: db.manpowerTypes || []
-                    };
-                }
+            }
+
+            if (pageRes.ok) {
+                const paged = await pageRes.json();
+                initialPageRows = Array.isArray(paged.employees) ? paged.employees : (Array.isArray(paged) ? paged : []);
+                VSA_STATE.directoryPagination = {
+                    page: Number(paged.page || 1),
+                    limit: Number(paged.limit || 24),
+                    total: Number(paged.total ?? initialPageRows.length),
+                    totalPages: Math.max(1, Number(paged.totalPages || 1)),
+                    nextCursor: paged.nextCursor || null,
+                    hasMore: Boolean(paged.hasMore),
+                    queryTimeMs: Number(paged.queryTimeMs || 0)
+                };
+            }
+
+            if (classRes.ok) {
+                classifications = await classRes.json();
             }
         } catch (fetchErr) {
-            console.warn('⚡ Network error during primary employee fetch, trying /api/db fallback:', fetchErr);
-            try {
-                const dbRes = await fetch('/api/db');
-                if (dbRes.status === 401) {
-                    sessionStorage.removeItem('currentUser');
-                    window.location.href = '/login.html';
-                    return;
-                }
-                if (dbRes.ok) {
-                    const db = await dbRes.json();
-                    emps = db.employees || [];
-                    classifications = {
-                        departments: db.departments || [],
-                        designations: db.designations || [],
-                        manpowerTypes: db.manpowerTypes || []
-                    };
-                }
-            } catch (dbErr) {
-                console.warn('⚡ Offline mode: Falling back to cached employee roster', dbErr);
-            }
+            console.warn('⚡ Transient network error during lightweight startup fetch:', fetchErr);
         }
 
-        // Critical guard against "0 employees" disappearance:
-        // Extract incoming employees list safely
-        let incomingEmps = null;
-        if (Array.isArray(emps) && emps.length > 0) {
-            incomingEmps = emps;
-        } else if (emps && Array.isArray(emps.employees) && emps.employees.length > 0) {
-            incomingEmps = emps.employees;
-        }
-
-        if (incomingEmps && incomingEmps.length > 0) {
-            VSA_STATE.employees = incomingEmps;
+        if (Array.isArray(initialPageRows)) {
+            initialPageRows.forEach(emp => {
+                if (emp && emp.id && !VSA_STATE.employeesById.get(emp.id)?._isFullRecord) {
+                    VSA_STATE.employeesById.set(emp.id, emp);
+                }
+            });
+            VSA_STATE.employees = initialPageRows;
             try { localStorage.removeItem('vsa_last_employees_cache'); } catch (_) {}
-        } else {
-            // Emps returned empty or fetch failed due to transient server delay — never read unencrypted PII from localStorage
-            if (Array.isArray(VSA_STATE.employees) && VSA_STATE.employees.length > 0) {
-                console.warn(`⚠️ Retaining existing ${VSA_STATE.employees.length} loaded employees across transient network/server response.`);
-            }
         }
+
         VSA_STATE.clients = [];
-        VSA_STATE.departments = classifications.departments || [];
-        VSA_STATE.designations = classifications.designations || [];
+        VSA_STATE.departments = classifications.departments || VSA_STATE.summaryMetrics?.filterOptions?.departments || [];
+        VSA_STATE.designations = classifications.designations || VSA_STATE.summaryMetrics?.filterOptions?.designations || [];
         VSA_STATE.manpowerTypes = classifications.manpowerTypes || [];
         
-
 
         // Fetch templates
         try {
@@ -855,8 +912,8 @@ async function fetchData() {
 
         // Refresh UI components
         renderDashboard();
-        renderEmployeeDirectory();
         populateSelectors();
+        renderEmployeeDirectory(VSA_STATE.directoryPagination?.page || 1, { usePreloadedPage: true });
         renderClassificationsManager();
         renderTemplatesList();
         if (typeof updateInboxBadgeCounter === 'function') updateInboxBadgeCounter();
@@ -864,7 +921,6 @@ async function fetchData() {
         lucide.createIcons();
     } catch (err) {
         console.error('Fetch error:', err);
-        // Fallback local mock alerts if server unreachable
         document.getElementById('lan-ip-display').textContent = "Offline Mode";
     }
 }
@@ -873,11 +929,14 @@ async function fetchData() {
    3. RENDERING ENGINE
    ========================================================================== */
 
-// A. Dashboard Rendering
+// A. Dashboard Rendering (Backed by server summary-metrics)
 function renderDashboard() {
-    const totalGuards = VSA_STATE.employees.length;
-    const activeGuards = VSA_STATE.employees.filter(e => e.status === 'Active').length;
-    const pendingGuards = VSA_STATE.employees.filter(e => e.status === 'Pending').length;
+    const metrics = VSA_STATE.summaryMetrics;
+    const totalGuards = metrics ? Number(metrics.totalEmployees || 0) : VSA_STATE.employees.length;
+    const activeGuards = metrics ? Number(metrics.activeEmployees || 0) : VSA_STATE.employees.filter(e => e.status === 'Active').length;
+    const pendingGuards = metrics ? Number(metrics.pendingEmployees || 0) : VSA_STATE.employees.filter(e => e.status === 'Pending').length;
+    const expiredOrExpiring = metrics ? Number(metrics.expiredOrExpiring || 0) : 0;
+    const activeRate = metrics ? Number(metrics.activeRate || 0) : (totalGuards > 0 ? Math.round((activeGuards / totalGuards) * 100) : 0);
 
     const alertBanner = document.getElementById('pending-approval-alert');
     const alertText = document.getElementById('pending-approval-alert-text');
@@ -889,23 +948,6 @@ function renderDashboard() {
             alertBanner.classList.add('hidden');
         }
     }
-    
-    // Check ID expirations (Expired or expiring within next 30 days)
-    let expiredOrExpiring = 0;
-    const now = new Date();
-    const alertThreshold = new Date();
-    alertThreshold.setDate(now.getDate() + 30);
-    
-    VSA_STATE.employees.forEach(emp => {
-        if (emp.status === 'Active') {
-            const expDate = getCardExpirationDate(emp);
-            if (expDate <= alertThreshold) {
-                expiredOrExpiring++;
-            }
-        }
-    });
-
-    const activeRate = totalGuards > 0 ? Math.round((activeGuards / totalGuards) * 100) : 0;
 
     document.getElementById('stat-total-employees').textContent = totalGuards;
     document.getElementById('stat-active-employees').textContent = activeGuards;
@@ -1069,31 +1111,30 @@ window.showPendingApprovals = function() {
 function renderDistributionChart() {
     const container = document.getElementById('distribution-chart-container');
     container.innerHTML = '';
-    
-    // Count active guards per department
-    const distribution = {};
-    VSA_STATE.employees.forEach(e => {
-        if (e.status === 'Active' && e.department) {
-            distribution[e.department] = (distribution[e.department] || 0) + 1;
-        }
-    });
 
-    const entries = Object.entries(distribution);
+    let entries = [];
+    if (VSA_STATE.summaryMetrics && Array.isArray(VSA_STATE.summaryMetrics.departmentBreakdown)) {
+        entries = VSA_STATE.summaryMetrics.departmentBreakdown.map(b => [b.name, Number(b.count || 0)]);
+    } else {
+        const distribution = {};
+        VSA_STATE.employees.forEach(e => {
+            if (e.status === 'Active' && e.department) {
+                distribution[e.department] = (distribution[e.department] || 0) + 1;
+            }
+        });
+        entries = Object.entries(distribution).sort((a, b) => b[1] - a[1]);
+    }
+
     if (entries.length === 0) {
         container.innerHTML = '<div class="placeholder-message">No Active Department Distribution.</div>';
         return;
     }
 
-    // Sort by count descending for absolute visual rhythm
-    entries.sort((a, b) => b[1] - a[1]);
-
-    // Find max count to normalize width scaling
     const maxCount = Math.max(...entries.map(e => e[1]));
-    const maxBarContainerWidth = 400; // Leaving room for labels and numbers
+    const maxBarContainerWidth = 400;
 
     let svgHtml = `<svg width="100%" height="100%" viewBox="0 0 600 ${entries.length * 40 + 30}" xmlns="http://www.w3.org/2000/svg">`;
-    
-    // Draw vertical dotted guide lines
+
     for (let i = 0; i <= 4; i++) {
         const pct = i * 0.25;
         const x = 160 + pct * maxBarContainerWidth;
@@ -1106,30 +1147,21 @@ function renderDistributionChart() {
 
     entries.forEach(([dept, count], idx) => {
         const y = 18 + idx * 40;
-        // Normalize bar width relative to maxCount
         const barWidth = maxCount > 0 ? (count / maxCount) * maxBarContainerWidth : 0;
         const fullDeptName = toTitleCase(dept);
         const displayDeptName = fullDeptName.length > 20 ? fullDeptName.substring(0, 18) + '..' : fullDeptName;
-        
+
         svgHtml += `
-            <g class="chart-bar-group" data-dept="${dept}">
-                <title>${fullDeptName} (${count} guards)</title>
-                <!-- Department Label -->
-                <text x="10" y="${y + 11}" fill="var(--vs-text-primary)" font-size="12px" font-family="inherit" font-weight="500">${displayDeptName}</text>
-                
-                <!-- Background Pill Track -->
+            <g class="chart-bar-group" data-dept="${escapeHtml(dept)}">
+                <title>${escapeHtml(fullDeptName)} (${count} guards)</title>
+                <text x="10" y="${y + 11}" fill="var(--vs-text-primary)" font-size="12px" font-family="inherit" font-weight="500">${escapeHtml(displayDeptName)}</text>
                 <rect x="160" y="${y}" width="${maxBarContainerWidth}" height="14" rx="7" fill="var(--vs-surface-3)" stroke="var(--vs-border-subtle)" stroke-width="0.5"/>
-                
-                <!-- Filled Gradient Pill -->
                 <rect x="160" y="${y}" width="${barWidth}" height="14" rx="7" fill="url(#barGoldGradient)"/>
-                
-                <!-- Guard Count Label -->
                 <text x="580" y="${y + 11}" fill="var(--vs-accent-emerald)" font-size="11px" font-family="var(--vs-font-mono)" font-weight="700" text-anchor="end">${count}</text>
             </g>
         `;
     });
 
-    // Gradients def - precision emerald gradient
     svgHtml += `
         <defs>
             <linearGradient id="barGoldGradient" x1="0%" y1="0%" x2="100%" y2="0%">
@@ -1141,7 +1173,6 @@ function renderDistributionChart() {
 
     container.innerHTML = svgHtml;
 
-    // Wire up clicks on chart bars
     container.querySelectorAll('.chart-bar-group').forEach(group => {
         group.addEventListener('click', function() {
             const dept = this.getAttribute('data-dept');
@@ -1151,7 +1182,7 @@ function renderDistributionChart() {
             document.getElementById('emp-filter-status').value = '';
             document.getElementById('emp-filter-search').value = '';
             switchToView('employees');
-            renderEmployeeDirectory();
+            renderEmployeeDirectory(1);
         });
     });
 }
@@ -1159,55 +1190,31 @@ function renderDistributionChart() {
 function renderDashboardAlerts() {
     const container = document.getElementById('dashboard-alerts');
     container.innerHTML = '';
-    
-    const alerts = [];
-    const now = new Date();
-    const alertThreshold = new Date();
-    alertThreshold.setDate(now.getDate() + 30);
 
-    VSA_STATE.employees.forEach(emp => {
-        // 1. Expirations check
-        const expDate = getCardExpirationDate(emp);
-        if (expDate < now) {
-            alerts.push({
-                type: 'critical',
-                title: `${toTitleCase(emp.name)} ID Expired`,
-                desc: `Badge expired on ${expDate.toLocaleDateString()}`,
-                empId: emp.id,
-                actionLabel: 'Renew ID'
-            });
-        } else if (expDate <= alertThreshold) {
-            alerts.push({
-                type: 'warning',
-                title: `${toTitleCase(emp.name)} ID Expiring Soon`,
-                desc: `Expiring on ${expDate.toLocaleDateString()}`,
-                empId: emp.id,
-                actionLabel: 'Renew ID'
-            });
-        }
-
-        // 2. Missing/Failed Documentations check
-        if (emp.documents) {
-            if (emp.documents.policeVerification === 'Pending') {
-                alerts.push({
-                    type: 'pending',
-                    title: `${toTitleCase(emp.name)} Police Record Pending`,
-                    desc: 'Clearance verification has not been uploaded.',
-                    empId: emp.id,
-                    actionLabel: 'Upload PV'
-                });
+    let alerts = [];
+    if (VSA_STATE.summaryMetrics && Array.isArray(VSA_STATE.summaryMetrics.alerts)) {
+        alerts = VSA_STATE.summaryMetrics.alerts;
+    } else {
+        const now = new Date();
+        const alertThreshold = new Date();
+        alertThreshold.setDate(now.getDate() + 30);
+        VSA_STATE.employees.forEach(emp => {
+            const expDate = getCardExpirationDate(emp);
+            if (expDate < now) {
+                alerts.push({ type: 'critical', title: `${toTitleCase(emp.name)} ID Expired`, desc: `Badge expired on ${expDate.toLocaleDateString()}`, empId: emp.id, actionLabel: 'Renew ID' });
+            } else if (expDate <= alertThreshold) {
+                alerts.push({ type: 'warning', title: `${toTitleCase(emp.name)} ID Expiring Soon`, desc: `Expiring on ${expDate.toLocaleDateString()}`, empId: emp.id, actionLabel: 'Renew ID' });
             }
-            if (emp.documents.aadhaar === 'Pending') {
-                alerts.push({
-                    type: 'pending',
-                    title: `${toTitleCase(emp.name)} Aadhaar Verification Needed`,
-                    desc: 'Missing scanned Aadhaar copy validation.',
-                    empId: emp.id,
-                    actionLabel: 'Upload AD'
-                });
+            if (emp.documents) {
+                if (String(emp.documents.policeVerification || '').includes('Pending')) {
+                    alerts.push({ type: 'pending', title: `${toTitleCase(emp.name)} Police Record Pending`, desc: 'Clearance verification has not been completed.', empId: emp.id, actionLabel: 'Upload PV' });
+                }
+                if (String(emp.documents.aadhaar || '').includes('Pending')) {
+                    alerts.push({ type: 'pending', title: `${toTitleCase(emp.name)} Aadhaar Verification Needed`, desc: 'Aadhaar verification status is pending.', empId: emp.id, actionLabel: 'Upload AD' });
+                }
             }
-        }
-    });
+        });
+    }
 
     if (alerts.length === 0) {
         container.innerHTML = `
@@ -1220,14 +1227,14 @@ function renderDashboardAlerts() {
     }
 
     alerts.slice(0, 5).forEach(alert => {
-        const borderStyle = alert.type === 'critical' ? 'style="border-left-color: var(--vs-status-suspended);"' : 
-                           alert.type === 'warning' ? 'style="border-left-color: var(--vs-status-pending);"' : 
-                           'style="border-left-color: var(--vs-accent-emerald);"';
+        const borderCss = alert.type === 'critical' ? 'border-left-color: var(--vs-status-suspended);' :
+                          alert.type === 'warning' ? 'border-left-color: var(--vs-status-pending);' :
+                          'border-left-color: var(--vs-accent-emerald);';
 
         const alertItem = document.createElement('div');
         alertItem.className = 'alert-item';
-        alertItem.setAttribute('style', borderStyle.substring(7, borderStyle.length - 1));
-        
+        alertItem.setAttribute('style', borderCss);
+
         let icon = 'alert-circle';
         if (alert.type === 'critical') icon = 'shield-alert';
         else if (alert.type === 'warning') icon = 'clock';
@@ -1237,19 +1244,18 @@ function renderDashboardAlerts() {
                 <i data-lucide="${icon}"></i>
             </div>
             <div class="alert-info-details" style="flex: 1; min-width: 0;">
-                <span class="alert-info-title">${alert.title}</span>
-                <span class="alert-info-desc">${alert.desc}</span>
+                <span class="alert-info-title">${escapeHtml(alert.title)}</span>
+                <span class="alert-info-desc">${escapeHtml(alert.desc)}</span>
             </div>
             ${alert.empId ? `
-            <button class="alert-action-btn" data-id="${alert.empId}">
-                ${alert.actionLabel}
+            <button class="alert-action-btn" data-id="${escapeHtml(alert.empId)}">
+                ${escapeHtml(alert.actionLabel)}
             </button>
             ` : ''}
         `;
         container.appendChild(alertItem);
     });
 
-    // Wire up alert action buttons
     container.querySelectorAll('.alert-action-btn').forEach(btn => {
         btn.addEventListener('click', function(e) {
             e.stopPropagation();
@@ -1267,10 +1273,15 @@ function renderDashboardAlerts() {
 function renderRecentEmployeesTable() {
     const tbody = document.getElementById('recent-employees-table');
     tbody.innerHTML = '';
-    
-    // Sort employees by joining date descending
-    const sorted = [...VSA_STATE.employees].sort((a, b) => new Date(b.joiningDate) - new Date(a.joiningDate));
-    const recent = sorted.slice(0, 4);
+
+    let recent = [];
+    if (VSA_STATE.summaryMetrics && Array.isArray(VSA_STATE.summaryMetrics.recentEmployees)) {
+        recent = VSA_STATE.summaryMetrics.recentEmployees;
+    } else {
+        recent = [...VSA_STATE.employees]
+            .sort((a, b) => new Date(b.joiningDate) - new Date(a.joiningDate))
+            .slice(0, 5);
+    }
 
     if (recent.length === 0) {
         tbody.innerHTML = '<tr><td colspan="6" class="text-center">No employees found.</td></tr>';
@@ -1279,28 +1290,29 @@ function renderRecentEmployeesTable() {
 
     recent.forEach(emp => {
         const row = document.createElement('tr');
-        const photoSrc = (emp.documents && emp.documents.photo) ? emp.documents.photo : '';
-        const avatarHtml = photoSrc ? 
-            `<img src="${photoSrc}" alt="${escapeHtml(emp.name || 'Employee')} Photo" style="width: 24px; height: 24px; border-radius: 50%; object-fit: cover; border: 1px solid var(--glass-border);" onerror="this.onerror=null; this.src='/api/employees/default-avatar.svg';">` : 
-            `<div style="width: 24px; height: 24px; border-radius: 50%; background: var(--input-bg); display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; color: var(--text-muted); border: 1px solid var(--glass-border);">${emp.name ? emp.name[0].toUpperCase() : '?'}</div>`;
+        const photoSrc = emp.photoUrl || (emp.documents && emp.documents.photo) || '';
+        const avatarHtml = photoSrc ?
+            `<img src="${escapeHtml(photoSrc)}" alt="${escapeHtml(emp.name || 'Employee')} Photo" style="width: 24px; height: 24px; border-radius: 50%; object-fit: cover; border: 1px solid var(--glass-border);" onerror="this.onerror=null; this.src='/api/employees/default-avatar.svg';">` :
+            `<div style="width: 24px; height: 24px; border-radius: 50%; background: var(--input-bg); display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; color: var(--text-muted); border: 1px solid var(--glass-border);">${emp.name ? escapeHtml(emp.name[0].toUpperCase()) : '?'}</div>`;
 
         row.innerHTML = `
-            <td><strong>${emp.id}</strong></td>
+            <td><strong>${escapeHtml(emp.id)}</strong></td>
             <td>
                 <div style="display: flex; align-items: center; gap: 8px;">
                     ${avatarHtml}
-                    <span>${toTitleCase(emp.name)}</span>
+                    <span>${escapeHtml(toTitleCase(emp.name))}</span>
                 </div>
             </td>
-            <td>${toTitleCase(emp.designation)}</td>
-            <td>${toTitleCase(emp.department || '-')}</td>
-            <td>${emp.joiningDate}</td>
+            <td>${escapeHtml(toTitleCase(emp.designation))}</td>
+            <td>${escapeHtml(toTitleCase(emp.department || '-'))}</td>
+            <td>${escapeHtml(emp.joiningDate || '-')}</td>
             <td>
                 <div style="display: flex; align-items: center; gap: 10px; justify-content: space-between;">
-                    <span class="badge ${emp.status === 'Active' ? 'badge-active' : (emp.status === 'Pending' ? 'badge-pending' : 'badge-suspended')}">${emp.status}</span>
+                    <span class="badge ${emp.status === 'Active' ? 'badge-active' : (emp.status === 'Pending' ? 'badge-pending' : 'badge-suspended')}">${escapeHtml(emp.status)}</span>
                     <div style="display: flex; gap: 6px;">
-                        <button class="btn-recent-edit" data-id="${emp.id}" title="Edit details"><i data-lucide="edit-3" style="width: 13px; height: 13px;"></i></button>
-                        <button class="btn-recent-card" data-id="${emp.id}" title="Download ID"><i data-lucide="credit-card" style="width: 13px; height: 13px;"></i></button>
+                        <button class="btn-recent-profile" data-id="${escapeHtml(emp.id)}" title="View Full Profile"><i data-lucide="user-check" style="width: 13px; height: 13px;"></i></button>
+                        <button class="btn-recent-edit" data-id="${escapeHtml(emp.id)}" title="Edit details"><i data-lucide="edit-3" style="width: 13px; height: 13px;"></i></button>
+                        <button class="btn-recent-card" data-id="${escapeHtml(emp.id)}" title="Download ID"><i data-lucide="credit-card" style="width: 13px; height: 13px;"></i></button>
                     </div>
                 </div>
             </td>
@@ -1308,10 +1320,15 @@ function renderRecentEmployeesTable() {
         tbody.appendChild(row);
     });
 
-    // Reinitialize Lucide Icons for dynamic content
     lucide.createIcons();
 
-    // Wire up quick-edit and print-card listeners
+    tbody.querySelectorAll('.btn-recent-profile').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (typeof openEmployeeProfile === 'function') openEmployeeProfile(btn.getAttribute('data-id'));
+        });
+    });
+
     tbody.querySelectorAll('.btn-recent-edit').forEach(btn => {
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -1329,49 +1346,118 @@ function renderRecentEmployeesTable() {
     });
 }
 
-// B. Employee Directory
-function renderEmployeeDirectory() {
+function isDocVerifiedValue(val) {
+    const norm = String(val || '').trim().toLowerCase();
+    return norm === 'verified' || norm === 'completed' || norm === 'approved' || norm === 'uploaded';
+}
+
+function updateDirectoryPaginationUI() {
+    const pg = VSA_STATE.directoryPagination || { page: 1, limit: 24, total: 0, totalPages: 1, queryTimeMs: 0 };
+    const summaryEl = document.getElementById('dir-page-summary');
+    const indEl = document.getElementById('dir-page-indicator');
+    const prevBtn = document.getElementById('btn-dir-prev');
+    const nextBtn = document.getElementById('btn-dir-next');
+
+    const count = VSA_STATE.employees.length;
+    const startIdx = pg.total > 0 && count > 0 ? ((pg.page - 1) * pg.limit + 1) : 0;
+    const endIdx = count > 0 ? (startIdx + count - 1) : 0;
+
+    if (summaryEl) {
+        summaryEl.textContent = `Showing ${startIdx}–${endIdx} of ${pg.total} employees${pg.queryTimeMs ? ` (${pg.queryTimeMs}ms)` : ''}`;
+    }
+    if (indEl) {
+        indEl.textContent = `Page ${pg.page} / ${pg.totalPages}`;
+    }
+    if (prevBtn) prevBtn.disabled = pg.page <= 1;
+    if (nextBtn) nextBtn.disabled = pg.page >= pg.totalPages;
+}
+
+// B. Employee Directory (Server-Side Multi-Filter & Pagination Engine)
+let directoryFetchSeq = 0;
+async function renderEmployeeDirectory(targetPage = null, options = {}) {
     const tbody = document.getElementById('employees-list-tbody');
     const cardGrid = document.getElementById('employees-card-grid');
     const listTableContainer = document.getElementById('employees-list-table-container');
     const cardGridContainer = document.getElementById('employees-card-grid-container');
+    if (!tbody || !cardGrid) return;
+
+    const pageToLoad = targetPage !== null ? Math.max(1, Number(targetPage) || 1) : (VSA_STATE.directoryPagination?.page || 1);
+    const limitToLoad = VSA_STATE.directoryPagination?.limit || 24;
+
+    if (!options.usePreloadedPage) {
+        const searchVal = (document.getElementById('emp-filter-search')?.value || '').trim();
+        const designationVal = document.getElementById('emp-filter-designation')?.value || '';
+        const departmentVal = document.getElementById('emp-filter-department')?.value || '';
+        const locationVal = document.getElementById('emp-filter-location')?.value || '';
+        const statusVal = document.getElementById('emp-filter-status')?.value || '';
+        const districtVal = document.getElementById('emp-filter-district')?.value || '';
+        const stateVal = document.getElementById('emp-filter-state')?.value || '';
+        const docCompleteVal = document.getElementById('emp-filter-doc-complete')?.value || '';
+        const cardStatusVal = document.getElementById('emp-filter-card-status')?.value || '';
+        const dateFromVal = document.getElementById('emp-filter-date-from')?.value || '';
+        const dateToVal = document.getElementById('emp-filter-date-to')?.value || '';
+
+        const qs = new URLSearchParams();
+        qs.set('page', String(pageToLoad));
+        qs.set('limit', String(limitToLoad));
+        qs.set('fields', 'summary');
+        if (searchVal) qs.set('search', searchVal);
+        if (designationVal) qs.set('designation', designationVal);
+        if (departmentVal) qs.set('department', departmentVal);
+        if (locationVal) qs.set('location', locationVal);
+        if (districtVal) qs.set('district', districtVal);
+        if (stateVal) qs.set('state', stateVal);
+        if (docCompleteVal) qs.set('docComplete', docCompleteVal);
+        if (cardStatusVal) qs.set('cardStatus', cardStatusVal);
+        if (dateFromVal) qs.set('dateFrom', dateFromVal);
+        if (dateToVal) qs.set('dateTo', dateToVal);
+
+        if (statusVal) {
+            qs.set('status', statusVal);
+        } else {
+            // Directory default excludes Pending Inbox & Rejected items
+            qs.set('excludePending', 'true');
+        }
+
+        const seq = ++directoryFetchSeq;
+        try {
+            const res = await fetch(`/api/employees?${qs.toString()}`);
+            if (seq !== directoryFetchSeq) return; // Stale response discarded
+            if (res.status === 401) {
+                sessionStorage.removeItem('currentUser');
+                window.location.href = '/login.html';
+                return;
+            }
+            if (res.ok) {
+                const payload = await res.json();
+                const rows = Array.isArray(payload.employees) ? payload.employees : (Array.isArray(payload) ? payload : []);
+                rows.forEach(emp => {
+                    if (emp && emp.id && !VSA_STATE.employeesById.get(emp.id)?._isFullRecord) {
+                        VSA_STATE.employeesById.set(emp.id, emp);
+                    }
+                });
+                VSA_STATE.employees = rows;
+                VSA_STATE.directoryPagination = {
+                    page: Number(payload.page || pageToLoad),
+                    limit: Number(payload.limit || limitToLoad),
+                    total: Number(payload.total ?? rows.length),
+                    totalPages: Math.max(1, Number(payload.totalPages || 1)),
+                    nextCursor: payload.nextCursor || null,
+                    hasMore: Boolean(payload.hasMore),
+                    queryTimeMs: Number(payload.queryTimeMs || 0)
+                };
+            }
+        } catch (err) {
+            console.warn('Directory server filter request failed, rendering current view:', err.message);
+        }
+    }
 
     tbody.innerHTML = '';
     cardGrid.innerHTML = '';
 
-    // Apply Filter Criteria
-    const searchVal = document.getElementById('emp-filter-search').value.toLowerCase();
-    const designationVal = document.getElementById('emp-filter-designation').value;
-    const departmentVal = document.getElementById('emp-filter-department').value;
-    const locationVal = document.getElementById('emp-filter-location').value;
-    const statusVal = document.getElementById('emp-filter-status').value;
+    const filtered = VSA_STATE.employees || [];
+    updateDirectoryPaginationUI();
 
-    const filtered = VSA_STATE.employees.filter(emp => {
-        // Hard rule: Pending employees belong in the Inbox, Rejected in the rejected log.
-        // Neither should ever appear in the Employee Directory.
-        if (emp.status === 'Pending' || emp.status === 'Rejected') return false;
-
-        const matchesSearch = emp.name.toLowerCase().includes(searchVal) || 
-                              emp.id.toLowerCase().includes(searchVal) || 
-                              emp.mobile.includes(searchVal);
-        const matchesDesignation = !designationVal || emp.designation === designationVal;
-        const matchesDepartment = !departmentVal || emp.department === departmentVal;
-        const matchesLocation = !locationVal || emp.clientLocation === locationVal;
-        let matchesStatus = true;
-        if (statusVal === 'Expired') {
-            const now = new Date();
-            const alertThreshold = new Date();
-            alertThreshold.setDate(now.getDate() + 30);
-            const expDate = getCardExpirationDate(emp);
-            matchesStatus = expDate <= alertThreshold;
-        } else if (statusVal) {
-            matchesStatus = emp.status === statusVal;
-        }
-
-        return matchesSearch && matchesDesignation && matchesDepartment && matchesLocation && matchesStatus;
-    });
-
-    // Toggle view containers based on directoryViewMode
     if (directoryViewMode === 'card') {
         cardGridContainer.classList.remove('hidden');
         listTableContainer.classList.add('hidden');
@@ -1384,31 +1470,32 @@ function renderEmployeeDirectory() {
         if (directoryViewMode === 'card') {
             cardGrid.innerHTML = '<div class="text-center placeholder-message col-12" style="grid-column: 1 / -1; padding: 40px; text-align: center; width: 100%;">No matching security personnel located in directory.</div>';
         } else {
-            tbody.innerHTML = '<tr><td colspan="8" class="text-center placeholder-message">No matching security personnel located in directory.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="9" class="text-center placeholder-message">No matching security personnel located in directory.</td></tr>';
         }
         return;
     }
 
     filtered.forEach(emp => {
-        // Document checklist summaries
         let docsText = '';
         if (emp.documents) {
-            const pv = emp.documents.policeVerification === 'Verified' ? '✓ PV' : '✗ PV';
-            const adh = emp.documents.aadhaar === 'Completed' ? '✓ AD' : '✗ AD';
+            const pv = isDocVerifiedValue(emp.documents.policeVerification) ? '✓ PV' : '✗ PV';
+            const adh = isDocVerifiedValue(emp.documents.aadhaar) ? '✓ AD' : '✗ AD';
             docsText = `${adh} | ${pv}`;
         }
 
-        const isExpired = getCardExpirationDate(emp) < new Date();
+        const isExpired = emp.cardStatus === 'EXPIRED' || emp.cardStatus === 'EXPIRING_SOON' || getCardExpirationDate(emp) <= new Date(Date.now() + 30 * 86400 * 1000);
         const renewBtnHtml = isExpired ? `<button class="btn btn-xs btn-outline btn-renew-card-img" data-id="${escapeHtml(emp.id)}">Renew ID</button>` : '';
+        const dupBadgeHtml = emp.duplicateFlag ? `<span class="badge badge-pending" style="font-size: 10px; margin-left: 4px;" title="Duplicate review flag open">DUP</span>` : '';
+        const archBadgeHtml = emp.isArchived ? `<span class="badge badge-suspended" style="font-size: 10px; margin-left: 4px;" title="Archived record">ARCHIVED</span>` : '';
 
         const isChecked = VSA_STATE.selectedEmployeeIds.includes(emp.id) ? 'checked' : '';
-        const photoSrc = (emp.documents && emp.documents.photo) ? emp.documents.photo : '';
-        const showPhoto = photoSrc ? `<img src="${photoSrc}" alt="${escapeHtml(emp.name || 'Employee')} Photo" onerror="this.onerror=null; this.src='/api/employees/default-avatar.svg';">` : `<i data-lucide="user"></i>`;
-        
+        const photoSrc = emp.photoUrl || (emp.documents && emp.documents.photo) || '';
+        const showPhoto = photoSrc ? `<img src="${escapeHtml(photoSrc)}" alt="${escapeHtml(emp.name || 'Employee')} Photo" onerror="this.onerror=null; this.src='/api/employees/default-avatar.svg';">` : `<i data-lucide="user"></i>`;
+
         if (directoryViewMode === 'card') {
             const card = document.createElement('div');
             card.className = 'directory-card';
-            
+
             card.innerHTML = `
                 <div class="directory-card-select">
                     <input type="checkbox" class="directory-select-item" data-id="${escapeHtml(emp.id)}" ${isChecked}>
@@ -1417,20 +1504,24 @@ function renderEmployeeDirectory() {
                     ${showPhoto}
                 </div>
                 <div class="directory-card-info">
-                    <div class="directory-card-name" title="${escapeHtml(toTitleCase(emp.name))}">${escapeHtml(toTitleCase(emp.name))}</div>
+                    <div class="directory-card-name" title="${escapeHtml(toTitleCase(emp.name))}">${escapeHtml(toTitleCase(emp.name))}${dupBadgeHtml}${archBadgeHtml}</div>
                     <div class="directory-card-empid">${escapeHtml(emp.id)}</div>
                     <div class="directory-card-subtext" title="${escapeHtml(toTitleCase(emp.designation))}">${escapeHtml(toTitleCase(emp.designation))}</div>
-                    <div class="directory-card-client" title="${escapeHtml(toTitleCase(emp.department || '-'))}">${escapeHtml(toTitleCase(emp.department || '-'))}</div>
+                    <div class="directory-card-client" title="${escapeHtml(toTitleCase(emp.department || '-'))}">${escapeHtml(toTitleCase(emp.department || '-'))}${emp.workLocation ? ` • ${escapeHtml(emp.workLocation)}` : ''}</div>
                     <div class="directory-card-chips">
                         <span class="directory-card-chip">${escapeHtml(emp.manpowerType || 'Security')}</span>
-                        <select class="directory-status-select" data-id="${escapeHtml(emp.id)}" data-status="${escapeHtml(emp.status)}">
+                        <select class="directory-status-select" data-id="${escapeHtml(emp.id)}" data-status="${escapeHtml(emp.status)}" aria-label="Change employee status">
                             <option value="Active" ${emp.status === 'Active' ? 'selected' : ''}>Active</option>
                             <option value="Suspended" ${emp.status === 'Suspended' ? 'selected' : ''}>Suspended</option>
                             <option value="Fired" ${emp.status === 'Fired' ? 'selected' : ''}>Fired</option>
                             <option value="Left" ${emp.status === 'Left' ? 'selected' : ''}>Left</option>
+                            <option value="On Leave" ${emp.status === 'On Leave' ? 'selected' : ''}>On Leave</option>
+                            <option value="Inactive" ${emp.status === 'Inactive' ? 'selected' : ''}>Inactive</option>
+                            <option value="Archived" ${emp.isArchived ? 'selected' : ''}>Archive</option>
                         </select>
                     </div>
                     <div class="directory-card-actions">
+                        <button class="btn btn-xs btn-outline btn-profile-emp" data-id="${escapeHtml(emp.id)}" title="Open Full Employee Profile">Profile</button>
                         ${renewBtnHtml}
                         <button class="btn btn-xs btn-outline btn-generate-card-img" data-id="${escapeHtml(emp.id)}">ID Card</button>
                         <button class="btn btn-xs btn-outline btn-edit-emp" data-id="${escapeHtml(emp.id)}">Edit</button>
@@ -1447,25 +1538,29 @@ function renderEmployeeDirectory() {
                 <td>
                     <div class="d-flex align-items-center gap-2">
                         <div class="directory-list-avatar">
-                            ${photoSrc ? `<img src="${photoSrc}" alt="${escapeHtml(emp.name || 'Employee')} Avatar" onerror="this.onerror=null; this.src='/api/employees/default-avatar.svg';">` : `<i data-lucide="user"></i>`}
+                            ${photoSrc ? `<img src="${escapeHtml(photoSrc)}" alt="${escapeHtml(emp.name || 'Employee')} Avatar" onerror="this.onerror=null; this.src='/api/employees/default-avatar.svg';">` : `<i data-lucide="user"></i>`}
                         </div>
-                        <span class="directory-list-name">${escapeHtml(toTitleCase(emp.name))}</span>
+                        <span class="directory-list-name">${escapeHtml(toTitleCase(emp.name))}${dupBadgeHtml}${archBadgeHtml}</span>
                     </div>
                 </td>
                 <td>${escapeHtml(toTitleCase(emp.designation))}</td>
                 <td>${escapeHtml(toTitleCase(emp.department || '-'))}</td>
-                <td>${escapeHtml(emp.mobile)}</td>
+                <td>${escapeHtml(emp.mobile || '-')}</td>
                 <td><span class="directory-list-docs">${escapeHtml(docsText)}</span></td>
                 <td>
-                    <select class="directory-status-select" data-id="${escapeHtml(emp.id)}" data-status="${escapeHtml(emp.status)}">
+                    <select class="directory-status-select" data-id="${escapeHtml(emp.id)}" data-status="${escapeHtml(emp.status)}" aria-label="Change employee status">
                         <option value="Active" ${emp.status === 'Active' ? 'selected' : ''}>Active</option>
                         <option value="Suspended" ${emp.status === 'Suspended' ? 'selected' : ''}>Suspended</option>
                         <option value="Fired" ${emp.status === 'Fired' ? 'selected' : ''}>Fired</option>
                         <option value="Left" ${emp.status === 'Left' ? 'selected' : ''}>Left</option>
+                        <option value="On Leave" ${emp.status === 'On Leave' ? 'selected' : ''}>On Leave</option>
+                        <option value="Inactive" ${emp.status === 'Inactive' ? 'selected' : ''}>Inactive</option>
+                        <option value="Archived" ${emp.isArchived ? 'selected' : ''}>Archive</option>
                     </select>
                 </td>
                 <td>
                     <div class="d-flex gap-2">
+                        <button class="btn btn-xs btn-outline btn-profile-emp" data-id="${escapeHtml(emp.id)}">Profile</button>
                         ${renewBtnHtml}
                         <button class="btn btn-xs btn-outline btn-generate-card-img" data-id="${escapeHtml(emp.id)}">ID Card</button>
                         <button class="btn btn-xs btn-outline btn-edit-emp" data-id="${escapeHtml(emp.id)}">Edit</button>
@@ -1477,27 +1572,36 @@ function renderEmployeeDirectory() {
         }
     });
 
-    // Recreate Lucide Icons for dynamic content
     lucide.createIcons();
 
-    // Wire up directory status changes
     document.querySelectorAll('.directory-status-select').forEach(select => {
         select.addEventListener('change', async function(e) {
-            e.stopPropagation(); // Stop card/row selection toggle
+            e.stopPropagation();
             const empId = this.getAttribute('data-id');
             const newStatus = this.value;
             this.setAttribute('data-status', newStatus);
-            await updateEmployeeStatus(empId, newStatus);
+            if (newStatus === 'Archived' && typeof archiveEmployeeRecordUi === 'function') {
+                await archiveEmployeeRecordUi(empId, 'Archived via Directory');
+            } else {
+                await updateEmployeeStatus(empId, newStatus);
+            }
         });
         select.addEventListener('click', (e) => {
-            e.stopPropagation(); // Stop card/row selection toggle on click
+            e.stopPropagation();
         });
     });
 
-    // Wire up dynamic generate-card, edit, and delete buttons
+    document.querySelectorAll('.btn-profile-emp').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const empId = btn.getAttribute('data-id');
+            if (typeof openEmployeeProfile === 'function') openEmployeeProfile(empId);
+        });
+    });
+
     document.querySelectorAll('.btn-generate-card-img').forEach(btn => {
         btn.addEventListener('click', (e) => {
-            e.stopPropagation(); // Stop card click selection toggle
+            e.stopPropagation();
             const empId = btn.getAttribute('data-id');
             downloadIndividualCardImage(empId);
         });
@@ -1505,14 +1609,14 @@ function renderEmployeeDirectory() {
 
     document.querySelectorAll('.btn-renew-card-img').forEach(btn => {
         btn.addEventListener('click', (e) => {
-            e.stopPropagation(); // Stop card click selection toggle
+            e.stopPropagation();
             const empId = btn.getAttribute('data-id');
             openCardRenewalModal(empId);
         });
     });
     document.querySelectorAll('.btn-edit-emp').forEach(btn => {
         btn.addEventListener('click', (e) => {
-            e.stopPropagation(); // Stop card click selection toggle
+            e.stopPropagation();
             const empId = btn.getAttribute('data-id');
             window.location.hash = `emp-registration?mode=edit&id=${empId}`;
         });
@@ -1520,18 +1624,16 @@ function renderEmployeeDirectory() {
 
     document.querySelectorAll('.btn-delete-emp').forEach(btn => {
         btn.addEventListener('click', (e) => {
-            e.stopPropagation(); // Stop card click selection toggle
+            e.stopPropagation();
             const empId = btn.getAttribute('data-id');
             deleteEmployeeRecord(empId);
         });
     });
 
-    // Wire up dynamic checkbox selections
     document.querySelectorAll('.directory-select-item').forEach(checkbox => {
         checkbox.addEventListener('change', function() {
             const empId = this.getAttribute('data-id');
             const checked = this.checked;
-            
             if (checked) {
                 if (!VSA_STATE.selectedEmployeeIds.includes(empId)) {
                     VSA_STATE.selectedEmployeeIds.push(empId);
@@ -1543,11 +1645,9 @@ function renderEmployeeDirectory() {
         });
     });
 
-    // Wire up card and row clicking for easier bulk selection
     document.querySelectorAll('.directory-card').forEach(card => {
         card.addEventListener('click', function(e) {
-            // Do not toggle selection if clicking buttons or checkboxes directly
-            if (e.target.closest('.btn-edit-emp') || e.target.closest('.btn-delete-emp') || e.target.closest('.directory-select-item')) {
+            if (e.target.closest('.btn-profile-emp') || e.target.closest('.btn-edit-emp') || e.target.closest('.btn-delete-emp') || e.target.closest('.directory-select-item') || e.target.closest('.btn-generate-card-img') || e.target.closest('.btn-renew-card-img')) {
                 return;
             }
             const checkbox = this.querySelector('.directory-select-item');
@@ -1558,10 +1658,9 @@ function renderEmployeeDirectory() {
         });
     });
 
-    document.querySelectorAll('#employee-directory-body tr').forEach(row => {
+    document.querySelectorAll('#employees-list-tbody tr').forEach(row => {
         row.addEventListener('click', function(e) {
-            // Do not toggle selection if clicking buttons or checkboxes directly
-            if (e.target.closest('.btn-edit-emp') || e.target.closest('.btn-delete-emp') || e.target.closest('.directory-select-item')) {
+            if (e.target.closest('.btn-profile-emp') || e.target.closest('.btn-edit-emp') || e.target.closest('.btn-delete-emp') || e.target.closest('.directory-select-item') || e.target.closest('.btn-generate-card-img') || e.target.closest('.btn-renew-card-img')) {
                 return;
             }
             const checkbox = this.querySelector('.directory-select-item');
@@ -1725,14 +1824,41 @@ function populateSelectors() {
 
     const empFilterLocSel = document.getElementById('emp-filter-location');
     if (empFilterLocSel) {
+        const prevLoc = empFilterLocSel.value;
         empFilterLocSel.innerHTML = '<option value="">All Places</option>';
-        const uniqueLocations = [...new Set(VSA_STATE.employees
-            .map(e => e.clientLocation)
-            .filter(loc => loc && loc.trim() !== ''))]
-            .sort();
+        const uniqueLocations = (VSA_STATE.summaryMetrics?.filterOptions?.locations && VSA_STATE.summaryMetrics.filterOptions.locations.length > 0)
+            ? VSA_STATE.summaryMetrics.filterOptions.locations
+            : [...new Set(VSA_STATE.employees.map(e => e.workLocation || e.clientLocation).filter(loc => loc && loc.trim() !== ''))].sort();
         uniqueLocations.forEach(loc => {
-            empFilterLocSel.innerHTML += `<option value="${loc}">${loc}</option>`;
+            empFilterLocSel.innerHTML += `<option value="${escapeHtml(loc)}">${escapeHtml(loc)}</option>`;
         });
+        if (prevLoc) empFilterLocSel.value = prevLoc;
+    }
+
+    const empFilterDistrictSel = document.getElementById('emp-filter-district');
+    if (empFilterDistrictSel) {
+        const prevDist = empFilterDistrictSel.value;
+        empFilterDistrictSel.innerHTML = '<option value="">All Districts</option>';
+        const uniqueDistricts = (VSA_STATE.summaryMetrics?.filterOptions?.districts && VSA_STATE.summaryMetrics.filterOptions.districts.length > 0)
+            ? VSA_STATE.summaryMetrics.filterOptions.districts
+            : [...new Set(VSA_STATE.employees.map(e => e.district).filter(d => d && d.trim() !== ''))].sort();
+        uniqueDistricts.forEach(d => {
+            empFilterDistrictSel.innerHTML += `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`;
+        });
+        if (prevDist) empFilterDistrictSel.value = prevDist;
+    }
+
+    const empFilterStateSel = document.getElementById('emp-filter-state');
+    if (empFilterStateSel) {
+        const prevState = empFilterStateSel.value;
+        empFilterStateSel.innerHTML = '<option value="">All States</option>';
+        const uniqueStates = (VSA_STATE.summaryMetrics?.filterOptions?.states && VSA_STATE.summaryMetrics.filterOptions.states.length > 0)
+            ? VSA_STATE.summaryMetrics.filterOptions.states
+            : [...new Set(VSA_STATE.employees.map(e => e.state).filter(s => s && s.trim() !== ''))].sort();
+        uniqueStates.forEach(s => {
+            empFilterStateSel.innerHTML += `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`;
+        });
+        if (prevState) empFilterStateSel.value = prevState;
     }
 }
 
@@ -1899,12 +2025,13 @@ async function triggerIdBulkPrint() {
     for (let i = 0; i < VSA_STATE.idSelectedEmployeeIds.length; i += cardsPerPage) {
         const pageItems = VSA_STATE.idSelectedEmployeeIds.slice(i, i + cardsPerPage);
         let pageHtml = `<div class="a4-print-page print-layout-${template.layout}">`;
-        pageItems.forEach(empId => {
-            const emp = VSA_STATE.employees.find(e => e.id === empId);
+        for (const empId of pageItems) {
+            const cached = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
+            const emp = (cached && cached._isFullRecord) ? cached : await ensureEmployeeLoaded(empId);
             if (emp) {
                 pageHtml += generateIdCardHtml(emp, template, emp.cardValidity || validity, issueDateVal);
             }
-        });
+        }
         pageHtml += `</div>`;
         bulkHtml += pageHtml;
     }
@@ -1951,7 +2078,8 @@ async function triggerIdBulkDownload() {
 
     for (let i = 0; i < VSA_STATE.idSelectedEmployeeIds.length; i++) {
         const empId = VSA_STATE.idSelectedEmployeeIds[i];
-        const emp = VSA_STATE.employees.find(e => e.id === empId);
+        const cached = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
+        const emp = (cached && cached._isFullRecord) ? cached : await ensureEmployeeLoaded(empId);
         if (!emp) continue;
 
         bulkContainer.innerHTML = generateIdCardHtml(emp, template, emp.cardValidity || validity, issueDateVal);
@@ -2050,7 +2178,7 @@ async function triggerIdBulkDownload() {
    ========================================================================== */
 
 // Add / Edit Employee Model Handler
-function openEmployeeModal(empId = null) {
+async function openEmployeeModal(empId = null) {
     const modal = document.getElementById('employee-modal');
     const form = document.getElementById('employee-form');
     const title = document.getElementById('employee-modal-title');
@@ -2060,9 +2188,12 @@ function openEmployeeModal(empId = null) {
     document.getElementById('form-sig-preview-box').innerHTML = '<span class="preview-placeholder">No signature selected (Required for ID card)</span>';
     
     if (empId) {
-        // EDIT MODE
-        const emp = VSA_STATE.employees.find(e => e.id === empId);
-        if (!emp) return;
+        // EDIT MODE (hydrate full record on demand across paginated directory)
+        const emp = await ensureEmployeeLoaded(empId);
+        if (!emp) {
+            alert('Employee record not found.');
+            return;
+        }
 
         title.textContent = `Edit Details: ${toTitleCase(emp.name)} (${emp.id})`;
         document.getElementById('form-emp-id').value = emp.id;
@@ -2110,17 +2241,17 @@ function openEmployeeModal(empId = null) {
         document.getElementById('form-age').value = emp.age || '';
         document.getElementById('form-remarks').value = emp.remarks || '';
 
-        document.getElementById('form-aadhaar-check').value = emp.documents?.aadhaar || 'Pending';
-        document.getElementById('form-pan-check').value = emp.documents?.pan || 'Pending';
-        document.getElementById('form-police-check').value = emp.documents?.policeVerification || 'Pending';
+        document.getElementById('form-aadhaar-check').value = emp.documents?.aadhaar || 'Pending Verification';
+        document.getElementById('form-pan-check').value = emp.documents?.pan || 'Pending Verification';
+        document.getElementById('form-police-check').value = emp.documents?.policeVerification || 'Pending Verification';
 
         if (emp.documents?.photo) {
-            document.getElementById('form-photo-preview-box').innerHTML = `<img src="${emp.documents.photo}" alt="Employee Photo Preview">`;
+            document.getElementById('form-photo-preview-box').innerHTML = `<img src="${escapeHtml(emp.documents.photo)}" alt="Employee Photo Preview">`;
         } else {
             document.getElementById('form-photo-preview-box').innerHTML = `<span class="preview-placeholder">No image selected (Required for ID card)</span>`;
         }
         if (emp.documents?.signature) {
-            document.getElementById('form-sig-preview-box').innerHTML = `<img src="${emp.documents.signature}" alt="Signature Preview">`;
+            document.getElementById('form-sig-preview-box').innerHTML = `<img src="${escapeHtml(emp.documents.signature)}" alt="Signature Preview">`;
         } else {
             document.getElementById('form-sig-preview-box').innerHTML = `<span class="preview-placeholder">No signature selected (Required for ID card)</span>`;
         }
@@ -2179,10 +2310,10 @@ function openEmployeeModal(empId = null) {
 }
 
 // Open Card Renewal & Extension Modal
-function openCardRenewalModal(empId) {
+async function openCardRenewalModal(empId) {
     console.log('openCardRenewalModal called for:', empId);
     try {
-        const emp = VSA_STATE.employees.find(e => e.id === empId);
+        const emp = await ensureEmployeeLoaded(empId);
         if (!emp) {
             alert('Guard not found in database.');
             return;
@@ -2247,18 +2378,77 @@ function handleImageCompression(fileInput, previewBoxId, callback) {
     reader.readAsDataURL(file);
 }
 
-// Save Employee Form submit
+// Unified Employee Persistence Helper (Shared between #employee-modal and #view-emp-registration)
+async function submitEmployeePayload(empData, { isEdit = false, empId = null } = {}) {
+    const endpoint = isEdit && empId ? `/api/employees/${encodeURIComponent(empId)}` : '/api/employees';
+    const method = isEdit && empId ? 'PUT' : 'POST';
+
+    const response = await fetch(endpoint, {
+        method,
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(empData)
+    });
+
+    if (!response.ok) {
+        let errorMsg = `Saving employee record failed (${response.status})`;
+        try {
+            const errJson = await response.json();
+            if (errJson && (errJson.error || errJson.message)) {
+                errorMsg = errJson.error || errJson.message;
+            }
+        } catch (_) {
+            try {
+                const txt = await response.text();
+                if (txt && txt.length < 200) errorMsg = txt;
+            } catch (_) {}
+        }
+        if (response.status === 401) {
+            alert('Your session has expired. Please log in again.');
+            sessionStorage.removeItem('currentUser');
+            window.location.href = '/login.html';
+            return { redirected: true, employee: null };
+        }
+        throw new Error(errorMsg);
+    }
+
+    let savedEmp = null;
+    try {
+        savedEmp = await response.json();
+    } catch (_) {}
+
+    if (savedEmp && savedEmp.id) {
+        savedEmp._isFullRecord = true;
+        VSA_STATE.employeesById.set(savedEmp.id, savedEmp);
+    }
+    VSA_STATE.selectorLoaded = false;
+    await fetchData();
+    return { redirected: false, employee: savedEmp };
+}
+
+// Save Employee Form submit (#employee-modal)
 async function saveEmployee(event) {
     event.preventDefault();
-    
+
     const empId = document.getElementById('form-emp-id').value;
-    
-    // Extrapolate photos from preview boxes to handle updates
+    const isEdit = Boolean(empId);
     const photoImg = document.querySelector('#form-photo-preview-box img');
     const sigImg = document.querySelector('#form-sig-preview-box img');
 
+    const documentsPayload = {
+        aadhaar: document.getElementById('form-aadhaar-check').value || 'Pending Verification',
+        pan: document.getElementById('form-pan-check').value || 'Pending Verification',
+        policeVerification: document.getElementById('form-police-check').value || 'Pending Verification'
+    };
+    if (photoImg && photoImg.src) documentsPayload.photo = photoImg.src;
+    else if (!isEdit) documentsPayload.photo = '';
+
+    if (sigImg && sigImg.src) documentsPayload.signature = sigImg.src;
+    else if (!isEdit) documentsPayload.signature = '';
+
     const empData = {
         name: document.getElementById('form-name').value,
+        fullName: document.getElementById('form-name').value,
         relationType: document.getElementById('form-relation-type')?.value || 'Father',
         fatherName: document.getElementById('form-father').value,
         dob: document.getElementById('form-dob').value,
@@ -2281,8 +2471,7 @@ async function saveEmployee(event) {
         emergencyContactName: document.getElementById('form-emergency-name').value,
         emergencyContactRelation: document.getElementById('form-emergency-relation').value,
         emergencyContactMobile: document.getElementById('form-emergency-mobile').value,
-        
-        // New VSA Form Fields
+
         bankAccount: document.getElementById('form-bank-account').value,
         ifsc: document.getElementById('form-ifsc').value,
         aadhaarNo: document.getElementById('form-aadhaar-no').value,
@@ -2297,51 +2486,15 @@ async function saveEmployee(event) {
         age: document.getElementById('form-age').value,
         remarks: document.getElementById('form-remarks').value,
 
-        documents: {
-            photo: photoImg ? photoImg.src : '',
-            signature: sigImg ? sigImg.src : '',
-            aadhaar: document.getElementById('form-aadhaar-check').value,
-            pan: document.getElementById('form-pan-check').value,
-            policeVerification: document.getElementById('form-police-check').value
-        },
-        assets: empId ? (VSA_STATE.employees.find(e => e.id === empId)?.assets || []) : []
+        documents: documentsPayload,
+        assets: empId ? (VSA_STATE.employeesById.get(empId)?.assets || VSA_STATE.employees.find(e => e.id === empId)?.assets || []) : []
     };
 
     try {
-        let response;
-        if (empId) {
-            // Update
-            response = await fetch(`/api/employees/${empId}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(empData)
-            });
-        } else {
-            // Create
-            response = await fetch('/api/employees', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(empData)
-            });
-        }
-
-        if (!response.ok) {
-            let errorMsg = 'Saving guard record failed';
-            try {
-                const errJson = await response.json();
-                if (errJson && (errJson.error || errJson.message)) errorMsg = errJson.error || errJson.message;
-            } catch (_) {}
-            if (response.status === 401) {
-                alert('Your session has expired. Please log in again.');
-                sessionStorage.removeItem('currentUser');
-                window.location.href = '/login.html';
-                return;
-            }
-            throw new Error(errorMsg);
-        }
-        
+        const res = await submitEmployeePayload(empData, { isEdit, empId });
+        if (res.redirected) return;
         document.getElementById('employee-modal').classList.add('hidden');
-        fetchData(); // Reload UI state
+        alert(`Employee ${isEdit ? 'updated' : 'registered'} successfully!`);
     } catch (err) {
         alert(err.message);
     }
@@ -2454,6 +2607,7 @@ async function bulkUpdateEmployeeStatus(targetStatus) {
         });
         const resData = await response.json();
         if (!response.ok) throw new Error(resData.error || 'Bulk status update failed');
+        await fetchData();
     } catch (err) {
         console.error('Bulk status update error:', err);
         showToast(`Status sync error: ${err.message}`);
@@ -4224,41 +4378,450 @@ function renderQrsInContainer(container) {
 }
 
 async function updateEmployeeValidity(empId, validity) {
-    const emp = VSA_STATE.employees.find(e => e.id === empId);
-    if (!emp) return;
-    emp.cardValidity = parseInt(validity);
+    const numVal = parseInt(validity, 10) || 3;
+    const cached = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
+    if (cached) cached.cardValidity = numVal;
     try {
-        const response = await fetch(`/api/employees/${empId}`, {
+        const response = await fetch(`/api/employees/${encodeURIComponent(empId)}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(emp)
+            body: JSON.stringify({ cardValidity: numVal })
         });
-        if (!response.ok) throw new Error("Sync failure");
+        if (!response.ok) throw new Error('Sync failure');
         await fetchData();
     } catch (err) {
-        console.error("Error saving card validity:", err);
+        console.error('Error saving card validity:', err);
     }
 }
 
 async function updateEmployeeStatus(empId, status) {
-    const emp = VSA_STATE.employees.find(e => e.id === empId);
-    if (!emp) return;
-    emp.status = status;
+    const cached = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
+    if (cached) {
+        cached.status = status;
+        cached.isArchived = status === 'Archived';
+    }
     showToast(`Employee ${empId} status set to ${status}.`);
     try {
         const response = await fetch(`/api/employees/${encodeURIComponent(empId)}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(emp)
+            body: JSON.stringify({ status })
         });
-        if (!response.ok) throw new Error("Sync failure");
+        if (!response.ok) throw new Error('Sync failure');
+        const updated = await response.json().catch(() => null);
+        if (updated && updated.id) {
+            updated._isFullRecord = true;
+            VSA_STATE.employeesById.set(updated.id, updated);
+        }
+        await fetchData();
     } catch (err) {
-        console.error("Error saving card status:", err);
-        showToast("Error updating status on server.");
+        console.error('Error saving card status:', err);
+        showToast('Error updating status on server.');
     }
 }
 
-function loadIdCardDetails(empId) {
+async function archiveEmployeeRecordUi(empId, reason = 'Archived via Profile Manager') {
+    if (!empId) return false;
+    if (!confirm(`Archive employee ${empId}? Their profile, documents, card history, and audit trail will remain safely preserved.`)) {
+        await renderEmployeeDirectory();
+        return false;
+    }
+    try {
+        const response = await fetch(`/api/employees/${encodeURIComponent(empId)}/archive`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ reason })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Archive operation failed');
+        if (data.employee && data.employee.id) {
+            data.employee._isFullRecord = true;
+            VSA_STATE.employeesById.set(data.employee.id, data.employee);
+        }
+        showToast(`Employee ${empId} archived safely.`);
+        await fetchData();
+        if (VSA_STATE.activeProfileState?.employee?.id === empId && !document.getElementById('emp-profile-modal')?.classList.contains('hidden')) {
+            await openEmployeeProfile(empId, VSA_STATE.activeProfileState.activeTab || 'overview');
+        }
+        return true;
+    } catch (err) {
+        console.error('Error archiving employee:', err);
+        alert(err.message || 'Failed to archive employee record.');
+        return false;
+    }
+}
+
+function formatProfileDateTime(val) {
+    if (!val) return '-';
+    const dt = new Date(val);
+    if (Number.isNaN(dt.getTime())) return String(val);
+    return dt.toLocaleString('en-IN', { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+function setProfileTabActive(tabName) {
+    if (VSA_STATE.activeProfileState) {
+        VSA_STATE.activeProfileState.activeTab = tabName;
+    }
+    document.querySelectorAll('.emp-profile-tab-btn').forEach(btn => {
+        const isActive = btn.getAttribute('data-tab') === tabName;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    });
+    renderProfileTabContent(tabName);
+}
+
+async function openEmployeeProfile(empId, initialTab = 'overview') {
+    const modal = document.getElementById('emp-profile-modal');
+    const contentEl = document.getElementById('emp-profile-tab-content');
+    if (!modal || !empId) return;
+
+    modal.classList.remove('hidden');
+    if (contentEl) {
+        contentEl.innerHTML = `<p class="text-muted" style="padding: 18px;">Loading profile for ${escapeHtml(empId)}...</p>`;
+    }
+
+    try {
+        const res = await fetch(`/api/employees/${encodeURIComponent(empId)}/profile`);
+        if (res.status === 401) {
+            sessionStorage.removeItem('currentUser');
+            window.location.href = '/login.html';
+            return;
+        }
+        const profile = await res.json();
+        if (!res.ok || !profile.employee) {
+            throw new Error(profile.error || 'Failed to load employee profile.');
+        }
+
+        const emp = profile.employee;
+        emp._isFullRecord = true;
+        VSA_STATE.employeesById.set(emp.id, emp);
+        VSA_STATE.activeProfileState = { ...profile, activeTab: initialTab };
+
+        const titleEl = document.getElementById('emp-profile-header-title');
+        if (titleEl) titleEl.textContent = `Employee Profile — ${emp.id}`;
+        const nameEl = document.getElementById('emp-profile-name');
+        if (nameEl) nameEl.textContent = toTitleCase(emp.name || emp.fullName || emp.id);
+
+        const photoEl = document.getElementById('emp-profile-photo');
+        if (photoEl) {
+            photoEl.src = emp.documents?.photo || '/api/employees/default-avatar.svg';
+            photoEl.onerror = function() { this.onerror = null; this.src = '/api/employees/default-avatar.svg'; };
+        }
+
+        const statusBadge = document.getElementById('emp-profile-status-badge');
+        if (statusBadge) {
+            statusBadge.textContent = emp.status || 'Active';
+            statusBadge.className = `badge ${emp.status === 'Active' ? 'badge-active' : (emp.status === 'Pending' || emp.status === 'Pending Verification' ? 'badge-pending' : 'badge-suspended')}`;
+        }
+        const archBadge = document.getElementById('emp-profile-archived-badge');
+        if (archBadge) archBadge.classList.toggle('hidden', !emp.isArchived);
+
+        const openDupCount = (profile.duplicateFlags || []).filter(f => String(f.status || 'OPEN').toUpperCase() === 'OPEN').length;
+        const dupBadge = document.getElementById('emp-profile-dup-badge');
+        if (dupBadge) {
+            dupBadge.classList.toggle('hidden', !emp.duplicateFlag && openDupCount === 0);
+            if (openDupCount > 0) dupBadge.textContent = `Duplicate Flag (${openDupCount})`;
+        }
+
+        const subEl = document.getElementById('emp-profile-subtitle');
+        if (subEl) {
+            subEl.textContent = `${emp.id} • ${toTitleCase(emp.designation || '-')} • ${toTitleCase(emp.department || '-')} • ${emp.workLocation || emp.clientLocation || emp.district || '-'}`;
+        }
+        const cardExpEl = document.getElementById('emp-profile-card-expiry');
+        if (cardExpEl) {
+            cardExpEl.textContent = `ID Card Status: ${String(emp.cardStatus || 'VALID').toUpperCase()} | Expiry: ${emp.cardExpiryDate || '-'} | Docs: ${emp.documentationComplete ? 'Complete' : 'Incomplete'}`;
+        }
+
+        const btnEdit = document.getElementById('btn-profile-edit');
+        if (btnEdit) {
+            btnEdit.onclick = () => {
+                modal.classList.add('hidden');
+                window.location.hash = `emp-registration?mode=edit&id=${encodeURIComponent(emp.id)}`;
+            };
+        }
+        const btnCard = document.getElementById('btn-profile-idcard');
+        if (btnCard) {
+            btnCard.onclick = async () => {
+                modal.classList.add('hidden');
+                if (typeof ensureSummarySelectorPool === 'function') await ensureSummarySelectorPool();
+                const sel = document.getElementById('id-select-employee');
+                if (sel) sel.value = emp.id;
+                window.location.hash = 'id-cards';
+                await loadIdCardDetails(emp.id);
+            };
+        }
+        const btnRenew = document.getElementById('btn-profile-renew');
+        if (btnRenew) {
+            btnRenew.onclick = () => {
+                modal.classList.add('hidden');
+                openCardRenewalModal(emp.id);
+            };
+        }
+        const btnArchive = document.getElementById('btn-profile-archive');
+        if (btnArchive) {
+            btnArchive.disabled = Boolean(emp.isArchived);
+            btnArchive.innerHTML = emp.isArchived ? '<i data-lucide="archive"></i> Archived' : '<i data-lucide="archive"></i> Archive';
+            btnArchive.onclick = () => archiveEmployeeRecordUi(emp.id, 'Archived via Employee Profile');
+        }
+
+        setProfileTabActive(initialTab);
+        if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+    } catch (err) {
+        if (contentEl) {
+            contentEl.innerHTML = `<div class="badge badge-suspended" style="padding: 12px 16px;">${escapeHtml(err.message || 'Failed to load profile.')}</div>`;
+        }
+    }
+}
+
+async function updateProfileDocumentStatus(empId, docField, newStatus) {
+    try {
+        const res = await fetch(`/api/employees/${encodeURIComponent(empId)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ documents: { [docField]: newStatus } })
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || 'Failed to update document status');
+        }
+        showToast(`Document verification updated (${docField}: ${newStatus}).`);
+        await fetchData();
+        await openEmployeeProfile(empId, 'documents');
+    } catch (err) {
+        alert(err.message);
+    }
+}
+
+function renderProfileTabContent(tabName) {
+    const contentEl = document.getElementById('emp-profile-tab-content');
+    const state = VSA_STATE.activeProfileState;
+    if (!contentEl || !state || !state.employee) return;
+
+    const emp = state.employee;
+    const docs = emp.documents || {};
+    const fieldRow = (label, val) => `
+        <div style="padding: 10px 12px; border-radius: 8px; border: 1px solid var(--vs-border-subtle, rgba(148,163,184,0.16)); background: rgba(15,23,42,0.3);">
+            <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--vs-text-muted, #94a3b8);">${escapeHtml(label)}</div>
+            <div style="margin-top: 3px; font-size: 14px; font-weight: 600; color: var(--vs-text-primary, #f8fafc); word-break: break-word;">${escapeHtml(val || '-')}</div>
+        </div>
+    `;
+
+    if (tabName === 'overview') {
+        contentEl.innerHTML = `
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px;">
+                ${fieldRow(`${emp.relationType || 'Father'} Name`, toTitleCase(emp.fatherName || '-'))}
+                ${fieldRow('Mobile', emp.mobile || '-')}
+                ${fieldRow('Date of Birth', emp.dob || '-')}
+                ${fieldRow('Blood Group', emp.bloodGroup || '-')}
+                ${fieldRow('Gender', emp.gender || '-')}
+                ${fieldRow('Manpower Type', emp.manpowerType || '-')}
+                ${fieldRow('Joining Date', emp.joiningDate || '-')}
+                ${fieldRow('District / State', `${emp.district || '-'}, ${emp.state || '-'}`)}
+                ${fieldRow('PIN Code', emp.pinCode || '-')}
+                ${fieldRow('Aadhaar Number', emp.aadhaarNo || '-')}
+                ${fieldRow('Bank / IFSC', `${emp.bankAccount || '-'} (${emp.ifsc || '-'})`)}
+                ${fieldRow('UAN / ESIC', `${emp.uanNo || '-'} / ${emp.esicNo || '-'}`)}
+                ${fieldRow('Work Location', emp.workLocation || emp.clientLocation || '-')}
+                ${fieldRow('Reference / Remarks', `${emp.referenceBy || '-'} | ${emp.remarks || '-'}`)}
+            </div>
+        `;
+    } else if (tabName === 'documents') {
+        const docOptions = ['Pending Verification', 'Uploaded', 'Verified', 'Rejected'];
+        const renderDocSelect = (key, label, currentVal) => {
+            const val = currentVal || 'Pending Verification';
+            const opts = docOptions.map(o => `<option value="${o}" ${val.toLowerCase() === o.toLowerCase() ? 'selected' : ''}>${o}</option>`).join('');
+            return `
+                <div style="padding: 12px; border-radius: 10px; border: 1px solid var(--vs-border-subtle, rgba(148,163,184,0.2)); background: rgba(15,23,42,0.35);">
+                    <label for="profile-doc-${key}" style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 6px; color: var(--vs-text-secondary, #cbd5e1);">${escapeHtml(label)}</label>
+                    <select id="profile-doc-${key}" class="profile-doc-status-select" data-doc-key="${key}" style="width: 100%; min-height: 44px;">
+                        ${opts}
+                    </select>
+                </div>
+            `;
+        };
+        const sigUrl = docs.signature ? (typeof getProcessedSignature === 'function' ? getProcessedSignature(docs.signature) : docs.signature) : '';
+        contentEl.innerHTML = `
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 16px;">
+                ${renderDocSelect('aadhaar', 'Aadhaar Verification', docs.aadhaar)}
+                ${renderDocSelect('pan', 'PAN / Identity Verification', docs.pan)}
+                ${renderDocSelect('policeVerification', 'Police Verification', docs.policeVerification)}
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;">
+                ${fieldRow('Verification Issued By', emp.verificationIssuedBy || '-')}
+                ${fieldRow('Verification Validity', emp.verificationValidity || '-')}
+                ${fieldRow('Original Documents Received', emp.originalDocuments || '-')}
+            </div>
+            <div style="margin-top: 14px; display: flex; flex-wrap: wrap; gap: 16px; align-items: center;">
+                <div>
+                    <div style="font-size: 12px; color: var(--vs-text-muted, #94a3b8); margin-bottom: 6px;">Stored Signature</div>
+                    ${sigUrl ? `<img src="${escapeHtml(sigUrl)}" alt="Employee Signature" style="max-height: 56px; background: #fff; padding: 6px; border-radius: 8px;" onerror="this.style.display='none'">` : `<span class="text-muted">Not uploaded</span>`}
+                </div>
+            </div>
+        `;
+        contentEl.querySelectorAll('.profile-doc-status-select').forEach(sel => {
+            sel.addEventListener('change', () => {
+                updateProfileDocumentStatus(emp.id, sel.getAttribute('data-doc-key'), sel.value);
+            });
+        });
+    } else if (tabName === 'assignments') {
+        const addrs = Array.isArray(state.addresses) ? state.addresses : [];
+        const assigns = Array.isArray(state.assignments) ? state.assignments : [];
+        const addrHtml = addrs.length
+            ? addrs.map(a => fieldRow(`${toTitleCase(a.address_type || 'Address')} Address`, `${a.address_line || '-'}${a.pincode ? ` (${a.pincode})` : ''}`)).join('')
+            : `${fieldRow('Current Address', emp.currentAddress || '-')}${fieldRow('Permanent Address', emp.permanentAddress || '-')}`;
+        const assignRows = assigns.length
+            ? assigns.map(as => `<tr><td>${escapeHtml(as.department || '-')}</td><td>${escapeHtml(as.designation || '-')}</td><td>${escapeHtml(as.work_location || as.client_name || '-')}</td><td>${escapeHtml(as.effective_from || '-')}</td><td><span class="badge ${as.is_current ? 'badge-active' : 'badge-suspended'}">${as.is_current ? 'Current' : 'Past'}</span></td></tr>`).join('')
+            : `<tr><td colspan="5" class="text-center text-muted">No normalized assignment history recorded.</td></tr>`;
+        contentEl.innerHTML = `
+            <h4 style="margin: 0 0 10px 0;">Addresses</h4>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin-bottom: 16px;">${addrHtml}</div>
+            <h4 style="margin: 0 0 10px 0;">Deployment Assignments</h4>
+            <div class="table-responsive"><table class="table"><thead><tr><th>Department</th><th>Designation</th><th>Work Location</th><th>Effective From</th><th>State</th></tr></thead><tbody>${assignRows}</tbody></table></div>
+        `;
+    } else if (tabName === 'history') {
+        const statusHist = Array.isArray(state.statusHistory) ? state.statusHistory : [];
+        const renewals = Array.isArray(state.cardRenewals) ? state.cardRenewals : [];
+        const histRows = statusHist.length
+            ? statusHist.map(h => `<tr><td>${escapeHtml(h.from_status || '-')} &rarr; <strong>${escapeHtml(h.to_status || '-')}</strong></td><td>${escapeHtml(h.reason || '-')}</td><td>${escapeHtml(h.changed_by || '-')}</td><td>${escapeHtml(formatProfileDateTime(h.changed_at))}</td></tr>`).join('')
+            : `<tr><td colspan="4" class="text-center text-muted">No status transitions recorded.</td></tr>`;
+        const renRows = renewals.length
+            ? renewals.map(r => `<tr><td>${escapeHtml(formatProfileDateTime(r.renewal_date))}</td><td>${escapeHtml(String(r.validity_years || '-'))} Years</td><td>&#8377;${escapeHtml(String(r.fee || 0))}</td><td>${escapeHtml(r.notes || '-')}</td></tr>`).join('')
+            : `<tr><td colspan="4" class="text-center text-muted">No ID card renewals recorded.</td></tr>`;
+        contentEl.innerHTML = `
+            <h4 style="margin: 0 0 10px 0;">Status History</h4>
+            <div class="table-responsive" style="margin-bottom: 16px;"><table class="table"><thead><tr><th>Transition</th><th>Reason</th><th>Changed By</th><th>Timestamp</th></tr></thead><tbody>${histRows}</tbody></table></div>
+            <h4 style="margin: 0 0 10px 0;">ID Card Renewals</h4>
+            <div class="table-responsive"><table class="table"><thead><tr><th>Date</th><th>Term</th><th>Fee</th><th>Notes</th></tr></thead><tbody>${renRows}</tbody></table></div>
+        `;
+    } else if (tabName === 'audit') {
+        const flags = Array.isArray(state.duplicateFlags) ? state.duplicateFlags : [];
+        const logs = Array.isArray(state.auditLogs) ? state.auditLogs : [];
+        const flagHtml = flags.length
+            ? flags.map(f => `
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--vs-border-subtle, rgba(245,158,11,0.35)); margin-bottom: 8px; flex-wrap: wrap;">
+                    <div>
+                        <strong>${escapeHtml((f.signal_types || []).join(', ') || 'MATCH')}</strong> — Severity: ${escapeHtml(f.severity || 'MEDIUM')} — Status: <span class="badge ${f.status === 'OPEN' ? 'badge-pending' : 'badge-active'}">${escapeHtml(f.status || 'OPEN')}</span>
+                        <div style="font-size: 12px; color: var(--vs-text-secondary, #cbd5e1); margin-top: 2px;">Matched IDs: ${escapeHtml((f.matched_employee_ids || []).join(', ') || '-')}</div>
+                    </div>
+                    ${String(f.status || 'OPEN').toUpperCase() === 'OPEN' ? `
+                        <div style="display: flex; gap: 6px;">
+                            <button type="button" class="btn btn-outline btn-profile-resolve-dup" data-flag-id="${escapeHtml(String(f.id))}" data-resolution="RESOLVED" style="min-height: 44px;">Resolve</button>
+                            <button type="button" class="btn btn-outline btn-profile-resolve-dup" data-flag-id="${escapeHtml(String(f.id))}" data-resolution="DISMISSED" style="min-height: 44px;">Dismiss</button>
+                        </div>
+                    ` : ''}
+                </div>
+            `).join('')
+            : '<p class="text-muted">No duplicate review flags on this employee.</p>';
+        const logRows = logs.length
+            ? logs.map(l => `<tr><td>${escapeHtml(l.action || '-')}</td><td>${escapeHtml(l.changed_by || '-')}</td><td>${escapeHtml(Array.isArray(l.changed_fields) ? l.changed_fields.join(', ') : '-')}</td><td>${escapeHtml(formatProfileDateTime(l.created_at))}</td></tr>`).join('')
+            : `<tr><td colspan="4" class="text-center text-muted">No audit events recorded yet.</td></tr>`;
+        contentEl.innerHTML = `
+            <h4 style="margin: 0 0 10px 0;">Duplicate Flags</h4>
+            <div style="margin-bottom: 16px;">${flagHtml}</div>
+            <h4 style="margin: 0 0 10px 0;">Audit Trail</h4>
+            <div class="table-responsive"><table class="table"><thead><tr><th>Action</th><th>Actor</th><th>Fields</th><th>Timestamp</th></tr></thead><tbody>${logRows}</tbody></table></div>
+        `;
+        contentEl.querySelectorAll('.btn-profile-resolve-dup').forEach(btn => {
+            btn.addEventListener('click', () => {
+                resolveDuplicateFlagUi(btn.getAttribute('data-flag-id'), btn.getAttribute('data-resolution'), { refreshProfileEmpId: emp.id });
+            });
+        });
+    }
+}
+
+async function resolveDuplicateFlagUi(flagId, resolution = 'RESOLVED', opts = {}) {
+    if (!flagId) return;
+    try {
+        const res = await fetch(`/api/employees/duplicates/${encodeURIComponent(flagId)}/resolve`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: resolution, note: `Marked ${resolution} in Admin UI` })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Failed to update duplicate flag.');
+        showToast(`Duplicate flag #${flagId} marked ${resolution}.`);
+        await fetchData();
+        if (opts.refreshQueue !== false && !document.getElementById('dup-queue-modal')?.classList.contains('hidden')) {
+            await loadDuplicateReviewQueue();
+        }
+        if (opts.refreshProfileEmpId && !document.getElementById('emp-profile-modal')?.classList.contains('hidden')) {
+            await openEmployeeProfile(opts.refreshProfileEmpId, 'audit');
+        }
+    } catch (err) {
+        alert(err.message || 'Failed to resolve duplicate flag.');
+    }
+}
+
+async function loadDuplicateReviewQueue(statusFilter = null) {
+    const listEl = document.getElementById('dup-queue-list');
+    const filterEl = document.getElementById('dup-queue-filter-status');
+    if (!listEl) return;
+
+    const status = (statusFilter || filterEl?.value || 'OPEN').toUpperCase();
+    listEl.innerHTML = '<p class="text-muted">Loading duplicate review queue...</p>';
+    try {
+        const res = await fetch(`/api/employees/duplicates?status=${encodeURIComponent(status)}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to load duplicates');
+
+        const flags = Array.isArray(data.flags) ? data.flags : [];
+        if (status === 'OPEN') {
+            const dupBadge = document.getElementById('dup-queue-badge');
+            if (dupBadge) {
+                dupBadge.textContent = String(flags.length);
+                dupBadge.className = flags.length > 0 ? 'badge badge-pending' : 'badge badge-active';
+            }
+        }
+        if (flags.length === 0) {
+            listEl.innerHTML = `<div style="padding: 20px; text-align: center; color: var(--vs-text-secondary, #cbd5e1);">No ${escapeHtml(status.toLowerCase())} duplicate flags found.</div>`;
+            return;
+        }
+
+        listEl.innerHTML = flags.map(f => `
+            <div style="padding: 14px; border-radius: 10px; border: 1px solid var(--vs-border-subtle, rgba(148,163,184,0.2)); background: rgba(15,23,42,0.4); margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+                <div>
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <strong>${escapeHtml(toTitleCase(f.employeeName || f.employeeId))}</strong>
+                        <span style="font-family: var(--vs-font-mono, monospace); font-size: 12px; color: var(--vs-text-secondary, #cbd5e1);">(${escapeHtml(f.employeeId)})</span>
+                        <span class="badge ${f.status === 'OPEN' ? 'badge-pending' : 'badge-active'}">${escapeHtml(f.status || 'OPEN')}</span>
+                        <span class="badge badge-suspended">${escapeHtml(f.severity || 'MEDIUM')}</span>
+                    </div>
+                    <div style="font-size: 12px; color: var(--vs-text-secondary, #cbd5e1); margin-top: 4px;">
+                        Signals: <strong>${escapeHtml((f.signalTypes || []).join(', ') || '-')}</strong> | Matched IDs: <strong>${escapeHtml((f.matchedEmployeeIds || []).join(', ') || '-')}</strong>
+                    </div>
+                    ${f.resolutionNote ? `<div style="font-size: 12px; color: var(--vs-text-muted, #94a3b8); margin-top: 2px;">Note: ${escapeHtml(f.resolutionNote)}</div>` : ''}
+                </div>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <button type="button" class="btn btn-outline btn-dup-open-profile" data-emp-id="${escapeHtml(f.employeeId)}" style="min-height: 44px;">Inspect Profile</button>
+                    ${f.status === 'OPEN' ? `
+                        <button type="button" class="btn btn-primary btn-dup-resolve" data-flag-id="${escapeHtml(String(f.id))}" data-resolution="RESOLVED" style="min-height: 44px;">Resolve</button>
+                        <button type="button" class="btn btn-outline btn-dup-resolve" data-flag-id="${escapeHtml(String(f.id))}" data-resolution="DISMISSED" style="min-height: 44px;">Dismiss</button>
+                    ` : ''}
+                </div>
+            </div>
+        `).join('');
+
+        listEl.querySelectorAll('.btn-dup-open-profile').forEach(btn => {
+            btn.addEventListener('click', () => openEmployeeProfile(btn.getAttribute('data-emp-id'), 'audit'));
+        });
+        listEl.querySelectorAll('.btn-dup-resolve').forEach(btn => {
+            btn.addEventListener('click', () => resolveDuplicateFlagUi(btn.getAttribute('data-flag-id'), btn.getAttribute('data-resolution')));
+        });
+    } catch (err) {
+        listEl.innerHTML = `<div class="badge badge-suspended" style="padding: 12px 16px;">${escapeHtml(err.message || 'Failed to load duplicate review queue.')}</div>`;
+    }
+}
+
+function openDuplicateReviewModal(initialStatus = 'OPEN') {
+    const modal = document.getElementById('dup-queue-modal');
+    const filterEl = document.getElementById('dup-queue-filter-status');
+    if (!modal) return;
+    if (filterEl) filterEl.value = initialStatus;
+    modal.classList.remove('hidden');
+    loadDuplicateReviewQueue(initialStatus);
+}
+
+async function loadIdCardDetails(empId) {
     const container = document.getElementById('printable-id-single');
     if (!container) return;
 
@@ -4267,7 +4830,10 @@ function loadIdCardDetails(empId) {
         return;
     }
 
-    const emp = VSA_STATE.employees.find(e => e.id === empId);
+    let emp = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
+    if (!emp || !emp._isFullRecord) {
+        emp = await ensureEmployeeLoaded(empId);
+    }
     if (!emp) return;
 
     if (emp.cardValidity) {
@@ -4636,56 +5202,55 @@ function setupEventHandlers() {
         });
     });
 
+    const resetDirectoryFilters = ({ status = '', cardStatus = '' } = {}) => {
+        const setVal = (id, val = '') => {
+            const el = document.getElementById(id);
+            if (el) el.value = val;
+        };
+        setVal('emp-filter-designation', '');
+        setVal('emp-filter-department', '');
+        setVal('emp-filter-location', '');
+        setVal('emp-filter-status', status);
+        setVal('emp-filter-search', '');
+        setVal('emp-filter-district', '');
+        setVal('emp-filter-state', '');
+        setVal('emp-filter-doc-complete', '');
+        setVal('emp-filter-card-status', cardStatus);
+        setVal('emp-filter-date-from', '');
+        setVal('emp-filter-date-to', '');
+        if (VSA_STATE.directoryPagination) VSA_STATE.directoryPagination.page = 1;
+    };
+
     // KPI stats cards redirection filters
     const kpiTotal = document.getElementById('stat-card-total');
     if (kpiTotal) {
         kpiTotal.addEventListener('click', () => {
-            document.getElementById('emp-filter-designation').value = '';
-            document.getElementById('emp-filter-department').value = '';
-            document.getElementById('emp-filter-location').value = '';
-            document.getElementById('emp-filter-status').value = '';
-            document.getElementById('emp-filter-search').value = '';
+            resetDirectoryFilters();
             switchToView('employees');
-            renderEmployeeDirectory();
         });
     }
 
     const kpiActive = document.getElementById('stat-card-active');
     if (kpiActive) {
         kpiActive.addEventListener('click', () => {
-            document.getElementById('emp-filter-designation').value = '';
-            document.getElementById('emp-filter-department').value = '';
-            document.getElementById('emp-filter-location').value = '';
-            document.getElementById('emp-filter-status').value = 'Active';
-            document.getElementById('emp-filter-search').value = '';
+            resetDirectoryFilters({ status: 'Active' });
             switchToView('employees');
-            renderEmployeeDirectory();
         });
     }
 
     const kpiExpirations = document.getElementById('stat-card-expirations');
     if (kpiExpirations) {
         kpiExpirations.addEventListener('click', () => {
-            document.getElementById('emp-filter-designation').value = '';
-            document.getElementById('emp-filter-department').value = '';
-            document.getElementById('emp-filter-location').value = '';
-            document.getElementById('emp-filter-status').value = 'Expired';
-            document.getElementById('emp-filter-search').value = '';
+            resetDirectoryFilters({ cardStatus: 'expiring' });
             switchToView('employees');
-            renderEmployeeDirectory();
         });
     }
 
     const kpiRate = document.getElementById('stat-card-rate');
     if (kpiRate) {
         kpiRate.addEventListener('click', () => {
-            document.getElementById('emp-filter-designation').value = '';
-            document.getElementById('emp-filter-department').value = '';
-            document.getElementById('emp-filter-location').value = '';
-            document.getElementById('emp-filter-status').value = 'Active';
-            document.getElementById('emp-filter-search').value = '';
+            resetDirectoryFilters({ status: 'Active' });
             switchToView('employees');
-            renderEmployeeDirectory();
         });
     }
 
@@ -4881,30 +5446,101 @@ function setupEventHandlers() {
     document.getElementById('employee-registration-form').addEventListener('submit', saveEmployeeFromRegistration);
 
     // === OLD EMPLOYEE MODAL HANDLERS (KEEPING FOR BACKWARD COMPATIBILITY) ===
-    // A. Employee Directory filtering
-    document.getElementById('emp-filter-search').addEventListener('input', debounce(renderEmployeeDirectory, 300));
-    document.getElementById('emp-filter-designation').addEventListener('change', renderEmployeeDirectory);
-    document.getElementById('emp-filter-status').addEventListener('change', renderEmployeeDirectory);
-    
-    const empFilterDept = document.getElementById('emp-filter-department');
-    if (empFilterDept) empFilterDept.addEventListener('change', renderEmployeeDirectory);
-    
-    const empFilterLoc = document.getElementById('emp-filter-location');
-    if (empFilterLoc) empFilterLoc.addEventListener('change', renderEmployeeDirectory);
+    // A. Employee Directory server-side multi-filtering, pagination & Phase 3 modals
+    const triggerDirectorySearchResetPage = () => renderEmployeeDirectory(1);
+    const dirSearchEl = document.getElementById('emp-filter-search');
+    if (dirSearchEl) dirSearchEl.addEventListener('input', debounce(triggerDirectorySearchResetPage, 300));
+
+    [
+        'emp-filter-designation',
+        'emp-filter-status',
+        'emp-filter-department',
+        'emp-filter-location',
+        'emp-filter-district',
+        'emp-filter-state',
+        'emp-filter-doc-complete',
+        'emp-filter-card-status',
+        'emp-filter-date-from',
+        'emp-filter-date-to'
+    ].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('change', triggerDirectorySearchResetPage);
+    });
+
+    const btnResetCriteria = document.getElementById('btn-criteria-reset');
+    if (btnResetCriteria) {
+        btnResetCriteria.addEventListener('click', () => {
+            resetDirectoryFilters();
+            renderEmployeeDirectory(1);
+        });
+    }
+
+    const btnDirPrev = document.getElementById('btn-dir-prev');
+    if (btnDirPrev) {
+        btnDirPrev.addEventListener('click', () => {
+            const cur = Number(VSA_STATE.directoryPagination?.page || 1);
+            if (cur > 1) renderEmployeeDirectory(cur - 1);
+        });
+    }
+
+    const btnDirNext = document.getElementById('btn-dir-next');
+    if (btnDirNext) {
+        btnDirNext.addEventListener('click', () => {
+            const pg = VSA_STATE.directoryPagination || { page: 1, totalPages: 1 };
+            if (pg.page < pg.totalPages) renderEmployeeDirectory(pg.page + 1);
+        });
+    }
+
+    const btnOpenDupModal = document.getElementById('btn-open-duplicates-modal');
+    if (btnOpenDupModal) {
+        btnOpenDupModal.addEventListener('click', () => openDuplicateReviewModal('OPEN'));
+    }
+
+    const btnCloseDupModal = document.getElementById('btn-close-dup-queue');
+    if (btnCloseDupModal) {
+        btnCloseDupModal.addEventListener('click', () => {
+            document.getElementById('dup-queue-modal')?.classList.add('hidden');
+        });
+    }
+
+    const dupFilterSelect = document.getElementById('dup-queue-filter-status');
+    if (dupFilterSelect) {
+        dupFilterSelect.addEventListener('change', () => loadDuplicateReviewQueue(dupFilterSelect.value));
+    }
+
+    const btnCloseProfile = document.getElementById('btn-close-emp-profile');
+    if (btnCloseProfile) {
+        btnCloseProfile.addEventListener('click', () => {
+            document.getElementById('emp-profile-modal')?.classList.add('hidden');
+        });
+    }
+
+    document.querySelectorAll('.emp-profile-tab-btn').forEach(tabBtn => {
+        tabBtn.addEventListener('click', () => {
+            setProfileTabActive(tabBtn.getAttribute('data-tab') || 'overview');
+        });
+    });
+
+    document.addEventListener('keydown', (evt) => {
+        if (evt.key === 'Escape') {
+            document.getElementById('emp-profile-modal')?.classList.add('hidden');
+            document.getElementById('dup-queue-modal')?.classList.add('hidden');
+        }
+    });
 
     // View Toggles: Card View & List View
     document.getElementById('btn-view-card').addEventListener('click', function() {
         document.getElementById('btn-view-card').classList.add('active');
         document.getElementById('btn-view-list').classList.remove('active');
         directoryViewMode = 'card';
-        renderEmployeeDirectory();
+        renderEmployeeDirectory(null, { usePreloadedPage: true });
     });
 
     document.getElementById('btn-view-list').addEventListener('click', function() {
         document.getElementById('btn-view-list').classList.add('active');
         document.getElementById('btn-view-card').classList.remove('active');
         directoryViewMode = 'list';
-        renderEmployeeDirectory();
+        renderEmployeeDirectory(null, { usePreloadedPage: true });
     });
 
     // B. Employee Modal trigger (old modal, for editing)
@@ -5262,25 +5898,28 @@ function importFullDatabase(e) {
    8. NEW REGISTRATION FORM SYSTEM
    ========================================================================== */
 
-function showRegistrationForm(mode = 'add', empId = null) {
+async function showRegistrationForm(mode = 'add', empId = null) {
     currentRegistrationMode = mode;
     currentRegistrationEmpId = empId;
-    
+
     document.getElementById('view-employees').classList.add('hidden');
     document.getElementById('view-emp-registration').classList.remove('hidden');
     updateNavActive('emp-registration');
-    
+
     const approveBtn = document.getElementById('btn-reg-approve');
     const rejectBtn = document.getElementById('btn-reg-reject');
     const saveBtn = document.getElementById('btn-reg-save');
+    const headerTitle = document.querySelector('#view-emp-registration .section-header h1');
 
     if (mode === 'edit' && empId) {
-        // Load existing employee data
-        const emp = VSA_STATE.employees.find(e => e.id === empId);
+        let emp = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
+        if (!emp || !emp._isFullRecord) {
+            emp = await ensureEmployeeLoaded(empId);
+        }
         if (emp) {
             populateRegistrationForm(emp);
-            document.querySelector('.section-header h1').textContent = 'Edit Employee Record';
-            
+            if (headerTitle) headerTitle.textContent = 'Edit Employee Record';
+
             if (emp.status === 'Pending') {
                 if (approveBtn) approveBtn.classList.remove('hidden');
                 if (rejectBtn) rejectBtn.classList.remove('hidden');
@@ -5293,7 +5932,7 @@ function showRegistrationForm(mode = 'add', empId = null) {
         }
     } else {
         resetRegistrationForm();
-        document.querySelector('.section-header h1').textContent = 'Register New Employee';
+        if (headerTitle) headerTitle.textContent = 'Register New Employee';
         if (approveBtn) approveBtn.classList.add('hidden');
         if (rejectBtn) rejectBtn.classList.add('hidden');
         if (saveBtn) saveBtn.classList.remove('hidden');
@@ -5305,7 +5944,7 @@ function resetRegistrationForm() {
     currentRegistrationEmpId = null;
     document.getElementById('employee-registration-form').reset();
     document.getElementById('reg-emp-id').value = '';
-    
+
     // Reset Relation label/placeholder
     const label = document.getElementById('reg-father-label');
     if (label) {
@@ -5318,11 +5957,20 @@ function resetRegistrationForm() {
 
     document.getElementById('reg-photo-preview').innerHTML = '<span class="preview-placeholder">Click to upload photo</span>';
     document.getElementById('reg-signature-preview').innerHTML = '<span class="preview-placeholder">Click to upload signature</span>';
-    
-    const regCompany = document.getElementById('reg-company');
-    if (regCompany) {
-        regCompany.value = 'Valley Security Service Agency Pvt Ltd.';
-    }
+
+    const setRegVal = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.value = val;
+    };
+    setRegVal('reg-company', 'Valley Security Service Agency Pvt Ltd.');
+    setRegVal('reg-status', 'Active');
+    setRegVal('reg-manpower-type', '');
+    setRegVal('reg-work-location', '');
+    setRegVal('reg-district', '');
+    setRegVal('reg-state', '');
+    setRegVal('reg-aadhaar-check', 'Pending Verification');
+    setRegVal('reg-pan-check', 'Pending Verification');
+    setRegVal('reg-police-check', 'Pending Verification');
 
     // Clear dynamic file uploads data attributes
     delete document.getElementById('reg-photo').dataset.imageData;
@@ -5341,9 +5989,14 @@ function resetRegistrationForm() {
 }
 
 function populateRegistrationForm(emp) {
+    const setRegVal = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.value = val ?? '';
+    };
+
     document.getElementById('reg-emp-id').value = emp.id;
     document.getElementById('reg-name').value = toTitleCase(emp.name);
-    
+
     const relationType = emp.relationType || 'Father';
     document.getElementById('reg-relation-type').value = relationType;
     const label = document.getElementById('reg-father-label');
@@ -5355,23 +6008,28 @@ function populateRegistrationForm(emp) {
         input.placeholder = `Enter ${relationType.toLowerCase()}'s name`;
     }
     document.getElementById('reg-father').value = toTitleCase(emp.fatherName || emp.guardianName || '');
-    
+
     document.getElementById('reg-dob').value = emp.dob;
     document.getElementById('reg-gender').value = emp.gender;
     document.getElementById('reg-blood').value = emp.bloodGroup;
-    
+
     document.getElementById('reg-mobile').value = emp.mobile;
     document.getElementById('reg-curr-address').value = toTitleCase(emp.currentAddress || emp.permanentAddress || '');
-    
+
     document.getElementById('reg-designation').value = emp.designation || '';
     document.getElementById('reg-department').value = emp.department || '';
+    setRegVal('reg-manpower-type', emp.manpowerType || '');
+    setRegVal('reg-work-location', emp.workLocation || emp.clientLocation || '');
+    setRegVal('reg-status', emp.status || 'Active');
+    setRegVal('reg-district', emp.district || '');
+    setRegVal('reg-state', emp.state || '');
 
     document.getElementById('reg-joining-date').value = emp.joiningDate;
     document.getElementById('reg-card-validity').value = emp.cardValidity || 3;
     if (document.getElementById('reg-card-issue-date')) {
         document.getElementById('reg-card-issue-date').value = emp.cardIssueDate || '';
     }
-    
+
     // Populate new VSA form fields
     document.getElementById('reg-bank-account').value = emp.bankAccount || '';
     document.getElementById('reg-ifsc').value = emp.ifsc || '';
@@ -5381,6 +6039,9 @@ function populateRegistrationForm(emp) {
     document.getElementById('reg-uan-no').value = emp.uanNo || '';
     document.getElementById('reg-guardian-name').value = emp.guardianName || '';
     document.getElementById('reg-guardian-mobile').value = emp.guardianMobile || '';
+    setRegVal('reg-aadhaar-check', emp.documents?.aadhaar || 'Pending Verification');
+    setRegVal('reg-pan-check', emp.documents?.pan || 'Pending Verification');
+    setRegVal('reg-police-check', emp.documents?.policeVerification || 'Pending Verification');
     document.getElementById('reg-verification-by').value = emp.verificationIssuedBy || '';
     document.getElementById('reg-verification-validity').value = emp.verificationValidity || '';
     document.getElementById('reg-documents-received').value = emp.originalDocuments || '';
@@ -5737,67 +6398,71 @@ function updateNavActive(viewName) {
 
 async function saveEmployeeFromRegistration(e) {
     e.preventDefault();
-    
-    let photoData = document.getElementById('reg-photo').dataset.imageData || '';
-    let signatureData = document.getElementById('reg-signature').dataset.imageData || '';
-    let existingAssets = [];
-    
+
+    const newPhotoData = document.getElementById('reg-photo')?.dataset.imageData || '';
+    const newSignatureData = document.getElementById('reg-signature')?.dataset.imageData || '';
     const empId = document.getElementById('reg-emp-id').value;
-    
-    // If in edit mode, detect if the photo/signature files are unchanged and preserve their existing base64 strings
-    if (currentRegistrationMode === 'edit' && empId) {
-        const existingEmp = VSA_STATE.employees.find(emp => emp.id === empId);
-        if (existingEmp) {
-            if (!photoData && existingEmp.documents && existingEmp.documents.photo) {
-                photoData = existingEmp.documents.photo;
-            }
-            if (!signatureData && existingEmp.documents.signature) {
-                signatureData = existingEmp.documents.signature;
-            }
-            if (existingEmp.assets) {
-                existingAssets = existingEmp.assets;
-            }
+    const isEdit = (currentRegistrationMode === 'edit' && Boolean(empId));
+
+    let existingEmp = null;
+    if (isEdit) {
+        existingEmp = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(emp => emp.id === empId);
+        if (!existingEmp || !existingEmp._isFullRecord) {
+            existingEmp = await ensureEmployeeLoaded(empId);
         }
     }
-    
+
     const relationType = document.getElementById('reg-relation-type').value;
     const fatherName = document.getElementById('reg-father').value;
     const address = document.getElementById('reg-curr-address').value;
     const mobile = document.getElementById('reg-mobile').value;
-    const cardValidity = parseInt(document.getElementById('reg-card-validity').value) || 3;
+    const cardValidity = parseInt(document.getElementById('reg-card-validity').value, 10) || 3;
     const cardIssueDateVal = document.getElementById('reg-card-issue-date')?.value || null;
+    const regStatusVal = document.getElementById('reg-status')?.value || '';
+
+    const documentsPayload = {
+        aadhaar: document.getElementById('reg-aadhaar-check')?.value || existingEmp?.documents?.aadhaar || 'Pending Verification',
+        pan: document.getElementById('reg-pan-check')?.value || existingEmp?.documents?.pan || 'Pending Verification',
+        policeVerification: document.getElementById('reg-police-check')?.value || existingEmp?.documents?.policeVerification || 'Pending Verification'
+    };
+    if (newPhotoData) documentsPayload.photo = newPhotoData;
+    else if (!isEdit) documentsPayload.photo = '';
+
+    if (newSignatureData) documentsPayload.signature = newSignatureData;
+    else if (!isEdit) documentsPayload.signature = '';
 
     const empData = {
-        id: empId || generateEmployeeId(),
+        ...(isEdit ? { id: empId } : {}),
         name: document.getElementById('reg-name').value,
-        relationType: relationType,
-        fatherName: fatherName,
+        fullName: document.getElementById('reg-name').value,
+        relationType,
+        fatherName,
         dob: document.getElementById('reg-dob').value,
         gender: document.getElementById('reg-gender').value,
         bloodGroup: document.getElementById('reg-blood').value,
-        maritalStatus: 'Single',
-        category: 'Unskilled',
-        mobile: mobile,
-        altMobile: '',
-        email: '',
+        maritalStatus: existingEmp?.maritalStatus || 'Single',
+        category: existingEmp?.category || '',
+        mobile,
+        altMobile: existingEmp?.altMobile || '',
+        email: existingEmp?.email || '',
         permanentAddress: address,
         currentAddress: address,
-        district: 'Srinagar',
-        state: 'Jammu & Kashmir',
-        pinCode: document.getElementById('reg-pincode').value || '190001',
+        district: document.getElementById('reg-district')?.value || '',
+        state: document.getElementById('reg-state')?.value || '',
+        pinCode: document.getElementById('reg-pincode').value || '',
         designation: document.getElementById('reg-designation').value,
         department: document.getElementById('reg-department').value,
-        manpowerType: 'Security Force',
+        manpowerType: document.getElementById('reg-manpower-type')?.value || '',
+        workLocation: document.getElementById('reg-work-location')?.value || '',
         joiningDate: document.getElementById('reg-joining-date').value,
-        cardValidity: cardValidity,
+        cardValidity,
         cardIssueDate: cardIssueDateVal,
-        reportingManager: 'Vikram Rathore',
-        status: isApprovalAction ? 'Active' : (currentRegistrationMode === 'edit' ? (VSA_STATE.employees.find(emp => emp.id === empId)?.status || 'Active') : 'Active'),
+        reportingManager: existingEmp?.reportingManager || '',
+        status: isApprovalAction ? 'Active' : (regStatusVal || existingEmp?.status || 'Active'),
         emergencyContactName: fatherName,
         emergencyContactRelation: relationType,
         emergencyContactMobile: mobile,
-        
-        // VSA physical form fields
+
         bankAccount: document.getElementById('reg-bank-account').value,
         ifsc: document.getElementById('reg-ifsc').value,
         aadhaarNo: document.getElementById('reg-aadhaar-no').value,
@@ -5813,73 +6478,31 @@ async function saveEmployeeFromRegistration(e) {
         salaryMonth: document.getElementById('reg-salary').value,
         age: document.getElementById('reg-age').value,
         remarks: document.getElementById('reg-remarks').value,
-        
-        documents: {
-            photo: photoData,
-            signature: signatureData,
-            aadhaar: 'Completed',
-            pan: 'Completed',
-            policeVerification: 'Verified'
-        },
-        assets: existingAssets
+
+        documents: documentsPayload,
+        assets: existingEmp?.assets || []
     };
-    
+
     try {
-        const isEdit = (currentRegistrationMode === 'edit' && !!empId);
-        const method = isEdit ? 'PUT' : 'POST';
-        const endpoint = isEdit ? `/api/employees/${empId}` : '/api/employees';
-        
-        const response = await fetch(endpoint, {
-            method: method,
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(empData)
-        });
-        
-        if (!response.ok) {
-            let errorMsg = `Server error (${response.status})`;
-            try {
-                const errData = await response.json();
-                if (errData && (errData.error || errData.message)) {
-                    errorMsg = errData.error || errData.message;
-                }
-            } catch (parseErr) {
-                try {
-                    const textErr = await response.text();
-                    if (textErr && textErr.length < 200) errorMsg = textErr;
-                } catch (_) {}
-            }
+        const res = await submitEmployeePayload(empData, { isEdit, empId });
+        if (res.redirected) return;
+        const effectiveId = res.employee?.id || empId;
 
-            if (response.status === 401) {
-                alert('Your session has expired. Please log in again.');
-                sessionStorage.removeItem('currentUser');
-                window.location.href = '/login.html';
-                return;
-            }
-
-            throw new Error(errorMsg);
-        }
-
-        let savedEmp = null;
-        try {
-            savedEmp = await response.json();
-        } catch (_) {}
-        const effectiveId = (savedEmp && savedEmp.id) ? savedEmp.id : (empId || empData.id);
-        
         alert(`Employee ${isEdit ? 'updated' : 'registered'} successfully!`);
-        await fetchData();
-        
-        // Show ID card generation for new employee
+
         if (!isEdit) {
             resetRegistrationForm();
+            if (typeof ensureSummarySelectorPool === 'function') {
+                await ensureSummarySelectorPool();
+            }
             const selectEl = document.getElementById('id-select-employee');
-            if (selectEl) {
+            if (selectEl && effectiveId) {
                 selectEl.value = effectiveId;
             }
-            if (typeof loadIdCardDetails === 'function') {
-                loadIdCardDetails(effectiveId);
-            }
             window.location.hash = 'id-cards';
+            if (effectiveId && typeof loadIdCardDetails === 'function') {
+                await loadIdCardDetails(effectiveId);
+            }
         } else {
             window.location.hash = 'employees';
         }
@@ -6017,7 +6640,10 @@ async function downloadIdCardImage() {
 }
 
 async function downloadIndividualCardImage(empId) {
-    const emp = VSA_STATE.employees.find(e => e.id === empId);
+    let emp = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
+    if (!emp || !emp._isFullRecord) {
+        emp = await ensureEmployeeLoaded(empId);
+    }
     if (!emp) return;
     
     // Default to vertical or horizontal template based on user selection or fallback to tpl-default
@@ -6199,13 +6825,16 @@ function populateRecEmployeeChecklist() {
     });
 }
 
-function loadEmployeeRecord(empId) {
+async function loadEmployeeRecord(empId) {
     if (!empId) {
         resetEmployeeRecord();
         return;
     }
 
-    const emp = VSA_STATE.employees.find(e => e.id === empId);
+    let emp = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
+    if (!emp || !emp._isFullRecord) {
+        emp = await ensureEmployeeLoaded(empId);
+    }
     if (!emp) return;
 
     // Helper function to safely set text content if element exists
@@ -6798,13 +7427,16 @@ async function triggerBulkPrint() {
     const gridClass = isHorizontal ? 'horizontal-grid' : 'vertical-grid';
     
     let bulkHtml = '';
-    const selectedEmps = VSA_STATE.selectedEmployeeIds
-        .map(empId => VSA_STATE.employees.find(e => e.id === empId))
-        .filter(Boolean);
-        
+    const selectedEmps = [];
+    for (const empId of VSA_STATE.selectedEmployeeIds) {
+        const cached = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
+        const emp = (cached && cached._isFullRecord) ? cached : await ensureEmployeeLoaded(empId);
+        if (emp) selectedEmps.push(emp);
+    }
+
     for (let i = 0; i < selectedEmps.length; i += cardsPerPage) {
         const pageCards = selectedEmps.slice(i, i + cardsPerPage);
-        
+
         bulkHtml += `<div class="print-page ${gridClass}">`;
         const issueDateVal = document.getElementById('id-card-issue-date')?.value || null;
         pageCards.forEach(emp => {
@@ -6822,7 +7454,7 @@ async function triggerBulkPrint() {
 
     bulkContainer.classList.remove('hidden');
     document.body.classList.add('bulk-print-active');
-    
+
     setTimeout(() => {
         window.print();
     }, 300);
@@ -6831,7 +7463,7 @@ async function triggerBulkPrint() {
 async function triggerBulkDownload() {
     const selectedTemplateId = document.getElementById('bulk-select-template').value;
     const template = VSA_STATE.templates.find(t => t.id === selectedTemplateId) || VSA_STATE.templates[0];
-    
+
     if (VSA_STATE.selectedEmployeeIds.length === 0) {
         alert('Please select at least one employee.');
         return;
@@ -6858,7 +7490,8 @@ async function triggerBulkDownload() {
 
     for (let i = 0; i < VSA_STATE.selectedEmployeeIds.length; i++) {
         const empId = VSA_STATE.selectedEmployeeIds[i];
-        const emp = VSA_STATE.employees.find(e => e.id === empId);
+        const cached = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
+        const emp = (cached && cached._isFullRecord) ? cached : await ensureEmployeeLoaded(empId);
         if (!emp) continue;
 
         bulkContainer.innerHTML = generateIdCardHtml(emp, template, emp.cardValidity || 3, bulkIssueDateVal);
@@ -17768,7 +18401,9 @@ function renderInbox() {
 
 // Update the red notification dot on the mail icon in the header
 function updateInboxBadgeCounter() {
-    const pendingCount = VSA_STATE.employees.filter(e => e.status === 'Pending').length;
+    const pendingCount = VSA_STATE.summaryMetrics
+        ? Number(VSA_STATE.summaryMetrics.pendingEmployees || 0)
+        : VSA_STATE.employees.filter(e => e.status === 'Pending').length;
     const badge = document.getElementById('inbox-notification-badge');
     if (badge) {
         if (pendingCount > 0) {

@@ -394,55 +394,110 @@
                 <section id="view-employees" class="app-view hidden">
                     <!-- Select Criteria panel matching user mockup -->
                     <div class="dashboard-card">
-                        <div class="card-header">
+                        <div class="card-header" style="flex-wrap: wrap; gap: 10px;">
                             <h3>Select Criteria</h3>
-                            <button class="btn btn-primary" id="btn-add-employee">
-                                <i data-lucide="user-plus"></i> Register New Employee
-                            </button>
+                            <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                                <button type="button" class="btn btn-outline" id="btn-open-duplicates-modal" style="min-height: 44px; display: inline-flex; align-items: center; gap: 8px;">
+                                    <i data-lucide="git-compare"></i>
+                                    <span>Duplicate Queue</span>
+                                    <span id="dup-queue-badge" class="badge badge-pending" style="font-size: 11px; padding: 2px 8px;">0</span>
+                                </button>
+                                <button class="btn btn-primary" id="btn-add-employee" style="min-height: 44px;">
+                                    <i data-lucide="user-plus"></i> Register New Employee
+                                </button>
+                            </div>
                         </div>
                         <div class="card-body">
-                            <form id="employees-criteria-form" class="luxury-form" onsubmit="event.preventDefault(); renderEmployeeDirectory();">
+                            <form id="employees-criteria-form" class="luxury-form" onsubmit="event.preventDefault(); renderEmployeeDirectory(1);">
                                 <div class="form-row col-6 align-center">
                                     <div class="form-group">
                                         <label for="emp-filter-designation">Role *</label>
-                                        <select id="emp-filter-designation">
+                                        <select id="emp-filter-designation" style="min-height: 44px;">
                                             <option value="">Select Role</option>
                                             <!-- Populated dynamically -->
                                         </select>
                                     </div>
                                     <div class="form-group">
                                         <label for="emp-filter-department">Department</label>
-                                        <select id="emp-filter-department">
+                                        <select id="emp-filter-department" style="min-height: 44px;">
                                             <option value="">All Departments</option>
                                             <!-- Populated dynamically -->
                                         </select>
                                     </div>
                                     <div class="form-group">
-                                        <label for="emp-filter-location">Place</label>
-                                        <select id="emp-filter-location">
+                                        <label for="emp-filter-location">Work Location</label>
+                                        <select id="emp-filter-location" style="min-height: 44px;">
                                             <option value="">All Places</option>
                                             <!-- Populated dynamically -->
                                         </select>
                                     </div>
                                     <div class="form-group">
                                         <label for="emp-filter-status">Status</label>
-                                        <select id="emp-filter-status">
+                                        <select id="emp-filter-status" style="min-height: 44px;">
                                             <option value="">All Statuses</option>
                                             <option value="Pending">Pending Approval</option>
+                                            <option value="Pending Verification">Pending Verification</option>
+                                            <option value="Documents Incomplete">Documents Incomplete</option>
                                             <option value="Active">Active</option>
                                             <option value="Inactive">Inactive</option>
+                                            <option value="Archived">Archived</option>
                                             <option value="Suspended">Suspended</option>
+                                            <option value="Fired">Fired / Terminated</option>
+                                            <option value="On Leave">On Leave</option>
+                                            <option value="Transferred">Transferred</option>
                                             <option value="Expired">ID Expired / Expiring</option>
                                         </select>
                                     </div>
                                     <div class="form-group">
                                         <label for="emp-filter-search">Search By Keyword</label>
-                                        <input type="text" id="emp-filter-search" placeholder="Search By Staff ID, Name, Mobile etc...">
+                                        <input type="text" id="emp-filter-search" placeholder="Search By Staff ID, Name, Mobile etc..." style="min-height: 44px;">
                                     </div>
-                                    <div class="form-group flex-end">
-                                        <button type="submit" class="btn btn-primary w-100" id="btn-criteria-search">
+                                    <div class="form-group flex-end" style="display: flex; gap: 8px;">
+                                        <button type="submit" class="btn btn-primary" id="btn-criteria-search" style="flex: 1; min-height: 44px;">
                                             <i data-lucide="search"></i> Search
                                         </button>
+                                        <button type="button" class="btn btn-outline" id="btn-criteria-reset" title="Clear all filters" aria-label="Reset directory filters" style="min-height: 44px; min-width: 44px;">
+                                            <i data-lucide="rotate-ccw"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="form-row col-6 align-center" style="margin-top: 12px;">
+                                    <div class="form-group">
+                                        <label for="emp-filter-district">District</label>
+                                        <select id="emp-filter-district" style="min-height: 44px;">
+                                            <option value="">All Districts</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="emp-filter-state">State</label>
+                                        <select id="emp-filter-state" style="min-height: 44px;">
+                                            <option value="">All States</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="emp-filter-doc-complete">Documentation</label>
+                                        <select id="emp-filter-doc-complete" style="min-height: 44px;">
+                                            <option value="">All Docs</option>
+                                            <option value="complete">Docs Complete</option>
+                                            <option value="incomplete">Docs Incomplete</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="emp-filter-card-status">ID Card Status</label>
+                                        <select id="emp-filter-card-status" style="min-height: 44px;">
+                                            <option value="">Any Card Status</option>
+                                            <option value="valid">Valid</option>
+                                            <option value="expiring">Expiring Soon (&lt;=30d) / Expired</option>
+                                            <option value="expired">Expired Only</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="emp-filter-date-from">Joined From</label>
+                                        <input type="date" id="emp-filter-date-from" style="min-height: 44px;">
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="emp-filter-date-to">Joined To</label>
+                                        <input type="date" id="emp-filter-date-to" style="min-height: 44px;">
                                     </div>
                                 </div>
                             </form>
@@ -450,13 +505,12 @@
                     </div>
 
                     <!-- View Toolbar: View Toggles & Inline Bulk Actions -->
-                    <!-- View Toolbar: View Toggles & Inline Bulk Actions -->
                     <div class="view-toolbar">
                         <div class="classification-tabs">
-                            <button class="classification-tab-btn active" id="btn-view-card" type="button">
+                            <button class="classification-tab-btn active" id="btn-view-card" type="button" style="min-height: 44px;">
                                 <i data-lucide="layout-grid"></i> Card View
                             </button>
-                            <button class="classification-tab-btn" id="btn-view-list" type="button">
+                            <button class="classification-tab-btn" id="btn-view-list" type="button" style="min-height: 44px;">
                                 <i data-lucide="list"></i> List View
                             </button>
                         </div>
@@ -521,6 +575,22 @@
                                     <!-- Populated dynamically -->
                                 </tbody>
                             </table>
+                        </div>
+                    </div>
+
+                    <!-- Server-Side Pagination Bar -->
+                    <div id="employees-pagination-bar" class="dashboard-card" style="margin-top: 16px; padding: 12px 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+                        <div id="dir-page-summary" style="font-size: 13px; color: var(--vs-text-secondary, #cbd5e1); font-family: var(--vs-font-mono, monospace);">
+                            Showing 0 of 0 employees
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 10px;">
+                            <button type="button" class="btn btn-outline" id="btn-dir-prev" style="min-height: 44px; min-width: 96px;" disabled>
+                                <i data-lucide="chevron-left"></i> Previous
+                            </button>
+                            <span id="dir-page-indicator" style="font-size: 13px; font-weight: 600; color: var(--vs-text-primary, #f8fafc); padding: 0 8px;">Page 1 / 1</span>
+                            <button type="button" class="btn btn-outline" id="btn-dir-next" style="min-height: 44px; min-width: 96px;" disabled>
+                                Next <i data-lucide="chevron-right"></i>
+                            </button>
                         </div>
                     </div>
                 </section>
@@ -776,6 +846,45 @@
                                         </div>
                                     </div>
 
+                                    <!-- Row 3A: Manpower Type, Employment Status, Work Location, District, State -->
+                                    <div class="form-row col-3">
+                                        <div class="form-group">
+                                            <label for="reg-manpower-type">Manpower Type</label>
+                                            <select id="reg-manpower-type">
+                                                <option value="">Select Type</option>
+                                            </select>
+                                        </div>
+                                        <div class="form-group">
+                                            <label for="reg-work-location">Work / Posting Location</label>
+                                            <input type="text" id="reg-work-location" placeholder="Site / Campus / Office location">
+                                        </div>
+                                        <div class="form-group">
+                                            <label for="reg-status">Employment Status</label>
+                                            <select id="reg-status">
+                                                <option value="Active">Active</option>
+                                                <option value="Pending">Pending</option>
+                                                <option value="Pending Verification">Pending Verification</option>
+                                                <option value="Documents Incomplete">Documents Incomplete</option>
+                                                <option value="On Leave">On Leave</option>
+                                                <option value="Transferred">Transferred</option>
+                                                <option value="Suspended">Suspended</option>
+                                                <option value="Inactive">Inactive</option>
+                                                <option value="Left">Left</option>
+                                                <option value="Fired">Fired</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <div class="form-row col-2">
+                                        <div class="form-group">
+                                            <label for="reg-district">District</label>
+                                            <input type="text" id="reg-district" placeholder="e.g. Srinagar, Pulwama, Jammu">
+                                        </div>
+                                        <div class="form-group">
+                                            <label for="reg-state">State / UT</label>
+                                            <input type="text" id="reg-state" placeholder="e.g. Jammu &amp; Kashmir">
+                                        </div>
+                                    </div>
+
                                     <!-- Row 3B: Joining Date, Card Validity -->
                                     <div class="form-row col-2">
                                         <div class="form-group">
@@ -892,6 +1001,35 @@
                                         <div class="form-group">
                                             <label for="reg-guardian-mobile">Guardian Mobile No.</label>
                                             <input type="tel" id="reg-guardian-mobile" pattern="[0-9]{10}">
+                                        </div>
+                                    </div>
+                                    <div class="form-row col-3">
+                                        <div class="form-group">
+                                            <label for="reg-aadhaar-check">Aadhaar Verification Status</label>
+                                            <select id="reg-aadhaar-check">
+                                                <option value="Pending Verification" selected>Pending Verification</option>
+                                                <option value="Uploaded">Uploaded</option>
+                                                <option value="Verified">Verified</option>
+                                                <option value="Rejected">Rejected</option>
+                                            </select>
+                                        </div>
+                                        <div class="form-group">
+                                            <label for="reg-pan-check">PAN / Identity Status</label>
+                                            <select id="reg-pan-check">
+                                                <option value="Pending Verification" selected>Pending Verification</option>
+                                                <option value="Uploaded">Uploaded</option>
+                                                <option value="Verified">Verified</option>
+                                                <option value="Rejected">Rejected</option>
+                                            </select>
+                                        </div>
+                                        <div class="form-group">
+                                            <label for="reg-police-check">Police Verification Status</label>
+                                            <select id="reg-police-check">
+                                                <option value="Pending Verification" selected>Pending Verification</option>
+                                                <option value="Uploaded">Uploaded</option>
+                                                <option value="Verified">Verified</option>
+                                                <option value="Rejected">Rejected</option>
+                                            </select>
                                         </div>
                                     </div>
                                     <div class="form-row col-3">
@@ -4058,6 +4196,89 @@
             <div class="modal-footer" style="gap: 12px;">
                 <button type="button" class="btn btn-outline" id="btn-cancel-card-renewal" style="flex: 1; height: 44px;">Cancel</button>
                 <button type="button" class="btn btn-primary" id="btn-submit-card-renewal" style="flex: 1.2; height: 44px;">Confirm & Renew (₹50)</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- EMPLOYEE FULL RELATIONAL PROFILE MODAL (PHASE 3) -->
+    <div id="emp-profile-modal" class="modal-overlay hidden" style="z-index: 10650;" role="dialog" aria-modal="true" aria-labelledby="emp-profile-name">
+        <div class="modal-container" style="max-width: 920px; width: 95%; max-height: 90vh; display: flex; flex-direction: column;">
+            <div class="modal-header" style="display: flex; align-items: center; justify-content: space-between; gap: 12px;">
+                <h3 style="display: flex; align-items: center; gap: 10px; margin: 0;">
+                    <i data-lucide="id-card" style="width: 20px; height: 20px; color: var(--brand-primary, #cfa15c);"></i>
+                    <span id="emp-profile-header-title">Employee Profile</span>
+                </h3>
+                <button type="button" class="modal-close" id="btn-close-emp-profile" aria-label="Close Employee Profile Modal" style="min-width: 44px; min-height: 44px;">&times;</button>
+            </div>
+            <div class="modal-body" style="padding: 20px 24px; overflow-y: auto; flex: 1;">
+                <div id="emp-profile-banner" style="display: flex; flex-wrap: wrap; gap: 18px; align-items: center; justify-content: space-between; padding: 16px; border-radius: 12px; border: 1px solid var(--vs-border-subtle, rgba(148,163,184,0.2)); background: rgba(15,23,42,0.45); margin-bottom: 18px;">
+                    <div style="display: flex; gap: 16px; align-items: center;">
+                        <img id="emp-profile-photo" src="/api/employees/default-avatar.svg" alt="Employee Photo" style="width: 72px; height: 84px; object-fit: cover; border-radius: 10px; border: 2px solid var(--brand-primary, #cfa15c); background: #0f172a;">
+                        <div>
+                            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                <h2 id="emp-profile-name" style="margin: 0; font-size: 19px; color: var(--vs-text-primary, #f8fafc);">-</h2>
+                                <span id="emp-profile-status-badge" class="badge badge-active">-</span>
+                                <span id="emp-profile-archived-badge" class="badge badge-suspended hidden">Archived</span>
+                                <span id="emp-profile-dup-badge" class="badge badge-pending hidden">Duplicate Flag</span>
+                            </div>
+                            <div id="emp-profile-subtitle" style="margin-top: 4px; font-size: 13px; color: var(--vs-text-secondary, #cbd5e1); font-family: var(--vs-font-mono, monospace);">-</div>
+                            <div id="emp-profile-card-expiry" style="margin-top: 4px; font-size: 12px; color: var(--vs-text-secondary, #94a3b8);">-</div>
+                        </div>
+                    </div>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <button type="button" class="btn btn-outline" id="btn-profile-edit" style="min-height: 44px;">
+                            <i data-lucide="edit-3"></i> Edit
+                        </button>
+                        <button type="button" class="btn btn-outline" id="btn-profile-idcard" style="min-height: 44px;">
+                            <i data-lucide="credit-card"></i> ID Card
+                        </button>
+                        <button type="button" class="btn btn-outline" id="btn-profile-renew" style="min-height: 44px;">
+                            <i data-lucide="refresh-cw"></i> Renew
+                        </button>
+                        <button type="button" class="btn btn-danger" id="btn-profile-archive" style="min-height: 44px;">
+                            <i data-lucide="archive"></i> Archive
+                        </button>
+                    </div>
+                </div>
+
+                <div class="classification-tabs" role="tablist" aria-label="Employee Profile Sections" style="margin-bottom: 16px; display: flex; flex-wrap: wrap; gap: 8px;">
+                    <button type="button" class="classification-tab-btn active emp-profile-tab-btn" data-tab="overview" role="tab" aria-selected="true" style="min-height: 44px;">Overview</button>
+                    <button type="button" class="classification-tab-btn emp-profile-tab-btn" data-tab="documents" role="tab" aria-selected="false" style="min-height: 44px;">Documents</button>
+                    <button type="button" class="classification-tab-btn emp-profile-tab-btn" data-tab="assignments" role="tab" aria-selected="false" style="min-height: 44px;">Assignments &amp; Addresses</button>
+                    <button type="button" class="classification-tab-btn emp-profile-tab-btn" data-tab="history" role="tab" aria-selected="false" style="min-height: 44px;">Status &amp; Card History</button>
+                    <button type="button" class="classification-tab-btn emp-profile-tab-btn" data-tab="audit" role="tab" aria-selected="false" style="min-height: 44px;">Audit &amp; Duplicates</button>
+                </div>
+
+                <div id="emp-profile-tab-content" style="min-height: 220px;">
+                    <p class="text-muted">Select an employee to load profile details...</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- DUPLICATE REVIEW QUEUE MODAL (PHASE 3) -->
+    <div id="dup-queue-modal" class="modal-overlay hidden" style="z-index: 10660;" role="dialog" aria-modal="true" aria-labelledby="dup-queue-title">
+        <div class="modal-container" style="max-width: 860px; width: 94%; max-height: 88vh; display: flex; flex-direction: column;">
+            <div class="modal-header" style="display: flex; align-items: center; justify-content: space-between;">
+                <h3 id="dup-queue-title" style="display: flex; align-items: center; gap: 8px; margin: 0;">
+                    <i data-lucide="git-compare" style="width: 18px; height: 18px; color: #f59e0b;"></i>
+                    Duplicate Review Queue
+                </h3>
+                <button type="button" class="modal-close" id="btn-close-dup-queue" aria-label="Close Duplicate Queue Modal" style="min-width: 44px; min-height: 44px;">&times;</button>
+            </div>
+            <div class="modal-body" style="padding: 18px 24px; overflow-y: auto; flex: 1;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
+                    <span class="text-muted" style="font-size: 13px;">Matches detected automatically on mobile, Aadhaar, employee code, or normalized name + DOB without auto-merging records.</span>
+                    <select id="dup-queue-filter-status" style="min-height: 44px; min-width: 150px;">
+                        <option value="OPEN" selected>Open Flags</option>
+                        <option value="RESOLVED">Resolved</option>
+                        <option value="DISMISSED">Dismissed</option>
+                        <option value="ALL">All History</option>
+                    </select>
+                </div>
+                <div id="dup-queue-list">
+                    <p class="text-muted">Loading duplicate review queue...</p>
+                </div>
             </div>
         </div>
     </div>
