@@ -426,40 +426,46 @@
 
         async function verifyEmployee() {
             const contentDiv = document.getElementById('portal-content');
-            
-            // Extract employee ID from URL queries
             const urlParams = new URLSearchParams(window.location.search);
-            const empId = urlParams.get('id');
-            const token = urlParams.get('token') || '';
+            const empId = (urlParams.get('id') || '').trim();
+            const token = (urlParams.get('token') || '').trim();
 
             if (!empId) {
-                renderError(contentDiv, "Invalid Verification Query", "No employee identification parameter was provided. Please check the scan URL details.");
+                renderError(contentDiv, "Invalid ID Query", "No employee identification parameter was provided. Please check the QR verification link.");
                 return;
             }
 
             try {
-                // Fetch details for this specific guard from the public lookup API
-                const response = await fetch('/api/employees/' + encodeURIComponent(empId) + '?token=' + encodeURIComponent(token));
-                if (response.status === 401) {
-                    renderError(contentDiv, "Unauthorized Access", "The verification link signature is invalid. Scanning the official QR code on the physical ID card is required to view these credentials.");
-                    return;
-                }
-                if (response.status === 404) {
-                    renderError(contentDiv, "Guardsman Profile Record Missing", `No registered personnel fits the identity key <strong>${escapeHtml(empId)}</strong> in our active database.`);
-                    return;
-                }
-                if (!response.ok) throw new Error("Verification network node unreachable.");
-                
-                const guard = await response.json();
+                const response = await fetch('/api/verify-card?id=' + encodeURIComponent(empId) + '&token=' + encodeURIComponent(token));
+                const payload = await response.json().catch(() => ({}));
 
-                // Render success status card details
-                renderGuardDetails(contentDiv, guard);
+                if (response.status === 429 || payload.verdict === 'RATE_LIMITED') {
+                    renderError(contentDiv, "Rate Limit Reached", payload.error || "Too many verification scans from this network. Please wait a minute and try again.");
+                    return;
+                }
+                if (response.status === 400 || payload.verdict === 'INVALID_ID') {
+                    renderError(contentDiv, "Invalid ID Format", payload.message || "The supplied employee identification code is malformed.");
+                    return;
+                }
+                if (response.status === 401 || payload.verdict === 'UNAUTHORIZED') {
+                    renderError(contentDiv, "Unauthorized Access", payload.message || "The verification link signature is invalid. Scanning the official QR code on the physical ID card is required.");
+                    return;
+                }
+                if (response.status === 404 || payload.verdict === 'NOT_FOUND') {
+                    renderError(contentDiv, "Record Not Found", `No registered personnel fits the identity key <strong>${escapeHtml(empId)}</strong> in our active database.`);
+                    return;
+                }
+                if (!response.ok || !payload.verdict) {
+                    throw new Error(payload.error || "Verification service unreachable.");
+                }
+
+                renderVerificationResult(contentDiv, payload);
                 if (typeof lucide !== 'undefined') {
                     lucide.createIcons();
                 }
             } catch (err) {
                 console.error(err);
-                renderError(contentDiv, "Network Connection Failure", "Unable to establish contact with the Valley Security Agency Local Cloud. Verify server status.");
+                renderError(contentDiv, "Network Connection Failure", "Unable to contact the Valley Security Service Agency verification server. Please verify connectivity.");
             }
         }
 
@@ -476,18 +482,84 @@
             return fallback;
         }
 
-        function renderGuardDetails(container, guard) {
-            const isActive = guard.status === 'Active';
-            const statusClass = isActive ? 'status-verified' : 'status-suspended';
-            const statusText = isActive ? 'Active Guard (Verified)' : `${guard.status || ''} Personnel`;
-            const statusIcon = isActive ? 'check-circle-2' : 'alert-octagon';
+        function renderVerificationResult(container, payload) {
+            const verdict = String(payload.verdict || '').toUpperCase();
+            const card = payload.card || {};
+            const guard = payload.guard || {};
+
+            let statusClass = 'status-suspended';
+            let statusText = 'Verification Failed';
+            let statusIcon = 'alert-octagon';
+
+            if (verdict === 'VALID') {
+                statusClass = 'status-verified';
+                statusText = 'Active Guard (Verified)';
+                statusIcon = 'check-circle-2';
+            } else if (verdict === 'REVOKED') {
+                statusClass = 'status-suspended';
+                statusText = 'Card Revoked / Replaced';
+                statusIcon = 'shield-off';
+            } else if (verdict === 'EXPIRED') {
+                statusClass = 'status-suspended';
+                statusText = 'ID Card Expired';
+                statusIcon = 'shield-alert';
+            } else if (verdict === 'PENDING_VERIFICATION') {
+                statusClass = 'status-notfound';
+                statusText = 'Pending Verification';
+                statusIcon = 'clock';
+            } else if (verdict === 'INACTIVE_EMPLOYEE') {
+                statusClass = 'status-suspended';
+                statusText = `${guard.status || 'Inactive'} Personnel`;
+                statusIcon = 'user-x';
+            }
+
+            if (verdict === 'REVOKED') {
+                if (window.countdownTimer) clearInterval(window.countdownTimer);
+                container.innerHTML = `
+                    <div class="status-badge-container">
+                        <span class="verification-status ${statusClass}" data-verdict="REVOKED">
+                            <i data-lucide="${statusIcon}" style="width: 16px; height: 16px;"></i>
+                            ${escapeHtml(statusText)}
+                        </span>
+                    </div>
+                    <div id="countdown-container" style="border-color: rgba(239, 68, 68, 0.35);">
+                        <div style="color: var(--theme-red); font-weight: 800; font-size: 14px; text-transform: uppercase; letter-spacing: 1px;">
+                            <i data-lucide="shield-off" style="display: inline-block; vertical-align: middle; width: 18px; height: 18px; margin-right: 4px;"></i>
+                            CARD REVOKED — INVALID FOR DUTY
+                        </div>
+                        <p style="font-size: 12px; color: var(--text-secondary); margin-top: 8px; line-height: 1.5;">
+                            ${escapeHtml(payload.message || 'This ID card has been revoked or superseded by a replacement card.')}
+                        </p>
+                    </div>
+                    <div class="info-grid">
+                        <div class="info-item">
+                            <span class="info-label">Employee ID</span>
+                            <span class="info-value" style="font-family: 'JetBrains Mono', monospace;">${escapeHtml(guard.id || '-')}</span>
+                        </div>
+                        <div class="info-item">
+                            <span class="info-label">Card Serial</span>
+                            <span class="info-value" style="font-family: 'JetBrains Mono', monospace;">${escapeHtml(card.cardUid || '-')}</span>
+                        </div>
+                        <div class="info-item">
+                            <span class="info-label">Reason</span>
+                            <span class="info-value">${escapeHtml(card.revocationReason || 'REVOKED')}</span>
+                        </div>
+                        ${card.replacedByCardUid ? `
+                        <div class="info-item">
+                            <span class="info-label">Superseded By</span>
+                            <span class="info-value" style="font-family: 'JetBrains Mono', monospace;">${escapeHtml(card.replacedByCardUid)}</span>
+                        </div>` : ''}
+                    </div>
+                `;
+                return;
+            }
 
             const fallbackAvatar = getFallbackAvatar(guard.name ? guard.name[0].toUpperCase() : '?');
-            const photoUrl = sanitizeImageUrl(guard.documents?.photo || guard.photo, fallbackAvatar);
+            const photoUrl = verdict === 'VALID' ? sanitizeImageUrl(guard.photo, fallbackAvatar) : fallbackAvatar;
 
             container.innerHTML = `
                 <div class="status-badge-container">
-                    <span class="verification-status ${statusClass}">
+                    <span class="verification-status ${statusClass}" data-verdict="${escapeHtml(verdict)}">
                         <i data-lucide="${statusIcon}" style="width: 16px; height: 16px;"></i>
                         ${escapeHtml(statusText)}
                     </span>
@@ -497,19 +569,22 @@
                     <img src="${escapeHtml(photoUrl)}" alt="${escapeHtml(guard.name || 'Guard Profile')}">
                 </div>
 
-                <h3 class="guard-name">${escapeHtml(guard.name)}</h3>
-                <p class="guard-title">${escapeHtml(guard.designation)}</p>
+                <h3 class="guard-name">${escapeHtml(guard.name || guard.id || '-')}</h3>
+                <p class="guard-title">${escapeHtml(guard.designation || 'Security Personnel')}</p>
 
-                <!-- Countdown Section -->
-                <div id="countdown-container">
-                    <!-- Loaded dynamically via ticker -->
-                </div>
+                <!-- Countdown / Verdict Detail Section -->
+                <div id="countdown-container"></div>
 
                 <div class="info-grid">
                     <div class="info-item">
                         <span class="info-label">Employee ID</span>
-                        <span class="info-value" style="font-family: 'JetBrains Mono', monospace;">${escapeHtml(guard.id)}</span>
+                        <span class="info-value" style="font-family: 'JetBrains Mono', monospace;">${escapeHtml(guard.id || '-')}</span>
                     </div>
+                    ${card.cardUid ? `
+                    <div class="info-item">
+                        <span class="info-label">Card Serial</span>
+                        <span class="info-value" style="font-family: 'JetBrains Mono', monospace;">${escapeHtml(card.cardUid)}</span>
+                    </div>` : ''}
                     <div class="info-item">
                         <span class="info-label">Department</span>
                         <span class="info-value" style="color: var(--brand-primary); font-weight: 700;">${escapeHtml(guard.department || "-")}</span>
@@ -522,7 +597,6 @@
                         <span class="info-label">${escapeHtml(guard.relationType || "Father")}'s Name</span>
                         <span class="info-value">${escapeHtml(guard.fatherName || "-")}</span>
                     </div>
-
                     <div class="info-item">
                         <span class="info-label">Blood Group</span>
                         <span class="info-value">${escapeHtml(guard.bloodGroup || "-")}</span>
@@ -534,54 +608,67 @@
                 </div>
             `;
 
-            // Setup real-time ticking validity countdown
             if (window.countdownTimer) clearInterval(window.countdownTimer);
-
             const countdownContainer = document.getElementById('countdown-container');
 
-            if (!isActive) {
-                if (countdownContainer) {
-                    let alertColor = 'var(--theme-red)';
-                    let message = 'ACCESS REVOKED / INACTIVE';
-                    if (guard.status === 'Fired') {
-                        message = 'ACCESS REVOKED - FIRED';
-                    } else if (guard.status === 'Left') {
-                        message = 'INACTIVE - LEFT SERVICE';
-                        alertColor = 'var(--text-muted)';
-                    } else if (guard.status === 'Suspended') {
-                        message = 'ACCESS SUSPENDED';
-                    }
-                    countdownContainer.innerHTML = `
-                        <div style="color: ${alertColor}; font-weight: 800; font-size: 14px; text-transform: uppercase; letter-spacing: 1.2px;">
-                            <i data-lucide="shield-off" style="display: inline-block; vertical-align: middle; width: 18px; height: 18px; margin-right: 4px;"></i>
-                            ${escapeHtml(message)}
-                        </div>
-                        <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">
-                            This ID card is no longer valid for duty.
-                        </div>
-                    `;
-                }
-                if (typeof lucide !== 'undefined') lucide.createIcons();
+            if (verdict === 'PENDING_VERIFICATION') {
+                countdownContainer.innerHTML = `
+                    <div style="color: var(--theme-gold); font-weight: 800; font-size: 14px; text-transform: uppercase; letter-spacing: 1px;">
+                        <i data-lucide="clock" style="display: inline-block; vertical-align: middle; width: 17px; height: 17px; margin-right: 4px;"></i>
+                        PENDING OFFICE VERIFICATION
+                    </div>
+                    <div style="font-size: 11px; color: var(--text-muted); margin-top: 5px;">
+                        ${escapeHtml(payload.message || 'Verification has not been finalized yet.')}
+                    </div>
+                `;
                 return;
             }
 
-            // Use cardIssueDate if set, otherwise fall back to joiningDate, then today
-            const issueDateSrc = guard.cardIssueDate || guard.joiningDate || new Date().toISOString();
-            const joinDate = new Date(issueDateSrc);
-            const validityYears = guard.cardValidity || 3;
-            const expDate = new Date(joinDate);
-            expDate.setFullYear(joinDate.getFullYear() + validityYears);
+            if (verdict === 'INACTIVE_EMPLOYEE') {
+                countdownContainer.innerHTML = `
+                    <div style="color: var(--theme-red); font-weight: 800; font-size: 14px; text-transform: uppercase; letter-spacing: 1px;">
+                        <i data-lucide="user-x" style="display: inline-block; vertical-align: middle; width: 17px; height: 17px; margin-right: 4px;"></i>
+                        ACCESS REVOKED — ${escapeHtml((guard.status || 'INACTIVE').toUpperCase())}
+                    </div>
+                    <div style="font-size: 11px; color: var(--text-muted); margin-top: 5px;">
+                        This personnel record is no longer active for duty.
+                    </div>
+                `;
+                return;
+            }
+
+            const expDate = card.expiresAt
+                ? new Date(card.expiresAt)
+                : (() => {
+                    const src = guard.cardIssueDate || guard.joiningDate || new Date().toISOString();
+                    const d = new Date(src);
+                    d.setFullYear(d.getFullYear() + (guard.cardValidity || 3));
+                    return d;
+                })();
+
+            if (verdict === 'EXPIRED' || expDate - new Date() <= 0) {
+                countdownContainer.innerHTML = `
+                    <div style="color: var(--theme-red); font-weight: 700; font-size: 14px; text-transform: uppercase; letter-spacing: 1px;">
+                        <i data-lucide="shield-alert" style="display: inline-block; vertical-align: middle; width: 16px; height: 16px; margin-right: 4px;"></i>
+                        Card Expired
+                    </div>
+                    <div style="font-size: 11px; color: var(--text-muted); margin-top: 4px;">
+                        Validity ended on ${expDate.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })}
+                    </div>
+                `;
+                return;
+            }
 
             function updateCountdown() {
                 const now = new Date();
                 const timeDiff = expDate - now;
-                const countdownContainer = document.getElementById('countdown-container');
+                const cdBox = document.getElementById('countdown-container');
                 const statusBadge = document.querySelector('.verification-status');
 
                 if (timeDiff <= 0) {
                     clearInterval(window.countdownTimer);
-                    if (countdownContainer) {
-                        countdownContainer.innerHTML = `
+                    if (cdBox) {
+                        cdBox.innerHTML = `
                             <div style="color: var(--theme-red); font-weight: 700; font-size: 14px; text-transform: uppercase; letter-spacing: 1px;">
                                 <i data-lucide="shield-alert" style="display: inline-block; vertical-align: middle; width: 16px; height: 16px; margin-right: 4px;"></i>
                                 Card Expired
@@ -604,26 +691,14 @@
                 const minutes = Math.floor((timeDiff % (1000 * 60 * 60)) / (1000 * 60));
                 const seconds = Math.floor((timeDiff % (1000 * 60)) / 1000);
 
-                if (countdownContainer) {
-                    countdownContainer.innerHTML = `
+                if (cdBox) {
+                    cdBox.innerHTML = `
                         <div style="font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px; font-weight: 700;">Card Validity Countdown</div>
                         <div class="countdown-timer-display">
-                            <div class="time-unit">
-                                <span>${days}</span>
-                                <span>Days</span>
-                            </div>
-                            <div class="time-unit">
-                                <span>${hours}</span>
-                                <span>Hrs</span>
-                            </div>
-                            <div class="time-unit">
-                                <span>${minutes}</span>
-                                <span>Mins</span>
-                            </div>
-                            <div class="time-unit">
-                                <span>${seconds}</span>
-                                <span>Secs</span>
-                            </div>
+                            <div class="time-unit"><span>${days}</span><span>Days</span></div>
+                            <div class="time-unit"><span>${hours}</span><span>Hrs</span></div>
+                            <div class="time-unit"><span>${minutes}</span><span>Mins</span></div>
+                            <div class="time-unit"><span>${seconds}</span><span>Secs</span></div>
                         </div>
                     `;
                 }

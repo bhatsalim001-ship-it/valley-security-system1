@@ -181,7 +181,7 @@
             <!-- Header -->
             <header class="main-header">
                 <div class="header-left">
-                    <button id="btn-sidebar-toggle" class="sidebar-toggle-btn" aria-label="Toggle sidebar menu">
+                    <button type="button" id="btn-sidebar-toggle" class="sidebar-toggle-btn" aria-label="Toggle sidebar menu" aria-expanded="false">
                         <i data-lucide="menu"></i>
                     </button>
                     <h1 id="page-title">Dashboard Overview</h1>
@@ -193,13 +193,20 @@
                     <span class="search-shortcut">Ctrl F</span>
                     <div id="search-results-dropdown" class="search-dropdown hidden"></div>
                 </div>
-                <div class="header-right">
-                    <button class="header-icon-btn" id="btn-header-inbox" aria-label="Mail inbox" style="position: relative;"><i data-lucide="mail"></i><span id="inbox-notification-badge" class="hidden" style="position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; background-color: #ef4444; border-radius: 50%;"></span></button>
-                    <button class="header-icon-btn" aria-label="Notifications"><i data-lucide="bell"></i></button>
-                    <button id="theme-toggle-btn" class="theme-toggle-btn" aria-label="Toggle theme">
+                <div class="header-right" style="position: relative;">
+                    <button type="button" class="header-icon-btn" id="btn-header-inbox" aria-label="Mail inbox" style="position: relative;"><i data-lucide="mail"></i><span id="inbox-notification-badge" class="hidden" style="position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; background-color: #ef4444; border-radius: 50%;"></span></button>
+                    <button type="button" class="header-icon-btn" id="btn-header-notifications" aria-label="Notifications" aria-expanded="false" aria-controls="notifications-popover" style="position: relative;"><i data-lucide="bell"></i><span id="header-notifications-dot" class="hidden" style="position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; background-color: var(--vs-status-pending, #f59e0b); border-radius: 50%;"></span></button>
+                    <button type="button" id="theme-toggle-btn" class="theme-toggle-btn" aria-label="Toggle theme">
                         <i data-lucide="moon" class="theme-icon-dark"></i>
                         <i data-lucide="sun" class="theme-icon-light hidden"></i>
                     </button>
+                    <div id="notifications-popover" class="notifications-popover hidden" role="region" aria-label="Notifications">
+                        <div class="notifications-popover-header">
+                            <span>Activity &amp; Alerts</span>
+                            <button type="button" id="btn-close-notifications-popover" class="notifications-popover-close" aria-label="Close notifications">&times;</button>
+                        </div>
+                        <div id="notifications-popover-body" class="notifications-popover-body"></div>
+                    </div>
                     <div class="admin-profile">
                         <div class="admin-details">
                             <span class="admin-name">HR Manager</span>
@@ -290,9 +297,17 @@
                     <div class="dashboard-row">
                         <!-- Chart Card -->
                         <div class="dashboard-card col-6">
-                            <div class="card-header">
-                                <h3>Department-wise Guard Distribution</h3>
-                                <span class="badge badge-subtle">Real-time</span>
+                            <div class="card-header" style="flex-wrap: wrap; gap: 10px;">
+                                <h3 id="analytics-chart-title">Department-wise Guard Distribution</h3>
+                                <span class="badge badge-subtle" id="analytics-sql-source-badge">Exact SQL COUNT(*)</span>
+                            </div>
+                            <div id="analytics-dimension-tabs" role="tablist" aria-label="Workforce Breakdown Dimension" style="display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 18px 0;">
+                                <button type="button" role="tab" aria-selected="true" class="btn btn-primary analytics-dim-btn" data-dim="department" style="min-height: 46px; box-sizing: border-box; padding: 6px 12px; font-size: 12px;">Department</button>
+                                <button type="button" role="tab" aria-selected="false" class="btn btn-outline analytics-dim-btn" data-dim="designation" style="min-height: 46px; box-sizing: border-box; padding: 6px 12px; font-size: 12px;">Designation</button>
+                                <button type="button" role="tab" aria-selected="false" class="btn btn-outline analytics-dim-btn" data-dim="district" style="min-height: 46px; box-sizing: border-box; padding: 6px 12px; font-size: 12px;">District</button>
+                                <button type="button" role="tab" aria-selected="false" class="btn btn-outline analytics-dim-btn" data-dim="state" style="min-height: 46px; box-sizing: border-box; padding: 6px 12px; font-size: 12px;">State</button>
+                                <button type="button" role="tab" aria-selected="false" class="btn btn-outline analytics-dim-btn" data-dim="location" style="min-height: 46px; box-sizing: border-box; padding: 6px 12px; font-size: 12px;">Location</button>
+                                <button type="button" role="tab" aria-selected="false" class="btn btn-outline analytics-dim-btn" data-dim="status" style="min-height: 46px; box-sizing: border-box; padding: 6px 12px; font-size: 12px;">Status</button>
                             </div>
                             <div class="card-body">
                                 <div class="chart-container" id="distribution-chart-container">
@@ -332,6 +347,81 @@
                             </div>
                             <div class="card-body alert-list" id="dashboard-alerts">
                                 <!-- Populated dynamically -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Phase 8 Card Lifecycle, Verifications, Documents & Bulk Job Metrics Row -->
+                    <div class="dashboard-row" id="dashboard-lifecycle-row">
+                        <div class="dashboard-card col-6" id="dashboard-card-metrics-card">
+                            <div class="card-header" style="flex-wrap: wrap; gap: 8px;">
+                                <h3>ID Card Lifecycle &amp; Verification Metrics</h3>
+                                <button type="button" class="btn btn-outline hidden" id="btn-dash-bulk-jobs" onclick="if (typeof openBulkJobsModal === 'function') openBulkJobsModal();" style="min-height: 46px; box-sizing: border-box; padding: 6px 12px; font-size: 12px;">
+                                    <i data-lucide="layers" style="width: 14px; height: 14px;"></i> Bulk Print Jobs
+                                </button>
+                            </div>
+                            <div class="card-body">
+                                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px;">
+                                    <div class="stat-card" style="min-height: auto; padding: 12px; cursor: default;">
+                                        <span class="stat-card-label">Valid Cards</span>
+                                        <span class="stat-card-value" id="kpi-cards-active" style="font-size: 20px; margin-top: 6px;">—</span>
+                                    </div>
+                                    <div class="stat-card" style="min-height: auto; padding: 12px; cursor: default;">
+                                        <span class="stat-card-label">Expiring &le;30d</span>
+                                        <span class="stat-card-value" id="kpi-cards-expiring" style="font-size: 20px; margin-top: 6px; color: #f59e0b;">—</span>
+                                    </div>
+                                    <div class="stat-card" style="min-height: auto; padding: 12px; cursor: default;">
+                                        <span class="stat-card-label">Expired Cards</span>
+                                        <span class="stat-card-value stat-value-danger" id="kpi-cards-expired" style="font-size: 20px; margin-top: 6px;">—</span>
+                                    </div>
+                                    <div class="stat-card" style="min-height: auto; padding: 12px; cursor: default;">
+                                        <span class="stat-card-label">Revoked / Replaced</span>
+                                        <span class="stat-card-value" id="kpi-cards-revoked" style="font-size: 20px; margin-top: 6px;">—</span>
+                                    </div>
+                                    <div class="stat-card" style="min-height: auto; padding: 12px; cursor: default;">
+                                        <span class="stat-card-label">QR Scans (30d)</span>
+                                        <span class="stat-card-value" id="kpi-cards-scans" style="font-size: 20px; margin-top: 6px;">—</span>
+                                    </div>
+                                    <div class="stat-card" style="min-height: auto; padding: 12px; cursor: default;">
+                                        <span class="stat-card-label">Renewals Total</span>
+                                        <span class="stat-card-value" id="kpi-cards-renewals" style="font-size: 20px; margin-top: 6px;">—</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="dashboard-card col-6" id="dashboard-doc-compliance-card">
+                            <div class="card-header" style="flex-wrap: wrap; gap: 8px;">
+                                <h3>Document Vault &amp; Batch Summary</h3>
+                                <span class="badge badge-subtle" id="kpi-docs-total-badge">SQL Sync</span>
+                            </div>
+                            <div class="card-body">
+                                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px;">
+                                    <div class="stat-card" style="min-height: auto; padding: 12px; cursor: default;">
+                                        <span class="stat-card-label">Docs Verified</span>
+                                        <span class="stat-card-value" id="kpi-docs-verified" style="font-size: 20px; margin-top: 6px; color: var(--vs-accent-emerald);">—</span>
+                                    </div>
+                                    <div class="stat-card" style="min-height: auto; padding: 12px; cursor: default;">
+                                        <span class="stat-card-label">Pending Review</span>
+                                        <span class="stat-card-value" id="kpi-docs-pending" style="font-size: 20px; margin-top: 6px; color: #f59e0b;">—</span>
+                                    </div>
+                                    <div class="stat-card" style="min-height: auto; padding: 12px; cursor: default;">
+                                        <span class="stat-card-label">Uploaded</span>
+                                        <span class="stat-card-value" id="kpi-docs-uploaded" style="font-size: 20px; margin-top: 6px;">—</span>
+                                    </div>
+                                    <div class="stat-card" style="min-height: auto; padding: 12px; cursor: default;">
+                                        <span class="stat-card-label">Rej / Exp / Miss</span>
+                                        <span class="stat-card-value stat-value-danger" id="kpi-docs-flagged" style="font-size: 20px; margin-top: 6px;">—</span>
+                                    </div>
+                                    <div class="stat-card" style="min-height: auto; padding: 12px; cursor: default;">
+                                        <span class="stat-card-label">Bulk Jobs Run</span>
+                                        <span class="stat-card-value" id="kpi-bulk-total" style="font-size: 20px; margin-top: 6px;">—</span>
+                                    </div>
+                                    <div class="stat-card" style="min-height: auto; padding: 12px; cursor: default;">
+                                        <span class="stat-card-label">Cards Rendered</span>
+                                        <span class="stat-card-value" id="kpi-bulk-rendered" style="font-size: 20px; margin-top: 6px;">—</span>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -1108,21 +1198,43 @@
                                 <h3><i data-lucide="settings"></i> Card Settings & Batch Generator</h3>
                             </div>
                             <div class="card-body">
-                                <div class="id-card-filter-bar">
-                                    <div class="form-group flex-1">
+                                <div class="id-card-filter-bar" style="flex-wrap: wrap;">
+                                    <div class="form-group flex-1" style="min-width: 150px;">
                                         <label for="id-search-employee">Search Guard</label>
-                                        <input type="text" id="id-search-employee" class="form-control" placeholder="Name or ID...">
+                                        <input type="text" id="id-search-employee" class="form-control" placeholder="Name or ID..." style="min-height: 44px;">
                                     </div>
-                                    <div class="form-group flex-1">
+                                    <div class="form-group flex-1" style="min-width: 150px;">
                                         <label for="id-filter-department">Department</label>
-                                        <select id="id-filter-department" class="form-control">
+                                        <select id="id-filter-department" class="form-control" style="min-height: 44px;">
                                             <option value="">All Departments</option>
                                         </select>
                                     </div>
-                                    <div class="form-group flex-1">
+                                    <div class="form-group flex-1" style="min-width: 150px;">
                                         <label for="id-filter-designation">Designation</label>
-                                        <select id="id-filter-designation" class="form-control">
+                                        <select id="id-filter-designation" class="form-control" style="min-height: 44px;">
                                             <option value="">All Designations</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group flex-1" style="min-width: 150px;">
+                                        <label for="id-filter-project">Deployment Project</label>
+                                        <select id="id-filter-project" class="form-control" style="min-height: 44px;">
+                                            <option value="">All Projects</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group flex-1" style="min-width: 150px;">
+                                        <label for="id-filter-location">Location / Unit</label>
+                                        <select id="id-filter-location" class="form-control" style="min-height: 44px;">
+                                            <option value="">All Locations</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group flex-1" style="min-width: 150px;">
+                                        <label for="id-filter-card-status">Card Status / Renewal</label>
+                                        <select id="id-filter-card-status" class="form-control" style="min-height: 44px;">
+                                            <option value="">All Cards</option>
+                                            <option value="valid">Valid / Active</option>
+                                            <option value="expiring">Expiring Soon (&le;30d)</option>
+                                            <option value="expired">Expired Cards</option>
+                                            <option value="renewed">Recently Renewed</option>
                                         </select>
                                     </div>
                                 </div>
@@ -1180,6 +1292,15 @@
                                     </button>
                                     <button class="btn btn-outline" id="btn-print-id-card">
                                         <i data-lucide="printer"></i> Print Preview
+                                    </button>
+                                    <button type="button" class="btn btn-primary" id="btn-download-id-pdf" style="grid-column: 1 / -1; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px;">
+                                        <i data-lucide="file-text"></i> Download Vector PDF (CR80 Front &amp; Back)
+                                    </button>
+                                    <button type="button" class="btn btn-primary" id="btn-id-bulk-pdf" style="grid-column: 1 / -1; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: #0f172a; border-color: #0f172a; color: #ffffff;">
+                                        <i data-lucide="layers"></i> Bulk Vector PDF (Print-Ready A4 / CR80 Job)
+                                    </button>
+                                    <button type="button" class="btn btn-outline" id="btn-view-bulk-jobs" style="grid-column: 1 / -1; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px;">
+                                        <i data-lucide="history"></i> Bulk Job Queue &amp; Status
                                     </button>
                                 </div>
                             </div>
@@ -1287,13 +1408,26 @@
                                     <i data-lucide="sliders"></i> Classic Form Settings
                                 </button>
                             </div>
-                            <div class="studio-selector-bar" style="background: var(--surface-primary); border: 1px solid var(--border-default); border-radius: 10px; padding: 6px 14px; display: inline-flex; align-items: center; gap: 10px; margin: 0;">
+                            <div class="studio-selector-bar" style="background: var(--surface-primary); border: 1px solid var(--border-default); border-radius: 10px; padding: 6px 14px; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0;">
                                 <label for="uice-top-tpl-select" style="font-size: 12px; font-weight: 700; color: #94a3b8; margin: 0;">Template:</label>
-                                <select id="uice-top-tpl-select" class="form-control" style="font-size: 12px; padding: 4px 10px; width: 220px;"></select>
-                                <button type="button" class="btn btn-primary" id="btn-uice-new-template" style="font-size: 12px; padding: 5px 12px;">
+                                <select id="uice-top-tpl-select" class="form-control" style="font-size: 12px; padding: 6px 10px; min-height: 44px; width: 220px;" aria-label="Select ID Card Template"></select>
+                                <span id="lbl-uice-tpl-version" class="badge" style="font-size: 11px; padding: 6px 10px; background: rgba(56,189,248,0.14); color: #38bdf8; border: 1px solid rgba(56,189,248,0.35); border-radius: 999px;" title="Active Template Version &amp; Card Standard">v1 &bull; CR80</span>
+                                <button type="button" class="btn btn-primary" id="btn-uice-new-template" style="font-size: 12px; padding: 8px 12px; min-height: 44px;">
                                     <i data-lucide="plus"></i> New
                                 </button>
-                                <button type="button" class="btn btn-danger" id="btn-uice-delete-template" style="font-size: 12px; padding: 5px 12px;">
+                                <button type="button" class="btn btn-secondary" id="btn-tpl-duplicate" style="font-size: 12px; padding: 8px 12px; min-height: 44px;" title="Duplicate active template as an independent v1 template">
+                                    <i data-lucide="copy"></i> Duplicate
+                                </button>
+                                <button type="button" class="btn btn-secondary" id="btn-tpl-set-default" style="font-size: 12px; padding: 8px 12px; min-height: 44px;" title="Set active template as workspace default">
+                                    <i data-lucide="star"></i> Default
+                                </button>
+                                <button type="button" class="btn btn-secondary" id="btn-tpl-versions" style="font-size: 12px; padding: 8px 12px; min-height: 44px;" title="View immutable design version history and restore">
+                                    <i data-lucide="history"></i> Versions
+                                </button>
+                                <button type="button" class="btn btn-secondary" id="btn-tpl-archive" style="font-size: 12px; padding: 8px 12px; min-height: 44px;" title="Archive or unarchive non-default template">
+                                    <i data-lucide="archive"></i> Archive
+                                </button>
+                                <button type="button" class="btn btn-danger" id="btn-uice-delete-template" style="font-size: 12px; padding: 8px 12px; min-height: 44px;">
                                     <i data-lucide="trash-2"></i> Delete
                                 </button>
                             </div>
@@ -3343,7 +3477,7 @@
                         </div>
                     </div>
 
-                    <!-- Phase 1 RBAC User Management & Immutable Audit Logs -->
+                    <!-- Phase 1 & Phase 8 RBAC User/Role Management, Audit Trail & Bulk Job Admin Console -->
                     <div id="rbac-admin-panel" class="settings-section-grid hidden" style="margin-top: 24px;">
                         <div class="settings-card" id="rbac-users-card">
                             <div class="settings-card-header">
@@ -3354,22 +3488,23 @@
                                 <span class="settings-badge" id="rbac-current-role-badge">SUPER_ADMIN</span>
                             </div>
                             <p class="text-muted mb-4">Manage administrative operators, HR staff, ID card operators, and read-only viewers. Passwords are bcrypt-hashed and verified on the server.</p>
+                            <div id="rbac-admin-status" role="status" aria-live="polite" style="font-size: 12px; min-height: 18px; margin-bottom: 10px; color: var(--vs-text-secondary);"></div>
                             <form id="form-rbac-create-user" class="settings-company-group" style="margin-bottom: 16px;">
                                 <div class="settings-field">
                                     <label class="settings-field-label" for="rbac-new-name">Full Name</label>
-                                    <input type="text" id="rbac-new-name" class="settings-field-input" style="min-height: 44px;" placeholder="e.g. Tariq Ahmad" required>
+                                    <input type="text" id="rbac-new-name" class="settings-field-input" style="min-height: 46px; box-sizing: border-box;" placeholder="e.g. Tariq Ahmad" required>
                                 </div>
                                 <div class="settings-field">
                                     <label class="settings-field-label" for="rbac-new-email">Email / Login ID</label>
-                                    <input type="text" id="rbac-new-email" class="settings-field-input" style="min-height: 44px;" placeholder="operator@valleysecurity.in" required>
+                                    <input type="text" id="rbac-new-email" class="settings-field-input" style="min-height: 46px; box-sizing: border-box;" placeholder="operator@valleysecurity.in" required>
                                 </div>
                                 <div class="settings-field">
                                     <label class="settings-field-label" for="rbac-new-password">Temporary Password (min 10 chars)</label>
-                                    <input type="password" id="rbac-new-password" class="settings-field-input" style="min-height: 44px;" minlength="10" required>
+                                    <input type="password" id="rbac-new-password" class="settings-field-input" style="min-height: 46px; box-sizing: border-box;" minlength="10" required>
                                 </div>
                                 <div class="settings-field">
                                     <label class="settings-field-label" for="rbac-new-role">Role</label>
-                                    <select id="rbac-new-role" class="settings-field-input" style="min-height: 44px;">
+                                    <select id="rbac-new-role" class="settings-field-input" style="min-height: 46px; box-sizing: border-box;">
                                         <option value="ADMIN">ADMIN</option>
                                         <option value="HR">HR</option>
                                         <option value="ID_CARD_OPERATOR">ID_CARD_OPERATOR</option>
@@ -3377,7 +3512,7 @@
                                         <option value="SUPER_ADMIN">SUPER_ADMIN</option>
                                     </select>
                                 </div>
-                                <button type="submit" class="btn btn-primary" style="min-height: 44px;">
+                                <button type="submit" class="btn btn-primary" style="min-height: 46px; box-sizing: border-box;">
                                     <i data-lucide="user-plus" style="width: 15px; height: 15px;"></i> Create Staff Account
                                 </button>
                             </form>
@@ -3396,18 +3531,36 @@
                             </div>
                         </div>
 
-                        <div class="settings-card" id="rbac-audit-card">
+                        <div class="settings-card hidden" id="rbac-roles-card">
                             <div class="settings-card-header">
+                                <h3 class="settings-card-title">
+                                    <i data-lucide="key-round" style="width: 18px; height: 18px; color: var(--brand-primary);"></i>
+                                    Canonical Roles &amp; Permissions Matrix
+                                </h3>
+                                <span class="settings-badge">Least Privilege</span>
+                            </div>
+                            <p class="text-muted mb-4">Authoritative server-enforced permission matrix derived live from <code>GET /api/roles</code>.</p>
+                            <div id="rbac-roles-container" style="display: flex; flex-direction: column; gap: 10px; max-height: 380px; overflow: auto;"></div>
+                        </div>
+
+                        <div class="settings-card" id="rbac-audit-card">
+                            <div class="settings-card-header" style="flex-wrap: wrap; gap: 10px;">
                                 <h3 class="settings-card-title">
                                     <i data-lucide="scroll-text" style="width: 18px; height: 18px; color: var(--theme-gold);"></i>
                                     Security &amp; Activity Audit Trail
                                 </h3>
-                                <button type="button" class="btn btn-secondary" id="btn-refresh-audit-logs" style="min-height: 44px; padding: 0 14px;" aria-label="Refresh security audit logs">
+                                <button type="button" class="btn btn-secondary" id="btn-refresh-audit-logs" style="min-height: 46px; padding: 0 14px; box-sizing: border-box;" aria-label="Refresh security audit logs">
                                     <i data-lucide="refresh-cw" style="width: 14px; height: 14px;"></i> Refresh
                                 </button>
                             </div>
                             <p class="text-muted mb-4">Immutable chronological log of logins, employee updates, exports, role changes, and system modifications.</p>
-                            <div class="table-responsive" style="max-height: 420px; overflow: auto;">
+                            <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;">
+                                <select id="audit-filter-action" class="settings-field-input" aria-label="Filter audit logs by action" style="min-height: 46px; flex: 1; min-width: 170px; box-sizing: border-box;">
+                                    <option value="">All Actions</option>
+                                </select>
+                                <input type="search" id="audit-filter-search" class="settings-field-input" aria-label="Search audit logs" placeholder="Search actor, target, or details..." style="min-height: 46px; flex: 1.5; min-width: 190px; box-sizing: border-box;">
+                            </div>
+                            <div class="table-responsive" style="max-height: 360px; overflow: auto;">
                                 <table class="table" aria-label="Security Audit Log Table">
                                     <thead>
                                         <tr>
@@ -3420,6 +3573,37 @@
                                     <tbody id="rbac-audit-tbody"></tbody>
                                 </table>
                             </div>
+                            <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap;">
+                                <span id="audit-page-info" class="text-muted" style="font-size: 12px;">0 events</span>
+                                <div style="display: flex; gap: 8px;">
+                                    <button type="button" class="btn btn-outline" id="btn-audit-prev" style="min-height: 46px; padding: 0 14px; box-sizing: border-box;" disabled>Prev</button>
+                                    <button type="button" class="btn btn-outline" id="btn-audit-next" style="min-height: 46px; padding: 0 14px; box-sizing: border-box;" disabled>Next</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="settings-card hidden" id="rbac-bulk-jobs-card">
+                            <div class="settings-card-header" style="flex-wrap: wrap; gap: 10px;">
+                                <h3 class="settings-card-title">
+                                    <i data-lucide="layers" style="width: 18px; height: 18px; color: var(--brand-primary);"></i>
+                                    Bulk Print Operations Job Viewer
+                                </h3>
+                                <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                                    <select id="admin-bulk-filter-status" class="settings-field-input" aria-label="Filter bulk jobs by status" style="min-height: 46px; min-width: 150px; box-sizing: border-box;">
+                                        <option value="">All Statuses</option>
+                                        <option value="COMPLETED">Completed</option>
+                                        <option value="COMPLETED_WITH_ERRORS">Completed w/ Errors</option>
+                                        <option value="RUNNING">Running</option>
+                                        <option value="QUEUED">Queued</option>
+                                        <option value="FAILED">Failed</option>
+                                    </select>
+                                    <button type="button" class="btn btn-secondary" id="btn-refresh-admin-bulk-jobs" style="min-height: 46px; padding: 0 14px; box-sizing: border-box;" aria-label="Refresh bulk print operations">
+                                        <i data-lucide="refresh-cw" style="width: 14px; height: 14px;"></i> Refresh
+                                    </button>
+                                </div>
+                            </div>
+                            <p class="text-muted mb-4">Track server vector PDF batch jobs, partial failures, and download verified print artifacts.</p>
+                            <div id="admin-bulk-jobs-list" style="display: flex; flex-direction: column; gap: 10px; max-height: 420px; overflow: auto;"></div>
                         </div>
                     </div>
                 </section>
@@ -4191,6 +4375,12 @@
                         <label for="renewal-notes" class="renewal-form-label">Payment Reference / Method</label>
                         <input type="text" id="renewal-notes" class="renewal-form-input" placeholder="e.g. Cash, GPay UPI reference, Receipt #...">
                     </div>
+                    <div class="renewal-form-group" style="margin-top: 8px;">
+                        <label for="renewal-rotate-token" style="display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; font-size: 13px; color: var(--vs-text-secondary, #cbd5e1);">
+                            <input type="checkbox" id="renewal-rotate-token" style="width: 18px; height: 18px; accent-color: var(--brand-primary, #cfa15c);">
+                            <span>Issue brand-new QR token &amp; invalidate previously printed card QR</span>
+                        </label>
+                    </div>
                 </form>
             </div>
             <div class="modal-footer" style="gap: 12px;">
@@ -4235,6 +4425,12 @@
                         <button type="button" class="btn btn-outline" id="btn-profile-renew" style="min-height: 44px;">
                             <i data-lucide="refresh-cw"></i> Renew
                         </button>
+                        <button type="button" class="btn btn-outline" id="btn-profile-replace-card" style="min-height: 44px;">
+                            <i data-lucide="shield-plus"></i> Replace Lost/Damaged
+                        </button>
+                        <button type="button" class="btn btn-danger" id="btn-profile-revoke-card" style="min-height: 44px;">
+                            <i data-lucide="shield-off"></i> Revoke Card
+                        </button>
                         <button type="button" class="btn btn-danger" id="btn-profile-archive" style="min-height: 44px;">
                             <i data-lucide="archive"></i> Archive
                         </button>
@@ -4252,6 +4448,50 @@
                 <div id="emp-profile-tab-content" style="min-height: 220px;">
                     <p class="text-muted">Select an employee to load profile details...</p>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ID CARD REPLACE / REVOKE MODAL (PHASE 5) -->
+    <div id="modal-card-lifecycle-action" class="modal-overlay hidden" style="z-index: 10680;" role="dialog" aria-modal="true" aria-labelledby="card-action-modal-title">
+        <div class="modal-container" style="max-width: 480px; width: 94%;">
+            <div class="modal-header">
+                <h3 id="card-action-modal-title" style="display: flex; align-items: center; gap: 8px; margin: 0;">
+                    <i data-lucide="shield-alert" style="width: 18px; height: 18px; color: #f59e0b;"></i>
+                    <span id="card-action-title-text">ID Card Security Action</span>
+                </h3>
+                <button type="button" class="modal-close" id="btn-close-card-action" aria-label="Close ID Card Action Modal" style="min-width: 44px; min-height: 44px;">&times;</button>
+            </div>
+            <div class="modal-body" style="padding: 20px 24px;">
+                <p id="card-action-description" class="text-muted" style="font-size: 13px; margin-bottom: 14px;"></p>
+                <input type="hidden" id="card-action-emp-id">
+                <input type="hidden" id="card-action-type">
+                <div class="form-group" style="margin-bottom: 12px;">
+                    <label for="card-action-reason-code">Reason Code</label>
+                    <select id="card-action-reason-code" class="form-control" style="min-height: 44px;">
+                        <option value="LOST">LOST — Misplaced Physical Card</option>
+                        <option value="STOLEN">STOLEN — Theft / Compromise</option>
+                        <option value="DAMAGED">DAMAGED — Unreadable / Broken Card</option>
+                        <option value="ADMIN_REVOKED">ADMIN_REVOKED — Security Deactivation</option>
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom: 12px;">
+                    <label for="card-action-reason-details">Incident Details / Remarks</label>
+                    <input type="text" id="card-action-reason-details" class="form-control" style="min-height: 44px;" placeholder="Optional FIR / supervisor note...">
+                </div>
+                <div id="card-action-validity-group" class="form-group" style="margin-bottom: 12px;">
+                    <label for="card-action-validity">New Card Validity (Years)</label>
+                    <select id="card-action-validity" class="form-control" style="min-height: 44px;">
+                        <option value="1">1 Year</option>
+                        <option value="2">2 Years</option>
+                        <option value="3" selected>3 Years</option>
+                        <option value="5">5 Years</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer" style="gap: 10px;">
+                <button type="button" class="btn btn-outline" id="btn-cancel-card-action" style="flex: 1; min-height: 44px;">Cancel</button>
+                <button type="button" class="btn btn-danger" id="btn-submit-card-action" style="flex: 1.3; min-height: 44px;">Confirm Action</button>
             </div>
         </div>
     </div>
@@ -4314,6 +4554,9 @@
                             <input type="number" id="uice-custom-height" min="200" max="1400" step="10" required class="form-control" style="font-size: 14px; font-weight: 700;">
                         </div>
                     </div>
+                    <div id="uice-custom-mm-info" style="font-size: 12px; font-weight: 600; color: #38bdf8; background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.22); border-radius: 8px; padding: 8px 12px; margin-bottom: 12px;">
+                        Physical Print Size: 85.60 × 53.98 mm (ISO/IEC 7810 CR80 Standard)
+                    </div>
                     <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 20px; background: rgba(59, 130, 246, 0.08); padding: 10px 14px; border-radius: 8px; border: 1px solid rgba(59, 130, 246, 0.2);">
                         <input type="checkbox" id="uice-custom-reflow" checked style="width: 16px; height: 16px; accent-color: #3b82f6;">
                         <label for="uice-custom-reflow" style="font-size: 12px; font-weight: 600; color: #cbd5e1; margin: 0; cursor: pointer;">
@@ -4321,8 +4564,8 @@
                         </label>
                     </div>
                     <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px; padding: 0;">
-                        <button type="button" class="btn btn-outline" onclick="closeUiceCustomDimModal()">Cancel</button>
-                        <button type="submit" class="btn btn-primary" id="btn-apply-uice-custom-dim">
+                        <button type="button" class="btn btn-outline" style="min-height: 44px;" onclick="closeUiceCustomDimModal()">Cancel</button>
+                        <button type="submit" class="btn btn-primary" id="btn-apply-uice-custom-dim" style="min-height: 44px;">
                             <i data-lucide="check"></i> Apply Dimensions
                         </button>
                     </div>
@@ -4363,16 +4606,18 @@
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px;">
                         <div class="form-group">
                             <label for="uice-export-format" style="font-size: 12px; font-weight: 700; color: #cbd5e1; margin-bottom: 6px; display: block;">File Format</label>
-                            <select id="uice-export-format" class="form-control" style="font-size: 12px;">
+                            <select id="uice-export-format" class="form-control" style="font-size: 12px; min-height: 44px;">
                                 <option value="png" selected>PNG (Lossless 24-bit + Alpha)</option>
                                 <option value="jpeg">JPEG (High Quality 95%)</option>
+                                <option value="pdf">Vector PDF (CR80 / Custom mm Print-Ready)</option>
                             </select>
                         </div>
                         <div class="form-group">
                             <label for="uice-export-side" style="font-size: 12px; font-weight: 700; color: #cbd5e1; margin-bottom: 6px; display: block;">Card Surface</label>
-                            <select id="uice-export-side" class="form-control" style="font-size: 12px;">
+                            <select id="uice-export-side" class="form-control" style="font-size: 12px; min-height: 44px;">
                                 <option value="front" selected>Front Side</option>
                                 <option value="back">Back Side</option>
+                                <option value="duplex">Duplex (Front + Back Side)</option>
                             </select>
                         </div>
                     </div>
@@ -4394,12 +4639,34 @@
                     </div>
 
                     <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px; padding: 0;">
-                        <button type="button" class="btn btn-outline" onclick="closeUiceExportModal()">Cancel</button>
-                        <button type="submit" class="btn btn-success" id="btn-submit-uice-export" style="gap: 6px;">
+                        <button type="button" class="btn btn-outline" style="min-height: 44px;" onclick="closeUiceExportModal()">Cancel</button>
+                        <button type="submit" class="btn btn-success" id="btn-submit-uice-export" style="gap: 6px; min-height: 44px;">
                             <i data-lucide="download"></i> Download Master Card
                         </button>
                     </div>
                 </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- UICE IMMUTABLE DESIGN VERSIONS MODAL -->
+    <div id="uice-versions-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="uice-versions-modal-title">
+        <div class="modal-container" style="max-width: 620px; width: 94%;">
+            <div class="modal-header">
+                <h2 id="uice-versions-modal-title" style="display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 800; color: var(--vs-text-primary);">
+                    <i data-lucide="history" style="width: 20px; height: 20px; color: #38bdf8;"></i>
+                    Template Design Versions
+                </h2>
+                <button type="button" class="modal-close" id="btn-close-uice-versions" aria-label="Close versions modal" style="min-width: 44px; min-height: 44px;">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p style="font-size: 12px; color: var(--text-muted, #94a3b8); margin-bottom: 14px;">
+                    Every template update creates an immutable snapshot so historical ID cards keep their exact design version. Restoring creates a new active version cleanly.
+                </p>
+                <div id="uice-versions-list" style="display: flex; flex-direction: column; gap: 10px; max-height: 360px; overflow-y: auto;"></div>
+                <div class="modal-footer" style="display: flex; justify-content: flex-end; padding: 16px 0 0 0;">
+                    <button type="button" class="btn btn-outline" style="min-height: 44px;" onclick="document.getElementById('uice-versions-modal').classList.add('hidden')">Close</button>
+                </div>
             </div>
         </div>
     </div>
@@ -4439,9 +4706,11 @@
 
                     <div class="form-group" style="margin-bottom: 16px;">
                         <label for="uice-sheet-source" style="font-size: 12px; font-weight: 700; color: #cbd5e1; margin-bottom: 6px; display: block;">Card Candidate Source</label>
-                        <select id="uice-sheet-source" class="form-control" style="font-size: 12px;">
+                        <select id="uice-sheet-source" class="form-control" style="font-size: 12px; min-height: 44px;">
                             <option value="preview" selected>Current Preview Guard (Repeat to fill sheet)</option>
                             <option value="project">Active Deployment Project Candidates</option>
+                            <option value="selected">Selected ID Card Checklist Guards</option>
+                            <option value="filtered">Current ID Card Filter Selection</option>
                             <option value="all-approved">All Approved Guards in System</option>
                         </select>
                     </div>
@@ -4471,7 +4740,10 @@
 
                     <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px; padding: 0;">
                         <button type="button" class="btn btn-outline" onclick="closeUiceSheetModal()">Cancel</button>
-                        <button type="submit" class="btn btn-primary" id="btn-print-uice-sheet-now" style="gap: 6px;">
+                        <button type="button" class="btn btn-success" id="btn-export-uice-sheet-pdf" style="gap: 6px; min-height: 44px;" onclick="exportUiceSheetVectorPdf()">
+                            <i data-lucide="file-text"></i> Download Vector PDF Sheet
+                        </button>
+                        <button type="submit" class="btn btn-primary" id="btn-print-uice-sheet-now" style="gap: 6px; min-height: 44px;">
                             <i data-lucide="printer"></i> Launch Interactive Print Preview
                         </button>
                     </div>
@@ -4512,17 +4784,21 @@
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px;">
                         <div class="form-group">
                             <label for="uice-batch-target" style="font-size: 12px; font-weight: 700; color: #cbd5e1; margin-bottom: 6px; display: block;">Target Roster</label>
-                            <select id="uice-batch-target" class="form-control" style="font-size: 12px;" onchange="refreshUiceBatchPreflight()">
+                            <select id="uice-batch-target" class="form-control" style="font-size: 12px; min-height: 44px;" onchange="refreshUiceBatchPreflight()">
                                 <option value="project" selected>Active Deployment Project Candidates</option>
                                 <option value="all-approved">All Active / Approved Guards</option>
                                 <option value="selected">Selected Guards Only</option>
+                                <option value="filtered">Current ID Card Filter Selection</option>
+                                <option value="renewals">Renewed / Expiring Card Roster</option>
                             </select>
                         </div>
                         <div class="form-group">
                             <label for="uice-batch-format" style="font-size: 12px; font-weight: 700; color: #cbd5e1; margin-bottom: 6px; display: block;">Output Package</label>
-                            <select id="uice-batch-format" class="form-control" style="font-size: 12px;">
+                            <select id="uice-batch-format" class="form-control" style="font-size: 12px; min-height: 44px;">
                                 <option value="zip-300dpi" selected>High-DPI PNG Archive (.ZIP @ 300 DPI)</option>
                                 <option value="a4-sheet">A4 Multi-Up Print Sheet</option>
+                                <option value="server-a4-pdf">Server Print-Ready Vector PDF (A4 Multi-Up + Crop Marks)</option>
+                                <option value="server-cr80-pdf">Server Vector PDF (CR80 Cards Batch)</option>
                                 <option value="zip-2x">2x Retina PNG Archive (.ZIP @ 192 DPI)</option>
                             </select>
                         </div>
@@ -4577,6 +4853,31 @@
 
     <!-- Phase 7: Dedicated Printable A4 Sheet Container for UICE Cards -->
     <div id="printable-uice-sheet" class="hidden"></div>
+
+    <!-- Phase 6: Bulk Async Job Queue & Print Artifact Modal -->
+    <div id="modal-bulk-jobs" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="bulk-jobs-modal-title">
+        <div class="modal-container" style="max-width: 760px; width: 95%;">
+            <div class="modal-header">
+                <h2 id="bulk-jobs-modal-title" style="display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 800; color: var(--vs-text-primary);">
+                    <i data-lucide="layers" style="width: 20px; height: 20px; color: #3b82f6;"></i>
+                    Async Bulk PDF Generation Queue
+                </h2>
+                <button type="button" class="btn-icon" id="btn-close-bulk-jobs" aria-label="Close bulk jobs dialog" style="min-width: 44px; min-height: 44px;" onclick="closeBulkJobsModal()">&times;</button>
+            </div>
+            <div class="modal-body" style="padding: 18px 20px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap;">
+                    <span style="font-size: 12px; color: #94a3b8;">Large batches (500+ cards) run non-blocking on the server with pre-flight validation and partial failure diagnostics.</span>
+                    <button type="button" class="btn btn-outline" id="btn-refresh-bulk-jobs" style="min-height: 44px;" onclick="refreshBulkJobsModal()">Refresh Queue</button>
+                </div>
+                <div id="bulk-jobs-list" style="max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;">
+                    <p style="font-size: 13px; color: #94a3b8;">Loading bulk jobs...</p>
+                </div>
+            </div>
+            <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px; padding: 12px 20px;">
+                <button type="button" class="btn btn-outline" id="btn-bulk-jobs-done" style="min-height: 44px;" onclick="closeBulkJobsModal()">Close</button>
+            </div>
+        </div>
+    </div>
 
     <!-- Bulk Printable Container -->
     <div id="printable-id-bulk" class="hidden"></div>

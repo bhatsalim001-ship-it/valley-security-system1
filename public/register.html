@@ -1586,6 +1586,9 @@
                 if (!container) {
                     container = document.createElement('div');
                     container.id = 'toast-container';
+                    container.setAttribute('role', 'region');
+                    container.setAttribute('aria-live', 'polite');
+                    container.setAttribute('aria-label', 'Notifications');
                     document.body.appendChild(container);
                 }
             };
@@ -1602,11 +1605,12 @@
 
                 const toast = document.createElement('div');
                 toast.className = 'toast-notification';
+                toast.setAttribute('role', 'status');
                 
                 let color = '#6366f1'; // brand indigo
                 let iconName = 'info';
                 
-                const msgLower = message.toLowerCase();
+                const msgLower = String(message ?? '').toLowerCase();
                 if (msgLower.includes('success') || msgLower.includes('save') || msgLower.includes('add') || msgLower.includes('sync') || msgLower.includes('approved') || msgLower.includes('submit')) {
                     color = '#10b981'; // green
                     iconName = 'check-circle-2';
@@ -1622,10 +1626,11 @@
                         <i data-lucide="${iconName}" style="width: 18px; height: 18px;"></i>
                     </div>
                     <div class="toast-content">
-                        <div class="toast-message">${message}</div>
+                        <div class="toast-message"></div>
                     </div>
-                    <button type="button" class="toast-close" aria-label="Close notification">&times;</button>
+                    <button type="button" class="toast-close" aria-label="Close notification" style="min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center;">&times;</button>
                 `;
+                toast.querySelector('.toast-message').textContent = String(message ?? '');
                 
                 container.appendChild(toast);
                 

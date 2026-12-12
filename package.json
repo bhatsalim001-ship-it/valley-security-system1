@@ -8,7 +8,16 @@
     "test": "node scripts/safe_test_runner.js verify_phase14_comprehensive_e2e_qa.test.js",
     "test:security": "node scripts/safe_test_runner.js verify_phase1_security_rbac.test.js",
     "test:phase2": "node scripts/safe_test_runner.js verify_phase2_canonical_db.test.js",
-    "test:phase3": "node scripts/safe_test_runner.js verify_phase3_emp_management.test.js"
+    "test:phase3": "node scripts/safe_test_runner.js verify_phase3_emp_management.test.js",
+    "test:phase4": "node scripts/safe_test_runner.js verify_phase4_id_card_engine.test.js",
+    "test:phase5": "node scripts/safe_test_runner.js verify_phase5_qr_verification.test.js",
+    "test:phase6": "node scripts/safe_test_runner.js verify_phase6_bulk_print.test.js",
+    "test:phase7": "node scripts/safe_test_runner.js verify_phase7_employee_documents.test.js",
+    "test:phase8": "node scripts/safe_test_runner.js verify_phase8_dashboard_analytics.test.js",
+    "test:phase9": "node scripts/safe_test_runner.js verify_phase9_hardening.test.js",
+    "test:phase10": "node scripts/safe_test_runner.js verify_phase10_final_acceptance.test.js",
+    "test:phase11": "node scripts/safe_test_runner.js tests/run_phase11.js",
+    "benchmark:phase12": "node scripts/safe_test_runner.js benchmarks/run_phase12_benchmarks.js"
   },
   "engines": {
     "node": ">=18.0.0"
@@ -23,7 +32,9 @@
     "express-rate-limit": "^8.5.2",
     "helmet": "^8.2.0",
     "jsonwebtoken": "^9.0.3",
+    "pdfkit": "^0.21.0",
     "pg": "^8.11.3",
+    "qrcode": "^1.5.4",
     "sharp": "^0.35.5"
   },
   "author": "Valley Security Service Agency",

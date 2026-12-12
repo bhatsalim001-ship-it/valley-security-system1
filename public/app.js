@@ -1,73 +1,256 @@
-// --- Premium Override for Native browser alert() ---
+// --- Accessible Non-Blocking Toast & Promise Modal Dialog Engine ---
 (function() {
     const createContainer = () => {
+        if (typeof document === 'undefined' || !document.body) return null;
         let container = document.getElementById('toast-container');
         if (!container) {
             container = document.createElement('div');
             container.id = 'toast-container';
+            if (typeof container.setAttribute === 'function') {
+                container.setAttribute('role', 'region');
+                container.setAttribute('aria-live', 'polite');
+                container.setAttribute('aria-label', 'Notifications');
+            }
             document.body.appendChild(container);
         }
+        return container;
     };
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', createContainer);
-    } else {
-        createContainer();
+    if (typeof document !== 'undefined') {
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', createContainer);
+        } else {
+            createContainer();
+        }
     }
 
-    window.alert = function(message) {
-        createContainer();
-        const container = document.getElementById('toast-container');
-        if (!container) return;
+    if (typeof window !== 'undefined') {
+        window.alert = function(message) {
+            const container = createContainer();
+            if (!container) return;
 
-        const toast = document.createElement('div');
-        toast.className = 'toast-notification';
-        
-        let color = '#cfa15c'; // gold
-        let iconName = 'info';
-        
-        const msgLower = message.toLowerCase();
-        if (msgLower.includes('success') || msgLower.includes('save') || msgLower.includes('add') || msgLower.includes('sync') || msgLower.includes('approved') || msgLower.includes('deleted')) {
-            color = '#10b981'; // green
-            iconName = 'check-circle';
-        } else if (msgLower.includes('fail') || msgLower.includes('error') || msgLower.includes('incorrect') || msgLower.includes('invalid') || msgLower.includes('missing') || msgLower.includes('not found') || msgLower.includes('already')) {
-            color = '#ef4444'; // red
-            iconName = 'alert-circle';
-        }
-        
-        toast.style.setProperty('--toast-color', color);
-        
-        toast.innerHTML = `
-            <div class="toast-icon">
-                <i data-lucide="${iconName}" style="width: 18px; height: 18px;"></i>
-            </div>
-            <div class="toast-content">
-                <div class="toast-message"></div>
-            </div>
-            <button type="button" class="toast-close">&times;</button>
-        `;
-        toast.querySelector('.toast-message').textContent = String(message ?? '');
-        
-        container.appendChild(toast);
-        
-        if (window.lucide) {
-            window.lucide.createIcons();
-        }
-        
-        setTimeout(() => toast.classList.add('active'), 20);
-        
-        const removeToast = () => {
-            if (toast.classList.contains('remove')) return;
-            toast.classList.add('remove');
-            setTimeout(() => toast.remove(), 120);
+            const toast = document.createElement('div');
+            toast.className = 'toast-notification';
+            toast.setAttribute('role', 'status');
+            
+            let color = '#cfa15c'; // gold
+            let iconName = 'info';
+            
+            const msgText = String(message ?? '');
+            const msgLower = msgText.toLowerCase();
+            if (msgLower.includes('success') || msgLower.includes('save') || msgLower.includes('add') || msgLower.includes('sync') || msgLower.includes('approved') || msgLower.includes('deleted')) {
+                color = '#10b981'; // green
+                iconName = 'check-circle';
+            } else if (msgLower.includes('fail') || msgLower.includes('error') || msgLower.includes('incorrect') || msgLower.includes('invalid') || msgLower.includes('missing') || msgLower.includes('not found') || msgLower.includes('already')) {
+                color = '#ef4444'; // red
+                iconName = 'alert-circle';
+            }
+            
+            toast.style.setProperty('--toast-color', color);
+            
+            toast.innerHTML = `
+                <div class="toast-icon" aria-hidden="true">
+                    <i data-lucide="${iconName}" style="width: 18px; height: 18px;"></i>
+                </div>
+                <div class="toast-content">
+                    <div class="toast-message"></div>
+                </div>
+                <button type="button" class="toast-close" aria-label="Close notification">&times;</button>
+            `;
+            toast.querySelector('.toast-message').textContent = msgText;
+            
+            container.appendChild(toast);
+            
+            if (window.lucide) {
+                window.lucide.createIcons();
+            }
+            
+            setTimeout(() => toast.classList.add('active'), 20);
+            
+            const removeToast = () => {
+                if (toast.classList.contains('remove')) return;
+                toast.classList.add('remove');
+                setTimeout(() => toast.remove(), 120);
+            };
+            
+            toast.querySelector('.toast-close').addEventListener('click', removeToast);
+            setTimeout(removeToast, 2200);
         };
-        
-        toast.querySelector('.toast-close').addEventListener('click', removeToast);
-        setTimeout(removeToast, 2200);
-    };
-    window.showToast = window.alert;
+        window.showToast = window.alert;
+    }
 })();
 
-const showToast = (msg) => window.alert(msg);
+const showToast = (msg) => {
+    if (typeof window !== 'undefined' && typeof window.alert === 'function') window.alert(msg);
+};
+
+let _activeVsaDialogCleanup = null;
+function openVsaDialog({
+    mode = 'confirm',
+    title = '',
+    message = '',
+    defaultValue = '',
+    confirmText = 'Confirm',
+    cancelText = 'Cancel',
+    danger = false,
+    showCancel = true,
+    readOnly = false
+} = {}) {
+    if (typeof document === 'undefined' || !document.body) {
+        return Promise.resolve(mode === 'prompt' ? null : false);
+    }
+    if (typeof _activeVsaDialogCleanup === 'function') {
+        _activeVsaDialogCleanup(mode === 'prompt' ? null : false);
+    }
+
+    return new Promise((resolve) => {
+        const previousFocus = document.activeElement;
+        let backdrop = document.getElementById('vsa-dialog-backdrop');
+        if (!backdrop) {
+            backdrop = document.createElement('div');
+            backdrop.id = 'vsa-dialog-backdrop';
+            backdrop.className = 'vsa-dialog-backdrop hidden';
+            backdrop.setAttribute('role', 'dialog');
+            backdrop.setAttribute('aria-modal', 'true');
+            backdrop.setAttribute('aria-labelledby', 'vsa-dialog-title');
+            backdrop.setAttribute('aria-describedby', 'vsa-dialog-message');
+            backdrop.innerHTML = `
+                <div class="vsa-dialog">
+                    <div class="vsa-dialog-header">
+                        <h3 id="vsa-dialog-title" class="vsa-dialog-title"></h3>
+                    </div>
+                    <p id="vsa-dialog-message" class="vsa-dialog-message"></p>
+                    <input id="vsa-dialog-input" class="vsa-dialog-input hidden" type="text" autocomplete="off">
+                    <div class="vsa-dialog-actions">
+                        <button type="button" id="vsa-dialog-cancel" class="vsa-dialog-btn vsa-dialog-btn-cancel"></button>
+                        <button type="button" id="vsa-dialog-confirm" class="vsa-dialog-btn vsa-dialog-btn-confirm"></button>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(backdrop);
+        }
+
+        const titleEl = document.getElementById('vsa-dialog-title');
+        const msgEl = document.getElementById('vsa-dialog-message');
+        const inputEl = document.getElementById('vsa-dialog-input');
+        const cancelBtn = document.getElementById('vsa-dialog-cancel');
+        const confirmBtn = document.getElementById('vsa-dialog-confirm');
+
+        titleEl.textContent = title || (mode === 'prompt' ? 'Input Required' : 'Confirm Action');
+        msgEl.textContent = String(message ?? '');
+        cancelBtn.textContent = cancelText;
+        cancelBtn.classList.toggle('hidden', !showCancel);
+        confirmBtn.textContent = confirmText;
+        confirmBtn.className = `vsa-dialog-btn ${danger ? 'vsa-dialog-btn-danger' : 'vsa-dialog-btn-confirm'}`;
+
+        if (mode === 'prompt') {
+            inputEl.classList.remove('hidden');
+            inputEl.value = String(defaultValue ?? '');
+            inputEl.readOnly = Boolean(readOnly);
+        } else {
+            inputEl.classList.add('hidden');
+            inputEl.value = '';
+            inputEl.readOnly = false;
+        }
+
+        let settled = false;
+        const finish = (result) => {
+            if (settled) return;
+            settled = true;
+            _activeVsaDialogCleanup = null;
+            window.removeEventListener('keydown', onKeyDown, true);
+            backdrop.removeEventListener('click', onBackdropClick);
+            cancelBtn.onclick = null;
+            confirmBtn.onclick = null;
+            backdrop.classList.add('hidden');
+            if (previousFocus && typeof previousFocus.focus === 'function') {
+                try { previousFocus.focus(); } catch (_) {}
+            }
+            resolve(result);
+        };
+        _activeVsaDialogCleanup = finish;
+
+        const onBackdropClick = (e) => {
+            if (e.target === backdrop) finish(mode === 'prompt' ? null : false);
+        };
+        const onKeyDown = (e) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                finish(mode === 'prompt' ? null : false);
+                return;
+            }
+            if (e.key === 'Enter' && mode === 'prompt' && document.activeElement === inputEl) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                finish(inputEl.value);
+                return;
+            }
+            if (e.key === 'Tab') {
+                const focusables = [
+                    ...(mode === 'prompt' ? [inputEl] : []),
+                    ...(showCancel ? [cancelBtn] : []),
+                    confirmBtn
+                ];
+                const first = focusables[0];
+                const last = focusables[focusables.length - 1];
+                if (e.shiftKey && (document.activeElement === first || !backdrop.contains(document.activeElement))) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    last.focus();
+                } else if (!e.shiftKey && (document.activeElement === last || !backdrop.contains(document.activeElement))) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    first.focus();
+                }
+            }
+        };
+
+        cancelBtn.onclick = () => finish(mode === 'prompt' ? null : false);
+        confirmBtn.onclick = () => finish(mode === 'prompt' ? inputEl.value : true);
+        backdrop.addEventListener('click', onBackdropClick);
+        window.addEventListener('keydown', onKeyDown, true);
+
+        backdrop.classList.remove('hidden');
+        setTimeout(() => {
+            if (mode === 'prompt') {
+                inputEl.focus();
+                inputEl.select();
+            } else {
+                confirmBtn.focus();
+            }
+        }, 10);
+    });
+}
+
+function vsaConfirm(message, opts = {}) {
+    return openVsaDialog({
+        mode: 'confirm',
+        title: opts.title || 'Confirm Action',
+        message,
+        confirmText: opts.confirmText || 'Confirm',
+        cancelText: opts.cancelText || 'Cancel',
+        danger: Boolean(opts.danger || /delete|remove|reject|clear|discard|reset|logout/i.test(String(message || '')))
+    });
+}
+
+function vsaPrompt(message, defaultValue = '', opts = {}) {
+    return openVsaDialog({
+        mode: 'prompt',
+        title: opts.title || 'Enter Value',
+        message,
+        defaultValue,
+        confirmText: opts.confirmText || 'Continue',
+        cancelText: opts.cancelText || 'Cancel',
+        showCancel: opts.showCancel !== false,
+        readOnly: Boolean(opts.readOnly)
+    });
+}
+
+const ui_prompt = vsaPrompt;
+if (typeof window !== 'undefined') {
+    window.vsaConfirm = vsaConfirm;
+    window.vsaPrompt = vsaPrompt;
+}
 
 
 /* ==========================================================================
@@ -79,6 +262,8 @@ let VSA_STATE = {
     employees: [],
     employeesById: new Map(),
     summaryMetrics: null,
+    analyticsOverview: null,
+    activeAnalyticsDimension: 'department',
     directoryPagination: {
         page: 1,
         limit: 24,
@@ -290,7 +475,6 @@ document.addEventListener('DOMContentLoaded', () => {
     initLuxuryInteractions();
     initTiltCards();
     initThemeSwitch();
-    initEtherealShadowAnimation();
     initSpaRouter();
     fetchData();
     setupDmyDateInputs();
@@ -301,6 +485,7 @@ document.addEventListener('DOMContentLoaded', () => {
     setupCropperControls();
     setupModalA11y();
     setupMobileSidebar();
+    setupNotificationsPopover();
     initPwaAndOfflineSentinel();
 
     // Set today's date as default for Card Issue Date input
@@ -379,182 +564,7 @@ function initThemeSwitch() {
     });
 }
 
-function initEtherealShadowAnimation() {
-    // Disabled to optimize performance and prevent dashboard rendering lag
-    return;
-    const canvas = document.getElementById('lightning-bg-canvas');
-    if (!canvas) return;
-
-    const resizeCanvas = () => {
-        canvas.width = canvas.clientWidth;
-        canvas.height = canvas.clientHeight;
-    };
-    resizeCanvas();
-    window.addEventListener("resize", resizeCanvas);
-
-    const gl = canvas.getContext("webgl");
-    if (!gl) {
-        console.error("WebGL not supported");
-        return;
-    }
-
-    const vertexShaderSource = `
-      attribute vec2 aPosition;
-      void main() {
-        gl_Position = vec4(aPosition, 0.0, 1.0);
-      }
-    `;
-
-    const fragmentShaderSource = `
-      precision mediump float;
-      uniform vec2 iResolution;
-      uniform float iTime;
-      uniform float uHue;
-      uniform float uXOffset;
-      uniform float uSpeed;
-      uniform float uIntensity;
-      uniform float uSize;
-      
-      #define OCTAVE_COUNT 10
-
-      vec3 hsv2rgb(vec3 c) {
-          vec3 rgb = clamp(abs(mod(c.x * 6.0 + vec3(0.0,4.0,2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
-          return c.z * mix(vec3(1.0), rgb, c.y);
-      }
-
-      float hash11(float p) {
-          p = fract(p * .1031);
-          p *= p + 33.33;
-          p *= p + p;
-          return fract(p);
-      }
-
-      float hash12(vec2 p) {
-          vec3 p3 = fract(vec3(p.xyx) * .1031);
-          p3 += dot(p3, p3.yzx + 33.33);
-          return fract((p3.x + p3.y) * p3.z);
-      }
-
-      mat2 rotate2d(float theta) {
-          float c = cos(theta);
-          float s = sin(theta);
-          return mat2(c, -s, s, c);
-      }
-
-      float noise(vec2 p) {
-          vec2 ip = floor(p);
-          vec2 fp = fract(p);
-          float a = hash12(ip);
-          float b = hash12(ip + vec2(1.0, 0.0));
-          float c = hash12(ip + vec2(0.0, 1.0));
-          float d = hash12(ip + vec2(1.0, 1.0));
-          
-          vec2 t = smoothstep(0.0, 1.0, fp);
-          return mix(mix(a, b, t.x), mix(c, d, t.x), t.y);
-      }
-
-      float fbm(vec2 p) {
-          float value = 0.0;
-          float amplitude = 0.5;
-          for (int i = 0; i < OCTAVE_COUNT; ++i) {
-              value += amplitude * noise(p);
-              p *= rotate2d(0.45);
-              p *= 2.0;
-              amplitude *= 0.5;
-          }
-          return value;
-      }
-
-      void mainImage( out vec4 fragColor, in vec2 fragCoord ) {
-          vec2 uv = fragCoord / iResolution.xy;
-          uv = 2.0 * uv - 1.0;
-          uv.x *= iResolution.x / iResolution.y;
-          uv.x += uXOffset;
-          uv += 2.0 * fbm(uv * uSize + 0.8 * iTime * uSpeed) - 1.0;
-          
-          float dist = abs(uv.x);
-          vec3 baseColor = hsv2rgb(vec3(uHue / 360.0, 0.7, 0.8));
-          vec3 col = baseColor * pow(mix(0.0, 0.07, hash11(iTime * uSpeed)) / dist, 1.0) * uIntensity;
-          col = pow(col, vec3(1.0));
-          fragColor = vec4(col, 1.0);
-      }
-
-      void main() {
-          mainImage(gl_FragColor, gl_FragCoord.xy);
-      }
-    `;
-
-    const compileShader = (source, type) => {
-      const shader = gl.createShader(type);
-      if (!shader) return null;
-      gl.shaderSource(shader, source);
-      gl.compileShader(shader);
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-        console.error("Shader compile error:", gl.getShaderInfoLog(shader));
-        gl.deleteShader(shader);
-        return null;
-      }
-      return shader;
-    };
-
-    const vertexShader = compileShader(vertexShaderSource, gl.VERTEX_SHADER);
-    const fragmentShader = compileShader(fragmentShaderSource, gl.FRAGMENT_SHADER);
-    if (!vertexShader || !fragmentShader) return;
-
-    const program = gl.createProgram();
-    if (!program) return;
-    gl.attachShader(program, vertexShader);
-    gl.attachShader(program, fragmentShader);
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      console.error("Program linking error:", gl.getProgramInfoLog(program));
-      return;
-    }
-    gl.useProgram(program);
-
-    const vertices = new Float32Array([
-      -1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1,
-    ]);
-    const vertexBuffer = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
-
-    const aPosition = gl.getAttribLocation(program, "aPosition");
-    gl.enableVertexAttribArray(aPosition);
-    gl.vertexAttribPointer(aPosition, 2, gl.FLOAT, false, 0, 0);
-
-    const iResolutionLocation = gl.getUniformLocation(program, "iResolution");
-    const iTimeLocation = gl.getUniformLocation(program, "iTime");
-    const uHueLocation = gl.getUniformLocation(program, "uHue");
-    const uXOffsetLocation = gl.getUniformLocation(program, "uXOffset");
-    const uSpeedLocation = gl.getUniformLocation(program, "uSpeed");
-    const uIntensityLocation = gl.getUniformLocation(program, "uIntensity");
-    const uSizeLocation = gl.getUniformLocation(program, "uSize");
-
-    const startTime = performance.now();
-    
-    function render(currentTime) {
-      let currentHue = 220;
-      const accentVal = document.getElementById('tpl-accent-color') ? document.getElementById('tpl-accent-color').value : '';
-      if (accentVal) {
-          const parsed = hexToHsl(accentVal);
-          currentHue = parsed.h;
-      }
-      
-      gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.uniform2f(iResolutionLocation, canvas.width, canvas.height);
-      gl.uniform1f(iTimeLocation, (currentTime - startTime) / 1000.0);
-      gl.uniform1f(uHueLocation, currentHue);
-      gl.uniform1f(uXOffsetLocation, 0.0);
-      gl.uniform1f(uSpeedLocation, 1.2);
-      gl.uniform1f(uIntensityLocation, 0.7);
-      gl.uniform1f(uSizeLocation, 2.0);
-      
-      gl.drawArrays(gl.TRIANGLES, 0, 6);
-      requestAnimationFrame(render);
-    }
-    requestAnimationFrame(render);
-}
+/* Dead WebGL background shader removed in Phase 9 */
 
 /* ==========================================================================
    USER AUTHENTICATION & SESSION MANAGEMENT
@@ -584,7 +594,7 @@ function updateUserHeader() {
                     <div class="user-name">${safeName}</div>
                     <div class="user-role">${safeRole}</div>
                 </div>
-                <button class="logout-btn" onclick="logoutUser()" title="Logout">
+                <button type="button" class="logout-btn" onclick="logoutUser()" title="Logout" aria-label="Logout">
                     <i data-lucide="log-out" style="width: 18px; height: 18px;"></i>
                 </button>
             </div>
@@ -593,8 +603,8 @@ function updateUserHeader() {
     }
 }
 
-function logoutUser() {
-    if (confirm('Are you sure you want to logout?')) {
+async function logoutUser() {
+    if (await vsaConfirm('Are you sure you want to logout?', { title: 'Confirm Sign Out', confirmText: 'Logout', danger: true })) {
         sessionStorage.removeItem('currentUser');
         fetch('/api/logout', { method: 'POST' }).catch(err => {});
         window.location.href = '/login.html';
@@ -630,10 +640,22 @@ function switchToView(targetView) {
     updateHeaderTitles(targetView);
 
     // Lazy view data loading so startup never fetches full unpaginated DB
-    if (targetView === 'employees' && typeof renderEmployeeDirectory === 'function') {
+    if (targetView === 'dashboard' && VSA_STATE._initialFetchDone && typeof refreshDashboardAnalytics === 'function') {
+        refreshDashboardAnalytics();
+    } else if (targetView === 'settings' && typeof window.refreshAdminConsoleFeeds === 'function') {
+        window.refreshAdminConsoleFeeds();
+    } else if (targetView === 'employees' && typeof renderEmployeeDirectory === 'function') {
         renderEmployeeDirectory(VSA_STATE.directoryPagination?.page || 1);
     } else if ((targetView === 'id-cards' || targetView === 'emp-record' || targetView === 'reports') && typeof ensureSummarySelectorPool === 'function') {
-        ensureSummarySelectorPool();
+        ensureSummarySelectorPool().then(() => {
+            if (targetView === 'id-cards') {
+                const idSel = document.getElementById('id-select-employee');
+                if (idSel && !idSel.value && VSA_STATE.employees && VSA_STATE.employees.length > 0 && typeof loadIdCardDetails === 'function') {
+                    idSel.value = VSA_STATE.employees[0].id;
+                    loadIdCardDetails(idSel.value);
+                }
+            }
+        });
     }
 
     // Refresh UICE Studio Stage if entering templates view
@@ -795,13 +817,15 @@ async function fetchData() {
         let initialPageRows = null;
 
         try {
-            const [metricsRes, pageRes, classRes] = await Promise.all([
+            const [metricsRes, analyticsRes, pageRes, classRes, templatesRes] = await Promise.all([
                 fetch('/api/employees/summary-metrics'),
+                fetch('/api/analytics/overview'),
                 fetch(`/api/employees?page=${VSA_STATE.directoryPagination?.page || 1}&limit=${VSA_STATE.directoryPagination?.limit || 24}&excludePending=true&fields=summary`),
-                fetch('/api/classifications')
+                fetch('/api/classifications'),
+                fetch('/api/templates').catch(() => null)
             ]);
 
-            if (metricsRes.status === 401 || pageRes.status === 401) {
+            if (metricsRes.status === 401 || analyticsRes.status === 401 || pageRes.status === 401) {
                 sessionStorage.removeItem('currentUser');
                 window.location.href = '/login.html';
                 return;
@@ -809,12 +833,21 @@ async function fetchData() {
 
             if (metricsRes.ok) {
                 VSA_STATE.summaryMetrics = await metricsRes.json();
-                const dupBadge = document.getElementById('dup-queue-badge');
-                if (dupBadge && VSA_STATE.summaryMetrics) {
-                    const cnt = Number(VSA_STATE.summaryMetrics.duplicateFlagsOpen || 0);
-                    dupBadge.textContent = String(cnt);
-                    dupBadge.className = cnt > 0 ? 'badge badge-pending' : 'badge badge-active';
-                }
+            }
+
+            if (analyticsRes.ok) {
+                VSA_STATE.analyticsOverview = await analyticsRes.json();
+            }
+
+            const dupCount = Number(
+                VSA_STATE.analyticsOverview?.kpis?.duplicateFlagsOpen
+                ?? VSA_STATE.summaryMetrics?.duplicateFlagsOpen
+                ?? 0
+            );
+            const dupBadge = document.getElementById('dup-queue-badge');
+            if (dupBadge && (VSA_STATE.analyticsOverview || VSA_STATE.summaryMetrics)) {
+                dupBadge.textContent = String(dupCount);
+                dupBadge.className = dupCount > 0 ? 'badge badge-pending' : 'badge badge-active';
             }
 
             if (pageRes.ok) {
@@ -834,7 +867,10 @@ async function fetchData() {
             if (classRes.ok) {
                 classifications = await classRes.json();
             }
+            VSA_STATE.templates = (templatesRes && templatesRes.ok) ? await templatesRes.json() : [];
+            VSA_STATE._initialFetchDone = true;
         } catch (fetchErr) {
+            VSA_STATE._initialFetchDone = true;
             console.warn('⚡ Transient network error during lightweight startup fetch:', fetchErr);
         }
 
@@ -852,73 +888,62 @@ async function fetchData() {
         VSA_STATE.departments = classifications.departments || VSA_STATE.summaryMetrics?.filterOptions?.departments || [];
         VSA_STATE.designations = classifications.designations || VSA_STATE.summaryMetrics?.filterOptions?.designations || [];
         VSA_STATE.manpowerTypes = classifications.manpowerTypes || [];
-        
 
-        // Fetch templates
-        try {
-            const templatesResponse = await fetch('/api/templates');
-            if (templatesResponse.ok) {
-                VSA_STATE.templates = await templatesResponse.json();
-            } else {
-                VSA_STATE.templates = [];
-            }
-        } catch (e) {
-            VSA_STATE.templates = [];
-        }
-        
-        // LAN Connection Detect
-        try {
-            const lanResponse = await fetch('/api/lan-ip');
-            if (lanResponse.ok) {
-                const lanData = await lanResponse.json();
-                VSA_STATE.lanIp = lanData.lanIp;
-            } else {
-                VSA_STATE.lanIp = window.location.host;
-            }
-        } catch (e) {
-            VSA_STATE.lanIp = window.location.host;
-        }
-        document.getElementById('lan-ip-display').textContent = `http://${VSA_STATE.lanIp}`;
-
-        // Fetch Database Status
-        try {
-            const dbStatusResponse = await fetch('/api/db-status');
-            if (dbStatusResponse.ok) {
-                const dbStatus = await dbStatusResponse.json();
-                const dbStatusEl = document.getElementById('sysinfo-db-status');
-                if (dbStatusEl) {
-                    dbStatusEl.textContent = dbStatus.databaseType;
-                    if (dbStatus.usePostgres) {
-                        dbStatusEl.style.color = '#2e7d32'; // Active green
-                    } else {
-                        dbStatusEl.style.color = '#d32f2f'; // Suspended red
-                    }
-                }
-            }
-        } catch (e) {
-            console.error('Error fetching DB status:', e);
-        }
-        
-        // Fetch Deployment Projects
-        try {
-            const depResponse = await fetch('/api/deployment-projects');
-            if (depResponse.ok) {
-                VSA_STATE.deploymentProjects = await depResponse.json();
-                if (typeof updateDeploymentsBadge === 'function') updateDeploymentsBadge();
-            }
-        } catch (e) {
-            // Silently fallback if offline
-        }
-
-        // Refresh UI components
+        // Paint critical KPIs, selectors, initial directory page, and templates immediately
         renderDashboard();
         populateSelectors();
         renderEmployeeDirectory(VSA_STATE.directoryPagination?.page || 1, { usePreloadedPage: true });
         renderClassificationsManager();
         renderTemplatesList();
+
+        // Fetch secondary startup data concurrently
+        await Promise.allSettled([
+            (async () => {
+                try {
+                    const lanResponse = await fetch('/api/lan-ip');
+                    if (lanResponse.ok) {
+                        const lanData = await lanResponse.json();
+                        VSA_STATE.lanIp = lanData.lanIp;
+                    } else {
+                        VSA_STATE.lanIp = window.location.host;
+                    }
+                } catch (e) {
+                    VSA_STATE.lanIp = window.location.host;
+                }
+                const lanDisplayEl = document.getElementById('lan-ip-display');
+                if (lanDisplayEl) lanDisplayEl.textContent = `http://${VSA_STATE.lanIp}`;
+            })(),
+            (async () => {
+                try {
+                    const dbStatusResponse = await fetch('/api/db-status');
+                    if (dbStatusResponse.ok) {
+                        const dbStatus = await dbStatusResponse.json();
+                        const dbStatusEl = document.getElementById('sysinfo-db-status');
+                        if (dbStatusEl) {
+                            dbStatusEl.textContent = dbStatus.databaseType;
+                            dbStatusEl.style.color = dbStatus.usePostgres ? '#2e7d32' : '#d32f2f';
+                        }
+                    }
+                } catch (e) {
+                    console.error('Error fetching DB status:', e);
+                }
+            })(),
+            (async () => {
+                try {
+                    const depResponse = await fetch('/api/deployment-projects');
+                    if (depResponse.ok) {
+                        VSA_STATE.deploymentProjects = await depResponse.json();
+                        if (typeof updateDeploymentsBadge === 'function') updateDeploymentsBadge();
+                    }
+                } catch (e) {
+                    // Silently fallback if offline
+                }
+            })()
+        ]);
+
         if (typeof updateInboxBadgeCounter === 'function') updateInboxBadgeCounter();
         
-        lucide.createIcons();
+        if (typeof lucide !== 'undefined') lucide.createIcons();
     } catch (err) {
         console.error('Fetch error:', err);
         document.getElementById('lan-ip-display').textContent = "Offline Mode";
@@ -929,41 +954,149 @@ async function fetchData() {
    3. RENDERING ENGINE
    ========================================================================== */
 
-// A. Dashboard Rendering (Backed by server summary-metrics)
-function renderDashboard() {
-    const metrics = VSA_STATE.summaryMetrics;
-    const totalGuards = metrics ? Number(metrics.totalEmployees || 0) : VSA_STATE.employees.length;
-    const activeGuards = metrics ? Number(metrics.activeEmployees || 0) : VSA_STATE.employees.filter(e => e.status === 'Active').length;
-    const pendingGuards = metrics ? Number(metrics.pendingEmployees || 0) : VSA_STATE.employees.filter(e => e.status === 'Pending').length;
-    const expiredOrExpiring = metrics ? Number(metrics.expiredOrExpiring || 0) : 0;
-    const activeRate = metrics ? Number(metrics.activeRate || 0) : (totalGuards > 0 ? Math.round((activeGuards / totalGuards) * 100) : 0);
+// A. Dashboard Rendering (Backed strictly by server SQL /api/analytics/overview & summary-metrics — zero client-cache estimates)
+let _dashboardDimTabsBound = false;
 
-    const alertBanner = document.getElementById('pending-approval-alert');
-    const alertText = document.getElementById('pending-approval-alert-text');
-    if (alertBanner && alertText) {
-        if (pendingGuards > 0) {
-            alertText.textContent = `You have ${pendingGuards} pending employee registration${pendingGuards > 1 ? 's' : ''} awaiting review.`;
-            alertBanner.classList.remove('hidden');
-        } else {
-            alertBanner.classList.add('hidden');
+async function refreshDashboardAnalytics() {
+    try {
+        const res = await fetch('/api/analytics/overview');
+        if (res.status === 401) {
+            sessionStorage.removeItem('currentUser');
+            window.location.href = '/login.html';
+            return;
+        }
+        if (res.ok) {
+            const overview = await res.json();
+            VSA_STATE.analyticsOverview = overview;
+            VSA_STATE.summaryMetrics = {
+                ...(overview.kpis || {}),
+                departmentBreakdown: overview.breakdowns?.department || [],
+                statusBreakdown: overview.breakdowns?.status || [],
+                cardsSummary: overview.cards || null,
+                documentsSummary: overview.documents || null,
+                bulkJobsSummary: overview.bulkJobs || null,
+                recentEmployees: overview.recentEmployees || [],
+                alerts: overview.alerts || [],
+                filterOptions: overview.filterOptions || {}
+            };
+            const dupBadge = document.getElementById('dup-queue-badge');
+            if (dupBadge) {
+                const cnt = Number(overview.kpis?.duplicateFlagsOpen || 0);
+                dupBadge.textContent = String(cnt);
+                dupBadge.className = cnt > 0 ? 'badge badge-pending' : 'badge badge-active';
+            }
+            renderDashboard();
+        }
+    } catch (err) {
+        console.warn('Analytics overview refresh skipped:', err.message);
+    }
+}
+
+function bindAnalyticsDimensionTabs() {
+    if (_dashboardDimTabsBound) return;
+    const tabContainer = document.getElementById('analytics-dimension-tabs');
+    if (!tabContainer) return;
+    _dashboardDimTabsBound = true;
+    tabContainer.addEventListener('click', (e) => {
+        const btn = e.target.closest('.analytics-dim-btn');
+        if (!btn) return;
+        const dim = btn.getAttribute('data-dim') || 'department';
+        VSA_STATE.activeAnalyticsDimension = dim;
+        tabContainer.querySelectorAll('.analytics-dim-btn').forEach((b) => {
+            const active = b.getAttribute('data-dim') === dim;
+            b.className = active ? 'btn btn-primary analytics-dim-btn' : 'btn btn-outline analytics-dim-btn';
+            b.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+        renderDistributionChart();
+    });
+}
+
+function renderDashboard() {
+    bindAnalyticsDimensionTabs();
+
+    const overview = VSA_STATE.analyticsOverview;
+    const kpis = overview?.kpis || VSA_STATE.summaryMetrics;
+
+    const totalEl = document.getElementById('stat-total-employees');
+    const activeEl = document.getElementById('stat-active-employees');
+    const expiredEl = document.getElementById('stat-expired-ids');
+    const rateEl = document.getElementById('stat-active-rate');
+
+    if (!kpis) {
+        if (totalEl) totalEl.textContent = '—';
+        if (activeEl) activeEl.textContent = '—';
+        if (expiredEl) expiredEl.textContent = '—';
+        if (rateEl) rateEl.textContent = '—';
+    } else {
+        const totalGuards = Number(kpis.totalEmployees || 0);
+        const activeGuards = Number(kpis.activeEmployees || 0);
+        const pendingGuards = Number(kpis.pendingEmployees || 0);
+        const expiredOrExpiring = Number(kpis.expiredOrExpiring || 0);
+        const activeRate = Number(kpis.activeRate || 0);
+
+        const alertBanner = document.getElementById('pending-approval-alert');
+        const alertText = document.getElementById('pending-approval-alert-text');
+        if (alertBanner && alertText) {
+            if (pendingGuards > 0) {
+                alertText.textContent = `You have ${pendingGuards} pending employee registration${pendingGuards > 1 ? 's' : ''} awaiting review.`;
+                alertBanner.classList.remove('hidden');
+            } else {
+                alertBanner.classList.add('hidden');
+            }
+        }
+
+        if (totalEl) totalEl.textContent = totalGuards;
+        if (activeEl) activeEl.textContent = activeGuards;
+        if (expiredEl) expiredEl.textContent = expiredOrExpiring;
+        if (rateEl) rateEl.textContent = activeRate + '%';
+
+        const gaugePath = document.getElementById('gauge-active-path');
+        const gaugeText = document.getElementById('gauge-percentage-text');
+        if (gaugePath && gaugeText) {
+            const offset = 251.3 * (1 - activeRate / 100);
+            gaugePath.setAttribute('stroke-dashoffset', offset);
+            gaugeText.textContent = activeRate + '%';
         }
     }
 
-    document.getElementById('stat-total-employees').textContent = totalGuards;
-    document.getElementById('stat-active-employees').textContent = activeGuards;
-    document.getElementById('stat-expired-ids').textContent = expiredOrExpiring;
-    document.getElementById('stat-active-rate').textContent = activeRate + '%';
+    // Populate Card Lifecycle, Verifications, Documents & Bulk Job SQL KPIs
+    const cards = overview?.cards || kpis?.cardsSummary || null;
+    const docs = overview?.documents || kpis?.documentsSummary || null;
+    const bulk = overview?.bulkJobs || kpis?.bulkJobsSummary || null;
+    const setText = (id, value) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = value;
+    };
 
-    // Update semicircular gauge SVG
-    const gaugePath = document.getElementById('gauge-active-path');
-    const gaugeText = document.getElementById('gauge-percentage-text');
-    if (gaugePath && gaugeText) {
-        const offset = 251.3 * (1 - activeRate / 100);
-        gaugePath.setAttribute('stroke-dashoffset', offset);
-        gaugeText.textContent = activeRate + '%';
+    if (cards) {
+        setText('kpi-cards-active', String(cards.activeCards ?? 0));
+        setText('kpi-cards-expiring', String(cards.expiringSoonCards ?? 0));
+        setText('kpi-cards-expired', String(cards.expiredCards ?? 0));
+        setText('kpi-cards-revoked', `${cards.revokedCards ?? 0} / ${cards.replacedCards ?? 0}`);
+        setText('kpi-cards-scans', `${cards.verificationsLast30d ?? 0} (${cards.verificationsTotal ?? 0})`);
+        setText('kpi-cards-renewals', String(cards.renewalsTotal ?? 0));
+    }
+    if (docs) {
+        const flaggedDocs = Number(docs.rejected || 0) + Number(docs.expired || 0) + Number(docs.missing || 0);
+        setText('kpi-docs-verified', String(docs.verified ?? 0));
+        setText('kpi-docs-pending', String(docs.pendingReview ?? 0));
+        setText('kpi-docs-uploaded', String(docs.uploaded ?? 0));
+        setText('kpi-docs-flagged', String(flaggedDocs));
+        setText('kpi-docs-total-badge', `${docs.totalCurrent ?? 0} current / ${docs.totalVersions ?? 0} versions`);
+    }
+    if (bulk) {
+        setText('kpi-bulk-total', String(bulk.totalJobs ?? 0));
+        setText('kpi-bulk-rendered', `${bulk.totalCardsRendered ?? 0} (${bulk.totalCardFailures ?? 0} err)`);
     }
 
-    // Render client distribution chart using elegant SVGs
+    const srcBadge = document.getElementById('analytics-sql-source-badge');
+    if (srcBadge && overview?.source) {
+        srcBadge.textContent = overview.source === 'postgresql_sql'
+            ? `Live PostgreSQL SQL (${overview.queryTimeMs || 0}ms)`
+            : `Isolated SQL/DB Parity (${overview.queryTimeMs || 0}ms)`;
+    }
+
+    // Render multi-dimension chart using authoritative server breakdowns
     renderDistributionChart();
 
     // Render Alerts
@@ -1110,27 +1243,39 @@ window.showPendingApprovals = function() {
 
 function renderDistributionChart() {
     const container = document.getElementById('distribution-chart-container');
+    if (!container) return;
     container.innerHTML = '';
 
-    let entries = [];
-    if (VSA_STATE.summaryMetrics && Array.isArray(VSA_STATE.summaryMetrics.departmentBreakdown)) {
-        entries = VSA_STATE.summaryMetrics.departmentBreakdown.map(b => [b.name, Number(b.count || 0)]);
-    } else {
-        const distribution = {};
-        VSA_STATE.employees.forEach(e => {
-            if (e.status === 'Active' && e.department) {
-                distribution[e.department] = (distribution[e.department] || 0) + 1;
-            }
-        });
-        entries = Object.entries(distribution).sort((a, b) => b[1] - a[1]);
-    }
+    const dim = VSA_STATE.activeAnalyticsDimension || 'department';
+    const dimMeta = {
+        department: { title: 'Department-wise Guard Distribution', filterId: 'emp-filter-department' },
+        designation: { title: 'Designation-wise Guard Distribution', filterId: 'emp-filter-designation' },
+        district: { title: 'District-wise Guard Distribution', filterId: 'emp-filter-district' },
+        state: { title: 'State-wise Guard Distribution', filterId: 'emp-filter-state' },
+        location: { title: 'Work Location Guard Distribution', filterId: 'emp-filter-location' },
+        status: { title: 'Status-wise Guard Distribution', filterId: 'emp-filter-status' }
+    };
+    const meta = dimMeta[dim] || dimMeta.department;
+    const titleEl = document.getElementById('analytics-chart-title');
+    if (titleEl) titleEl.textContent = meta.title;
 
-    if (entries.length === 0) {
-        container.innerHTML = '<div class="placeholder-message">No Active Department Distribution.</div>';
+    const breakdownRows = VSA_STATE.analyticsOverview?.breakdowns?.[dim]
+        || (dim === 'department' ? VSA_STATE.summaryMetrics?.departmentBreakdown : null)
+        || (dim === 'status' ? VSA_STATE.summaryMetrics?.statusBreakdown : null);
+
+    if (!Array.isArray(breakdownRows)) {
+        container.innerHTML = '<div class="placeholder-message">Loading authoritative SQL breakdown...</div>';
         return;
     }
 
-    const maxCount = Math.max(...entries.map(e => e[1]));
+    const entries = breakdownRows.slice(0, 12).map((b) => [b.name, Number(b.count || 0), Number(b.activeCount ?? b.count ?? 0)]);
+
+    if (entries.length === 0) {
+        container.innerHTML = `<div class="placeholder-message">No ${escapeHtml(dim)} breakdown data available.</div>`;
+        return;
+    }
+
+    const maxCount = Math.max(...entries.map((e) => e[1]));
     const maxBarContainerWidth = 400;
 
     let svgHtml = `<svg width="100%" height="100%" viewBox="0 0 600 ${entries.length * 40 + 30}" xmlns="http://www.w3.org/2000/svg">`;
@@ -1145,16 +1290,16 @@ function renderDistributionChart() {
         `;
     }
 
-    entries.forEach(([dept, count], idx) => {
+    entries.forEach(([label, count, activeCount], idx) => {
         const y = 18 + idx * 40;
         const barWidth = maxCount > 0 ? (count / maxCount) * maxBarContainerWidth : 0;
-        const fullDeptName = toTitleCase(dept);
-        const displayDeptName = fullDeptName.length > 20 ? fullDeptName.substring(0, 18) + '..' : fullDeptName;
+        const fullLabel = toTitleCase(label);
+        const displayLabel = fullLabel.length > 20 ? fullLabel.substring(0, 18) + '..' : fullLabel;
 
         svgHtml += `
-            <g class="chart-bar-group" data-dept="${escapeHtml(dept)}">
-                <title>${escapeHtml(fullDeptName)} (${count} guards)</title>
-                <text x="10" y="${y + 11}" fill="var(--vs-text-primary)" font-size="12px" font-family="inherit" font-weight="500">${escapeHtml(displayDeptName)}</text>
+            <g class="chart-bar-group" data-dim="${escapeHtml(dim)}" data-value="${escapeHtml(label)}" style="cursor: pointer;">
+                <title>${escapeHtml(fullLabel)} (${count} total / ${activeCount} active)</title>
+                <text x="10" y="${y + 11}" fill="var(--vs-text-primary)" font-size="12px" font-family="inherit" font-weight="500">${escapeHtml(displayLabel)}</text>
                 <rect x="160" y="${y}" width="${maxBarContainerWidth}" height="14" rx="7" fill="var(--vs-surface-3)" stroke="var(--vs-border-subtle)" stroke-width="0.5"/>
                 <rect x="160" y="${y}" width="${barWidth}" height="14" rx="7" fill="url(#barGoldGradient)"/>
                 <text x="580" y="${y + 11}" fill="var(--vs-accent-emerald)" font-size="11px" font-family="var(--vs-font-mono)" font-weight="700" text-anchor="end">${count}</text>
@@ -1173,14 +1318,21 @@ function renderDistributionChart() {
 
     container.innerHTML = svgHtml;
 
-    container.querySelectorAll('.chart-bar-group').forEach(group => {
+    container.querySelectorAll('.chart-bar-group').forEach((group) => {
         group.addEventListener('click', function() {
-            const dept = this.getAttribute('data-dept');
-            document.getElementById('emp-filter-designation').value = '';
-            document.getElementById('emp-filter-department').value = dept;
-            document.getElementById('emp-filter-location').value = '';
-            document.getElementById('emp-filter-status').value = '';
-            document.getElementById('emp-filter-search').value = '';
+            const val = this.getAttribute('data-value') || '';
+            const filterIds = [
+                'emp-filter-designation', 'emp-filter-department', 'emp-filter-location',
+                'emp-filter-status', 'emp-filter-search', 'emp-filter-district', 'emp-filter-state'
+            ];
+            filterIds.forEach((id) => {
+                const el = document.getElementById(id);
+                if (el) el.value = '';
+            });
+            const targetFilter = document.getElementById(meta.filterId);
+            if (targetFilter && val !== 'Unassigned' && val !== 'Unspecified') {
+                targetFilter.value = val;
+            }
             switchToView('employees');
             renderEmployeeDirectory(1);
         });
@@ -1189,31 +1341,13 @@ function renderDistributionChart() {
 
 function renderDashboardAlerts() {
     const container = document.getElementById('dashboard-alerts');
+    if (!container) return;
     container.innerHTML = '';
 
-    let alerts = [];
-    if (VSA_STATE.summaryMetrics && Array.isArray(VSA_STATE.summaryMetrics.alerts)) {
-        alerts = VSA_STATE.summaryMetrics.alerts;
-    } else {
-        const now = new Date();
-        const alertThreshold = new Date();
-        alertThreshold.setDate(now.getDate() + 30);
-        VSA_STATE.employees.forEach(emp => {
-            const expDate = getCardExpirationDate(emp);
-            if (expDate < now) {
-                alerts.push({ type: 'critical', title: `${toTitleCase(emp.name)} ID Expired`, desc: `Badge expired on ${expDate.toLocaleDateString()}`, empId: emp.id, actionLabel: 'Renew ID' });
-            } else if (expDate <= alertThreshold) {
-                alerts.push({ type: 'warning', title: `${toTitleCase(emp.name)} ID Expiring Soon`, desc: `Expiring on ${expDate.toLocaleDateString()}`, empId: emp.id, actionLabel: 'Renew ID' });
-            }
-            if (emp.documents) {
-                if (String(emp.documents.policeVerification || '').includes('Pending')) {
-                    alerts.push({ type: 'pending', title: `${toTitleCase(emp.name)} Police Record Pending`, desc: 'Clearance verification has not been completed.', empId: emp.id, actionLabel: 'Upload PV' });
-                }
-                if (String(emp.documents.aadhaar || '').includes('Pending')) {
-                    alerts.push({ type: 'pending', title: `${toTitleCase(emp.name)} Aadhaar Verification Needed`, desc: 'Aadhaar verification status is pending.', empId: emp.id, actionLabel: 'Upload AD' });
-                }
-            }
-        });
+    const alerts = VSA_STATE.analyticsOverview?.alerts || VSA_STATE.summaryMetrics?.alerts || null;
+    if (!Array.isArray(alerts)) {
+        container.innerHTML = '<div class="placeholder-message">Loading SQL alerts...</div>';
+        return;
     }
 
     if (alerts.length === 0) {
@@ -1268,19 +1402,19 @@ function renderDashboardAlerts() {
             }
         });
     });
+
+    if (typeof refreshNotificationsPopover === 'function') refreshNotificationsPopover();
 }
 
 function renderRecentEmployeesTable() {
     const tbody = document.getElementById('recent-employees-table');
+    if (!tbody) return;
     tbody.innerHTML = '';
 
-    let recent = [];
-    if (VSA_STATE.summaryMetrics && Array.isArray(VSA_STATE.summaryMetrics.recentEmployees)) {
-        recent = VSA_STATE.summaryMetrics.recentEmployees;
-    } else {
-        recent = [...VSA_STATE.employees]
-            .sort((a, b) => new Date(b.joiningDate) - new Date(a.joiningDate))
-            .slice(0, 5);
+    const recent = VSA_STATE.analyticsOverview?.recentEmployees || VSA_STATE.summaryMetrics?.recentEmployees || null;
+    if (!Array.isArray(recent)) {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center">Loading recent SQL records...</td></tr>';
+        return;
     }
 
     if (recent.length === 0) {
@@ -1707,6 +1841,10 @@ function populateSelectors() {
         });
     }
 
+    if (typeof populateIdExtendedFilterSelectors === 'function') {
+        populateIdExtendedFilterSelectors();
+    }
+
     populateIdEmployeeSelect();
 
     // Populate templates preview employee select
@@ -1736,7 +1874,8 @@ function populateSelectors() {
     const topTplSel = document.getElementById('uice-top-tpl-select');
     let tplHtml = '';
     (VSA_STATE.templates || []).forEach(t => {
-        tplHtml += `<option value="${t.id}">${escapeHtml(t.name)} (${t.layout === 'vertical' ? 'Vertical' : 'Horizontal'})</option>`;
+        const suffix = `${t.isDefault ? ' \u2605' : ''}${t.isArchived ? ' [Archived]' : ''}`;
+        tplHtml += `<option value="${t.id}">${escapeHtml(t.name)} (${t.layout === 'vertical' ? 'Vertical' : 'Horizontal'})${suffix}</option>`;
     });
     if (idTplSel) idTplSel.innerHTML = tplHtml;
     if (bulkTplSel) bulkTplSel.innerHTML = tplHtml;
@@ -1752,6 +1891,11 @@ function populateSelectors() {
         if (activeTplId) {
             topTplSel.value = activeTplId;
         }
+    }
+    if (typeof updateTemplateMetaBadge === 'function') {
+        const activeTplId = (typeof UICE_STATE !== 'undefined' && UICE_STATE.template && UICE_STATE.template.id) || (topTplSel && topTplSel.value);
+        const activeTpl = (VSA_STATE.templates || []).find(t => t.id === activeTplId);
+        if (activeTpl) updateTemplateMetaBadge(activeTpl);
     }
 
     // 5. Employee Record Filters and Select (Letterhead Form)
@@ -1894,19 +2038,25 @@ function populateIdEmployeeChecklist() {
     const listContainer = document.getElementById('id-employees-list-box');
     if (!listContainer) return;
 
-    const searchVal = (document.getElementById('id-search-employee')?.value || '').toLowerCase().trim();
-    const deptVal = document.getElementById('id-filter-department')?.value || '';
-    const designationVal = document.getElementById('id-filter-designation')?.value || '';
+    if (typeof populateIdExtendedFilterSelectors === 'function') {
+        populateIdExtendedFilterSelectors();
+    }
 
-    const filtered = VSA_STATE.employees.filter(emp => {
-        const matchesSearch = !searchVal || 
-                              emp.name.toLowerCase().includes(searchVal) || 
-                              emp.id.toLowerCase().includes(searchVal);
+    const filtered = (VSA_STATE.employees || []).filter(emp => {
+        if (typeof matchesIdCardUiFilters === 'function') {
+            return matchesIdCardUiFilters(emp);
+        }
+        const searchVal = (document.getElementById('id-search-employee')?.value || '').toLowerCase().trim();
+        const deptVal = document.getElementById('id-filter-department')?.value || '';
+        const designationVal = document.getElementById('id-filter-designation')?.value || '';
+        const matchesSearch = !searchVal ||
+                              (emp.name || '').toLowerCase().includes(searchVal) ||
+                              (emp.id || '').toLowerCase().includes(searchVal);
         const matchesDept = !deptVal || emp.department === deptVal;
         const matchesDesignation = !designationVal || emp.designation === designationVal;
-
         return matchesSearch && matchesDept && matchesDesignation;
     });
+    VSA_STATE.idFilteredEmployeeIds = filtered.map(e => e.id);
 
     let listHtml = '';
     const allFilteredSelected = filtered.length > 0 && filtered.every(e => VSA_STATE.idSelectedEmployeeIds.includes(e.id));
@@ -2355,6 +2505,8 @@ async function openCardRenewalModal(empId) {
         elTerm.value = '3';
         elFee.value = '50';
         elNotes.value = '';
+        const rotEl = document.getElementById('renewal-rotate-token');
+        if (rotEl) rotEl.checked = false;
         elBtnSubmit.textContent = 'Confirm & Renew (₹50)';
 
         modal.classList.remove('hidden');
@@ -2501,7 +2653,7 @@ async function saveEmployee(event) {
 }
 
 async function deleteEmployeeRecord(empId) {
-    if (!confirm(`Are you sure you want to delete employee record ${empId}?`)) return;
+    if (!(await vsaConfirm(`Are you sure you want to delete employee record ${empId}?`, { title: 'Delete Employee Record', confirmText: 'Delete', danger: true }))) return;
 
     // Optimistically remove card or row from DOM immediately in 0ms (no long animation)
     document.querySelectorAll(`.directory-card`).forEach(c => {
@@ -2538,7 +2690,7 @@ async function bulkDeleteEmployees() {
         return;
     }
 
-    if (!confirm(`Permanently delete ${selectedIds.length} selected employee record(s)? This action cannot be undone.`)) {
+    if (!(await vsaConfirm(`Permanently delete ${selectedIds.length} selected employee record(s)? This action cannot be undone.`, { title: 'Bulk Delete Employees', confirmText: 'Delete All', danger: true }))) {
         return;
     }
 
@@ -4422,7 +4574,7 @@ async function updateEmployeeStatus(empId, status) {
 
 async function archiveEmployeeRecordUi(empId, reason = 'Archived via Profile Manager') {
     if (!empId) return false;
-    if (!confirm(`Archive employee ${empId}? Their profile, documents, card history, and audit trail will remain safely preserved.`)) {
+    if (!(await vsaConfirm(`Archive employee ${empId}? Their profile, documents, card history, and audit trail will remain safely preserved.`, { title: 'Archive Employee', confirmText: 'Archive' }))) {
         await renderEmployeeDirectory();
         return false;
     }
@@ -4529,7 +4681,9 @@ async function openEmployeeProfile(empId, initialTab = 'overview') {
         }
         const cardExpEl = document.getElementById('emp-profile-card-expiry');
         if (cardExpEl) {
-            cardExpEl.textContent = `ID Card Status: ${String(emp.cardStatus || 'VALID').toUpperCase()} | Expiry: ${emp.cardExpiryDate || '-'} | Docs: ${emp.documentationComplete ? 'Complete' : 'Incomplete'}`;
+            const activeCard = profile.activeCard || (Array.isArray(profile.idCards) ? profile.idCards[0] : null);
+            const cardStateLabel = activeCard ? `${activeCard.status} (${activeCard.cardUid})` : String(emp.cardStatus || 'VALID').toUpperCase();
+            cardExpEl.textContent = `ID Card: ${cardStateLabel} | Expiry: ${emp.cardExpiryDate || '-'} | Docs: ${emp.documentationComplete ? 'Complete' : 'Incomplete'}`;
         }
 
         const btnEdit = document.getElementById('btn-profile-edit');
@@ -4557,6 +4711,14 @@ async function openEmployeeProfile(empId, initialTab = 'overview') {
                 openCardRenewalModal(emp.id);
             };
         }
+        const btnReplaceCard = document.getElementById('btn-profile-replace-card');
+        if (btnReplaceCard) {
+            btnReplaceCard.onclick = () => openCardActionModal(emp.id, 'replace');
+        }
+        const btnRevokeCard = document.getElementById('btn-profile-revoke-card');
+        if (btnRevokeCard) {
+            btnRevokeCard.onclick = () => openCardActionModal(emp.id, 'revoke');
+        }
         const btnArchive = document.getElementById('btn-profile-archive');
         if (btnArchive) {
             btnArchive.disabled = Boolean(emp.isArchived);
@@ -4573,13 +4735,96 @@ async function openEmployeeProfile(empId, initialTab = 'overview') {
     }
 }
 
+function openCardActionModal(empId, actionType = 'replace') {
+    const modal = document.getElementById('modal-card-lifecycle-action');
+    if (!modal || !empId) return;
+    const isReplace = actionType === 'replace';
+    const titleEl = document.getElementById('card-action-title-text');
+    const descEl = document.getElementById('card-action-description');
+    const empInput = document.getElementById('card-action-emp-id');
+    const typeInput = document.getElementById('card-action-type');
+    const reasonSel = document.getElementById('card-action-reason-code');
+    const detailsInput = document.getElementById('card-action-reason-details');
+    const validityGrp = document.getElementById('card-action-validity-group');
+    const submitBtn = document.getElementById('btn-submit-card-action');
+
+    if (empInput) empInput.value = empId;
+    if (typeInput) typeInput.value = isReplace ? 'replace' : 'revoke';
+    if (titleEl) titleEl.textContent = isReplace ? `Replace Lost/Damaged Card — ${empId}` : `Revoke ID Card — ${empId}`;
+    if (descEl) {
+        descEl.textContent = isReplace
+            ? 'Issues a new sequential card with a brand-new QR token and permanently invalidates the previous card QR.'
+            : 'Immediately revokes the active ID card. Any QR verification scan with the old card will report REVOKED.';
+    }
+    if (reasonSel) reasonSel.value = isReplace ? 'LOST' : 'ADMIN_REVOKED';
+    if (detailsInput) detailsInput.value = '';
+    if (validityGrp) validityGrp.classList.toggle('hidden', !isReplace);
+    if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = isReplace ? 'Issue Replacement Card' : 'Revoke Card Now';
+    }
+    modal.classList.remove('hidden');
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
+}
+
+async function submitCardActionModal() {
+    const modal = document.getElementById('modal-card-lifecycle-action');
+    const empId = document.getElementById('card-action-emp-id')?.value || '';
+    const actionType = document.getElementById('card-action-type')?.value || 'replace';
+    const reasonCode = document.getElementById('card-action-reason-code')?.value || 'ADMIN_REVOKED';
+    const reasonDetails = document.getElementById('card-action-reason-details')?.value.trim() || '';
+    const validityYears = parseInt(document.getElementById('card-action-validity')?.value || '3', 10) || 3;
+    const submitBtn = document.getElementById('btn-submit-card-action');
+    if (!empId) return;
+
+    const isReplace = actionType === 'replace';
+    const endpoint = isReplace
+        ? `/api/employees/${encodeURIComponent(empId)}/replace-card`
+        : `/api/employees/${encodeURIComponent(empId)}/revoke-card`;
+    const body = isReplace
+        ? { reasonCode, reasonDetails, validityYears }
+        : { reasonCode, reasonDetails };
+
+    if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Processing...';
+    }
+    try {
+        const res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Card action failed.');
+
+        modal?.classList.add('hidden');
+        showToast(data.message || 'Card status updated.');
+        await fetchData();
+        if (!document.getElementById('emp-profile-modal')?.classList.contains('hidden')) {
+            await openEmployeeProfile(empId, 'history');
+        }
+    } catch (err) {
+        alert(err.message || 'Card action failed.');
+    } finally {
+        if (submitBtn) submitBtn.disabled = false;
+    }
+}
+
 async function updateProfileDocumentStatus(empId, docField, newStatus) {
     try {
-        const res = await fetch(`/api/employees/${encodeURIComponent(empId)}`, {
-            method: 'PUT',
+        let res = await fetch(`/api/employees/${encodeURIComponent(empId)}/documents/${encodeURIComponent(docField)}/status`, {
+            method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ documents: { [docField]: newStatus } })
+            body: JSON.stringify({ status: newStatus })
         });
+        if (res.status === 404 || res.status === 400) {
+            res = await fetch(`/api/employees/${encodeURIComponent(empId)}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ documents: { [docField]: newStatus } })
+            });
+        }
         if (!res.ok) {
             const err = await res.json().catch(() => ({}));
             throw new Error(err.error || 'Failed to update document status');
@@ -4589,6 +4834,103 @@ async function updateProfileDocumentStatus(empId, docField, newStatus) {
         await openEmployeeProfile(empId, 'documents');
     } catch (err) {
         alert(err.message);
+    }
+}
+
+async function uploadEmployeeProfileDocument(empId) {
+    const fileInput = document.getElementById('doc-upload-file');
+    const catSel = document.getElementById('doc-upload-category');
+    const expiryInput = document.getElementById('doc-upload-expiry');
+    const notesInput = document.getElementById('doc-upload-notes');
+    const feedbackEl = document.getElementById('doc-vault-feedback');
+    const uploadBtn = document.getElementById('btn-doc-upload');
+    if (!fileInput || !fileInput.files || !fileInput.files[0]) {
+        if (feedbackEl) {
+            feedbackEl.textContent = 'Please select a PDF, JPG, PNG, or WebP document file first.';
+            feedbackEl.style.color = '#f87171';
+        }
+        return;
+    }
+
+    const file = fileInput.files[0];
+    const formData = new FormData();
+    formData.append('categoryCode', catSel?.value || 'other');
+    if (expiryInput?.value) formData.append('expiresAt', expiryInput.value);
+    if (notesInput?.value?.trim()) formData.append('notes', notesInput.value.trim());
+    formData.append('file', file, file.name);
+
+    if (uploadBtn) {
+        uploadBtn.disabled = true;
+        uploadBtn.textContent = 'Validating & Uploading...';
+    }
+    if (feedbackEl) {
+        feedbackEl.textContent = 'Inspecting file magic bytes & checksum...';
+        feedbackEl.style.color = '#93c5fd';
+    }
+
+    try {
+        const res = await fetch(`/api/employees/${encodeURIComponent(empId)}/documents`, {
+            method: 'POST',
+            body: formData
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            throw new Error(data.error || 'Document upload failed validation.');
+        }
+        if (feedbackEl) {
+            feedbackEl.textContent = `Uploaded ${data.document?.categoryCode} v${data.document?.versionNumber} (${data.document?.detectedFormat?.toUpperCase()}) safely.`;
+            feedbackEl.style.color = '#34d399';
+        }
+        showToast(`Document uploaded (${data.document?.docUid}).`);
+        await fetchData();
+        await openEmployeeProfile(empId, 'documents');
+    } catch (err) {
+        if (feedbackEl) {
+            feedbackEl.textContent = err.message || 'Upload rejected.';
+            feedbackEl.style.color = '#f87171';
+        }
+        showToast(err.message || 'Upload failed.', 'error');
+    } finally {
+        if (uploadBtn) {
+            uploadBtn.disabled = false;
+            uploadBtn.textContent = 'Upload / Replace Document';
+        }
+    }
+}
+
+async function openSignedEmployeeDocument(docUid, disposition = 'inline') {
+    try {
+        const res = await fetch(`/api/documents/${encodeURIComponent(docUid)}/signed-url?ttl=120&disposition=${encodeURIComponent(disposition)}`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.signedUrl) {
+            throw new Error(data.error || 'Failed to mint signed download URL.');
+        }
+        window.open(data.signedUrl, '_blank', 'noopener');
+        return data;
+    } catch (err) {
+        alert(err.message || 'Could not open private document.');
+        return null;
+    }
+}
+
+async function updateDocumentUidStatus(empId, docUid, status) {
+    let rejectionReason = null;
+    if (status === 'REJECTED') {
+        rejectionReason = document.getElementById('doc-action-reason')?.value?.trim() || 'Rejected during verification review';
+    }
+    try {
+        const res = await fetch(`/api/documents/${encodeURIComponent(docUid)}/status`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status, rejectionReason })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Status update failed.');
+        showToast(`Document ${docUid} marked ${status}.`);
+        await fetchData();
+        await openEmployeeProfile(empId, 'documents');
+    } catch (err) {
+        if (typeof showToast === 'function') showToast(err.message || 'Failed to update document status.', 'error');
     }
 }
 
@@ -4626,7 +4968,7 @@ function renderProfileTabContent(tabName) {
             </div>
         `;
     } else if (tabName === 'documents') {
-        const docOptions = ['Pending Verification', 'Uploaded', 'Verified', 'Rejected'];
+        const docOptions = ['Pending Verification', 'Uploaded', 'Verified', 'Rejected', 'Expired', 'Missing'];
         const renderDocSelect = (key, label, currentVal) => {
             const val = currentVal || 'Pending Verification';
             const opts = docOptions.map(o => `<option value="${o}" ${val.toLowerCase() === o.toLowerCase() ? 'selected' : ''}>${o}</option>`).join('');
@@ -4639,12 +4981,100 @@ function renderProfileTabContent(tabName) {
                 </div>
             `;
         };
+        const cats = Array.isArray(state.documentCategories) && state.documentCategories.length > 0
+            ? state.documentCategories
+            : [
+                { code: 'aadhaar', displayName: 'Aadhaar Card' },
+                { code: 'policeVerification', displayName: 'Police Verification Certificate' },
+                { code: 'pan', displayName: 'PAN / Identity Card' },
+                { code: 'medical', displayName: 'Medical Fitness Certificate' },
+                { code: 'educational', displayName: 'Educational Certificate' },
+                { code: 'contract', displayName: 'Deployment Agreement' },
+                { code: 'other', displayName: 'Other Supporting Document' }
+            ];
+        const catLabels = new Map(cats.map(c => [c.code, c.displayName || c.code]));
+        const vaultDocs = Array.isArray(state.employeeDocuments) ? state.employeeDocuments : [];
+        const docBadgeColor = (s) => {
+            if (s === 'VERIFIED') return '#22c55e';
+            if (s === 'UPLOADED') return '#3b82f6';
+            if (s === 'EXPIRED') return '#f97316';
+            if (s === 'REJECTED') return '#ef4444';
+            if (s === 'MISSING') return '#94a3b8';
+            return '#f59e0b';
+        };
+        const vaultRowsHtml = vaultDocs.length > 0
+            ? vaultDocs.map(d => {
+                const label = catLabels.get(d.categoryCode) || d.categoryCode;
+                const badgeCol = docBadgeColor(d.status);
+                return `
+                    <div class="doc-vault-row" data-doc-uid="${escapeHtml(d.docUid)}" style="padding: 12px; border-radius: 10px; border: 1px solid ${d.isCurrent ? 'rgba(59,130,246,0.35)' : 'rgba(148,163,184,0.16)'}; background: rgba(15,23,42,0.45); display: flex; flex-direction: column; gap: 8px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                            <div>
+                                <strong style="font-size: 13px; color: #f8fafc;">${escapeHtml(label)}</strong>
+                                <span style="margin-left: 6px; padding: 2px 6px; border-radius: 999px; font-size: 11px; font-weight: 700; background: ${d.isCurrent ? 'rgba(59,130,246,0.2)' : 'rgba(148,163,184,0.15)'}; color: ${d.isCurrent ? '#93c5fd' : '#94a3b8'};">v${Number(d.versionNumber || 1)} ${d.isCurrent ? 'Current' : 'Superseded'}</span>
+                            </div>
+                            <span style="font-size: 11px; font-weight: 800; color: ${badgeCol};">${escapeHtml(d.status)}</span>
+                        </div>
+                        <div style="font-size: 12px; color: #cbd5e1; display: flex; flex-wrap: wrap; gap: 12px;">
+                            <span>ID: <code>${escapeHtml(d.docUid)}</code></span>
+                            <span>File: ${escapeHtml(d.originalFilename || 'Metadata only')}</span>
+                            ${d.byteSize ? `<span>Size: ${Math.max(1, Math.round(d.byteSize / 1024))} KB</span>` : ''}
+                            ${d.expiresAt ? `<span>Expires: ${escapeHtml(d.expiresAt)}</span>` : ''}
+                            ${d.rejectionReason ? `<span style="color:#f87171;">Reason: ${escapeHtml(d.rejectionReason)}</span>` : ''}
+                        </div>
+                        <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                            ${d.hasBinaryFile ? `<button type="button" class="btn btn-outline btn-doc-signed-view" data-doc-uid="${escapeHtml(d.docUid)}" style="min-height: 46px; box-sizing: border-box; font-size: 12px;">Open Signed File</button>` : ''}
+                            ${d.isCurrent ? `<button type="button" class="btn btn-success btn-doc-verify" data-doc-uid="${escapeHtml(d.docUid)}" style="min-height: 46px; box-sizing: border-box; font-size: 12px;">Verify</button>` : ''}
+                            ${d.isCurrent ? `<button type="button" class="btn btn-outline btn-doc-reject" data-doc-uid="${escapeHtml(d.docUid)}" style="min-height: 46px; box-sizing: border-box; font-size: 12px; color: #f87171; border-color: rgba(248,113,113,0.4);">Reject</button>` : ''}
+                            ${d.isCurrent ? `<button type="button" class="btn btn-outline btn-doc-expire" data-doc-uid="${escapeHtml(d.docUid)}" style="min-height: 46px; box-sizing: border-box; font-size: 12px; color: #fb923c; border-color: rgba(251,146,60,0.4);">Mark Expired</button>` : ''}
+                        </div>
+                    </div>
+                `;
+            }).join('')
+            : '<p style="font-size: 13px; color: #94a3b8;">No uploaded private document versions recorded yet.</p>';
+
         const sigUrl = docs.signature ? (typeof getProcessedSignature === 'function' ? getProcessedSignature(docs.signature) : docs.signature) : '';
         contentEl.innerHTML = `
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 16px;">
                 ${renderDocSelect('aadhaar', 'Aadhaar Verification', docs.aadhaar)}
                 ${renderDocSelect('pan', 'PAN / Identity Verification', docs.pan)}
                 ${renderDocSelect('policeVerification', 'Police Verification', docs.policeVerification)}
+            </div>
+            <div style="padding: 14px; border-radius: 10px; border: 1px solid rgba(59,130,246,0.28); background: rgba(15,23,42,0.45); margin-bottom: 16px;">
+                <h4 style="margin: 0 0 10px 0; font-size: 14px; color: #f8fafc;">Upload or Replace Private Document (Magic-Byte Validated)</h4>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-bottom: 10px;">
+                    <div>
+                        <label for="doc-upload-category" style="display:block; font-size:12px; font-weight:600; color:#cbd5e1; margin-bottom:4px;">Document Category</label>
+                        <select id="doc-upload-category" style="width:100%; min-height:46px; box-sizing:border-box;">
+                            ${cats.map(c => `<option value="${escapeHtml(c.code)}">${escapeHtml(c.displayName || c.code)}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div>
+                        <label for="doc-upload-expiry" style="display:block; font-size:12px; font-weight:600; color:#cbd5e1; margin-bottom:4px;">Expiry Date (Optional)</label>
+                        <input type="date" id="doc-upload-expiry" style="width:100%; min-height:46px; box-sizing:border-box;">
+                    </div>
+                    <div>
+                        <label for="doc-upload-notes" style="display:block; font-size:12px; font-weight:600; color:#cbd5e1; margin-bottom:4px;">Issuing Authority / Notes</label>
+                        <input type="text" id="doc-upload-notes" placeholder="PSARA clearance / remarks" style="width:100%; min-height:46px; box-sizing:border-box;">
+                    </div>
+                    <div>
+                        <label for="doc-upload-file" style="display:block; font-size:12px; font-weight:600; color:#cbd5e1; margin-bottom:4px;">Document File (PDF / JPG / PNG / WebP)</label>
+                        <input type="file" id="doc-upload-file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" style="width:100%; min-height:46px; box-sizing:border-box;">
+                    </div>
+                </div>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+                    <div id="doc-vault-feedback" role="status" aria-live="polite" style="font-size:12px; color:#94a3b8;">Replacing a category archives previous versions safely.</div>
+                    <button type="button" id="btn-doc-upload" class="btn btn-primary" style="min-height: 46px; box-sizing: border-box;">Upload / Replace Document</button>
+                </div>
+            </div>
+            <div style="margin-bottom: 16px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px;">
+                    <h4 style="margin: 0; font-size: 14px; color: #f8fafc;">Document Vault &amp; Replacement Version History (${vaultDocs.length})</h4>
+                    <input type="text" id="doc-action-reason" aria-label="Review or rejection reason" placeholder="Optional rejection reason / review note" style="min-height: 46px; box-sizing: border-box; min-width: 240px;">
+                </div>
+                <div id="doc-vault-list" style="display: flex; flex-direction: column; gap: 10px;">
+                    ${vaultRowsHtml}
+                </div>
             </div>
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;">
                 ${fieldRow('Verification Issued By', emp.verificationIssuedBy || '-')}
@@ -4662,6 +5092,19 @@ function renderProfileTabContent(tabName) {
             sel.addEventListener('change', () => {
                 updateProfileDocumentStatus(emp.id, sel.getAttribute('data-doc-key'), sel.value);
             });
+        });
+        document.getElementById('btn-doc-upload')?.addEventListener('click', () => uploadEmployeeProfileDocument(emp.id));
+        contentEl.querySelectorAll('.btn-doc-signed-view').forEach(btn => {
+            btn.addEventListener('click', () => openSignedEmployeeDocument(btn.getAttribute('data-doc-uid')));
+        });
+        contentEl.querySelectorAll('.btn-doc-verify').forEach(btn => {
+            btn.addEventListener('click', () => updateDocumentUidStatus(emp.id, btn.getAttribute('data-doc-uid'), 'VERIFIED'));
+        });
+        contentEl.querySelectorAll('.btn-doc-reject').forEach(btn => {
+            btn.addEventListener('click', () => updateDocumentUidStatus(emp.id, btn.getAttribute('data-doc-uid'), 'REJECTED'));
+        });
+        contentEl.querySelectorAll('.btn-doc-expire').forEach(btn => {
+            btn.addEventListener('click', () => updateDocumentUidStatus(emp.id, btn.getAttribute('data-doc-uid'), 'EXPIRED'));
         });
     } else if (tabName === 'assignments') {
         const addrs = Array.isArray(state.addresses) ? state.addresses : [];
@@ -4681,6 +5124,22 @@ function renderProfileTabContent(tabName) {
     } else if (tabName === 'history') {
         const statusHist = Array.isArray(state.statusHistory) ? state.statusHistory : [];
         const renewals = Array.isArray(state.cardRenewals) ? state.cardRenewals : [];
+        const cards = Array.isArray(state.idCards) ? state.idCards : [];
+        const revocations = Array.isArray(state.cardRevocations) ? state.cardRevocations : [];
+        const verifications = Array.isArray(state.cardVerifications) ? state.cardVerifications : [];
+
+        const cardRows = cards.length
+            ? cards.map(c => `<tr><td style="font-family: var(--vs-font-mono, monospace);">${escapeHtml(c.cardUid || '-')}</td><td>#${escapeHtml(String(c.cardNumber || 1))}</td><td><span class="badge ${c.status === 'ACTIVE' ? 'badge-active' : (c.status === 'PENDING' ? 'badge-pending' : 'badge-suspended')}">${escapeHtml(c.status || '-')}</span></td><td>${escapeHtml(formatProfileDateTime(c.issuedAt))}</td><td>${escapeHtml(formatProfileDateTime(c.expiresAt))}</td><td>${escapeHtml(c.revocationReason || c.issuedBy || '-')}</td></tr>`).join('')
+            : `<tr><td colspan="6" class="text-center text-muted">No tracked ID cards issued yet.</td></tr>`;
+
+        const revRows = revocations.length
+            ? revocations.map(r => `<tr><td>Card #${escapeHtml(String(r.cardId || '-'))}</td><td>${escapeHtml(r.reasonCode || '-')}</td><td>${escapeHtml(r.reasonDetails || '-')}</td><td>${escapeHtml(r.revokedBy || '-')}</td><td>${escapeHtml(formatProfileDateTime(r.revokedAt))}</td></tr>`).join('')
+            : `<tr><td colspan="5" class="text-center text-muted">No card revocations recorded.</td></tr>`;
+
+        const scanRows = verifications.slice(0, 15).length
+            ? verifications.slice(0, 15).map(v => `<tr><td><span class="badge ${v.verdict === 'VALID' ? 'badge-active' : (v.verdict === 'PENDING_VERIFICATION' ? 'badge-pending' : 'badge-suspended')}">${escapeHtml(v.verdict || '-')}</span></td><td>${escapeHtml(v.sourceChannel || 'QR_WEB')}</td><td>${escapeHtml(v.clientIp || '-')}</td><td>${escapeHtml(formatProfileDateTime(v.verifiedAt))}</td></tr>`).join('')
+            : `<tr><td colspan="4" class="text-center text-muted">No QR verification scans logged yet.</td></tr>`;
+
         const histRows = statusHist.length
             ? statusHist.map(h => `<tr><td>${escapeHtml(h.from_status || '-')} &rarr; <strong>${escapeHtml(h.to_status || '-')}</strong></td><td>${escapeHtml(h.reason || '-')}</td><td>${escapeHtml(h.changed_by || '-')}</td><td>${escapeHtml(formatProfileDateTime(h.changed_at))}</td></tr>`).join('')
             : `<tr><td colspan="4" class="text-center text-muted">No status transitions recorded.</td></tr>`;
@@ -4688,6 +5147,12 @@ function renderProfileTabContent(tabName) {
             ? renewals.map(r => `<tr><td>${escapeHtml(formatProfileDateTime(r.renewal_date))}</td><td>${escapeHtml(String(r.validity_years || '-'))} Years</td><td>&#8377;${escapeHtml(String(r.fee || 0))}</td><td>${escapeHtml(r.notes || '-')}</td></tr>`).join('')
             : `<tr><td colspan="4" class="text-center text-muted">No ID card renewals recorded.</td></tr>`;
         contentEl.innerHTML = `
+            <h4 style="margin: 0 0 10px 0;">Issued ID Cards Ledger</h4>
+            <div class="table-responsive" style="margin-bottom: 16px;"><table class="table"><thead><tr><th>Card Serial</th><th>Issuance</th><th>Status</th><th>Issued</th><th>Expires</th><th>Remarks</th></tr></thead><tbody>${cardRows}</tbody></table></div>
+            <h4 style="margin: 0 0 10px 0;">ID Card Revocations</h4>
+            <div class="table-responsive" style="margin-bottom: 16px;"><table class="table"><thead><tr><th>Card</th><th>Reason Code</th><th>Details</th><th>Revoked By</th><th>Timestamp</th></tr></thead><tbody>${revRows}</tbody></table></div>
+            <h4 style="margin: 0 0 10px 0;">Recent QR Verification Scans</h4>
+            <div class="table-responsive" style="margin-bottom: 16px;"><table class="table"><thead><tr><th>Verdict</th><th>Channel</th><th>Client IP</th><th>Timestamp</th></tr></thead><tbody>${scanRows}</tbody></table></div>
             <h4 style="margin: 0 0 10px 0;">Status History</h4>
             <div class="table-responsive" style="margin-bottom: 16px;"><table class="table"><thead><tr><th>Transition</th><th>Reason</th><th>Changed By</th><th>Timestamp</th></tr></thead><tbody>${histRows}</tbody></table></div>
             <h4 style="margin: 0 0 10px 0;">ID Card Renewals</h4>
@@ -5327,7 +5792,7 @@ function setupEventHandlers() {
             const empId = document.getElementById('reg-emp-id').value;
             if (!empId) return;
 
-            const confirmApprove = confirm(`Are you sure you want to APPROVE and ACTIVATE guard ${empId}?`);
+            const confirmApprove = await vsaConfirm(`Are you sure you want to APPROVE and ACTIVATE guard ${empId}?`, { title: 'Approve Guard Registration', confirmText: 'Approve & Activate' });
             if (!confirmApprove) return;
 
             isApprovalAction = true;
@@ -5342,7 +5807,7 @@ function setupEventHandlers() {
             const empId = document.getElementById('reg-emp-id').value;
             if (!empId) return;
 
-            const confirmReject = confirm(`Are you sure you want to REJECT and DELETE guard registration ${empId}?`);
+            const confirmReject = await vsaConfirm(`Are you sure you want to REJECT and DELETE guard registration ${empId}?`, { title: 'Reject Registration', confirmText: 'Reject & Delete', danger: true });
             if (!confirmReject) return;
 
             try {
@@ -5577,9 +6042,10 @@ function setupEventHandlers() {
         btnSubmitRenewal.addEventListener('click', async () => {
             const empId = document.getElementById('renewal-emp-id').value;
             const termSelect = document.getElementById('renewal-term');
-            const validityYears = parseInt(termSelect.value) || 3;
+            const validityYears = parseInt(termSelect.value, 10) || 3;
             const renewalFee = parseFloat(inputRenewalFee.value) || 0;
             const paymentMethod = document.getElementById('renewal-notes').value.trim();
+            const rotateToken = Boolean(document.getElementById('renewal-rotate-token')?.checked);
 
             if (!empId) return;
 
@@ -5587,14 +6053,15 @@ function setupEventHandlers() {
             btnSubmitRenewal.textContent = '⏳ Processing...';
 
             try {
-                const response = await fetch(`/api/employees/${empId}/renew-card`, {
+                const response = await fetch(`/api/employees/${encodeURIComponent(empId)}/renew-card`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ validityYears, renewalFee, paymentMethod })
+                    body: JSON.stringify({ validityYears, renewalFee, paymentMethod, rotateToken })
                 });
 
                 const result = await response.json();
                 if (result.success) {
+                    btnSubmitRenewal.disabled = false;
                     alert(result.message);
                     closeRenewalModal();
                     
@@ -5613,6 +6080,11 @@ function setupEventHandlers() {
             }
         });
     }
+
+    const closeCardActionModal = () => document.getElementById('modal-card-lifecycle-action')?.classList.add('hidden');
+    document.getElementById('btn-close-card-action')?.addEventListener('click', closeCardActionModal);
+    document.getElementById('btn-cancel-card-action')?.addEventListener('click', closeCardActionModal);
+    document.getElementById('btn-submit-card-action')?.addEventListener('click', submitCardActionModal);
 
     // Image Upload Handlers (old modal)
     document.getElementById('form-photo-upload').addEventListener('change', function() {
@@ -5668,6 +6140,18 @@ function setupEventHandlers() {
         });
     }
 
+    ['id-filter-project', 'id-filter-location', 'id-filter-card-status'].forEach((filterId) => {
+        const el = document.getElementById(filterId);
+        if (el) {
+            el.addEventListener('change', async function() {
+                if (filterId === 'id-filter-card-status' && this.value === 'renewed' && typeof ensureCardRenewalsLoaded === 'function') {
+                    await ensureCardRenewalsLoaded();
+                }
+                populateIdEmployeeChecklist();
+            });
+        }
+    });
+
     const idBulkDownloadBtn = document.getElementById('btn-id-bulk-download');
     if (idBulkDownloadBtn) {
         idBulkDownloadBtn.addEventListener('click', triggerIdBulkDownload);
@@ -5676,6 +6160,24 @@ function setupEventHandlers() {
     const idBulkPrintBtn = document.getElementById('btn-id-bulk-print');
     if (idBulkPrintBtn) {
         idBulkPrintBtn.addEventListener('click', triggerIdBulkPrint);
+    }
+
+    const idBulkPdfBtn = document.getElementById('btn-id-bulk-pdf');
+    if (idBulkPdfBtn) {
+        idBulkPdfBtn.addEventListener('click', function() {
+            if (typeof triggerIdBulkVectorPdfModal === 'function') {
+                triggerIdBulkVectorPdfModal();
+            } else if (typeof openUiceBatchModal === 'function') {
+                openUiceBatchModal();
+            }
+        });
+    }
+
+    const viewBulkJobsBtn = document.getElementById('btn-view-bulk-jobs');
+    if (viewBulkJobsBtn) {
+        viewBulkJobsBtn.addEventListener('click', function() {
+            if (typeof openBulkJobsModal === 'function') openBulkJobsModal();
+        });
     }
 
     document.getElementById('id-select-template').addEventListener('change', function() {
@@ -5702,6 +6204,10 @@ function setupEventHandlers() {
     // Print handler
     document.getElementById('btn-print-id-card').addEventListener('click', triggerIDCardPrint);
     document.getElementById('btn-download-id-card').addEventListener('click', downloadIdCardImage);
+    const btnDownloadPdf = document.getElementById('btn-download-id-pdf');
+    if (btnDownloadPdf) {
+        btnDownloadPdf.addEventListener('click', function() { downloadSingleCardPdf(); });
+    }
 
     // Select All Checkbox toggler in Employee directory table
     const selectAllCheck = document.getElementById('select-all-employees');
@@ -6522,23 +7028,253 @@ function generateEmployeeId() {
    9. UPDATED ID CARD SYSTEM (SINGLE-SIDED)
    ========================================================================== */
 
-// loadIdCardDetails override replaced by single shared rendering engine at top of file
+// Phase 4: Duplicate formatDateDDMMYYYY & triggerIDCardPrint removed (canonical definitions at line ~4856)
 
-function formatDateDDMMYYYY(date) {
-    const d = String(date.getDate()).padStart(2, '0');
-    const m = String(date.getMonth() + 1).padStart(2, '0');
-    const y = date.getFullYear();
-    return `${d}-${m}-${y}`;
-}
-
-function triggerIDCardPrint() {
-    const selectedId = document.getElementById('id-select-employee').value;
+async function downloadSingleCardPdf(empIdOpt, sideOpt) {
+    const selectedId = empIdOpt || (document.getElementById('id-select-employee') && document.getElementById('id-select-employee').value);
     if (!selectedId) {
         alert('Please select an employee first');
         return;
     }
-    window.print();
+    const emp = (VSA_STATE.employees || []).find(e => e.id === selectedId);
+    if (!emp) {
+        alert('Selected employee not found.');
+        return;
+    }
+    const tplId = (document.getElementById('id-select-template') && document.getElementById('id-select-template').value) ||
+        (typeof UICE_STATE !== 'undefined' && UICE_STATE.template && UICE_STATE.template.id);
+    const tpl = (VSA_STATE.templates || []).find(t => t.id === tplId) || (VSA_STATE.templates && VSA_STATE.templates[0]) || {};
+    const validityYears = parseInt((document.getElementById('id-validity-years') && document.getElementById('id-validity-years').value) || '3', 10) || 3;
+    const issueDate = (document.getElementById('id-issue-date') && document.getElementById('id-issue-date').value) || undefined;
+    const hasBackNodes = Boolean(tpl.layouts && Object.values(tpl.layouts).some(l => l && Array.isArray(l.backElements) && l.backElements.length > 0));
+    const side = sideOpt || (hasBackNodes ? 'duplex' : (VSA_STATE.singleCardPreviewSurface || 'front'));
+
+    const btn = document.getElementById('btn-download-id-pdf');
+    const prevHtml = btn ? btn.innerHTML : null;
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = 'Generating PDF...';
+    }
+    try {
+        const res = await fetch('/api/cards/export-pdf', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                employeeId: emp.id,
+                employee: emp,
+                templateId: tpl.id,
+                template: tpl,
+                validityYears,
+                issueDate,
+                side,
+                orientation: tpl.layout || 'horizontal'
+            })
+        });
+        if (!res.ok) {
+            const errJson = await res.json().catch(() => ({}));
+            throw new Error(errJson.error || `PDF export failed (${res.status})`);
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const safeName = String(emp.name || 'guard').replace(/[^a-z0-9-_]+/gi, '_');
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${emp.id}_${safeName}_ID_Card.pdf`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+        console.error('PDF export error:', err);
+        alert('PDF export failed: ' + err.message);
+    } finally {
+        if (btn && prevHtml !== null) {
+            btn.disabled = false;
+            btn.innerHTML = prevHtml;
+        }
+    }
 }
+
+function updateCustomDimMmReadout(wPx, hPx) {
+    const el = document.getElementById('uice-custom-mm-info');
+    if (!el) return;
+    const w = Number(wPx) || 500;
+    const h = Number(hPx) || 320;
+    let widthMm;
+    let heightMm;
+    let label = 'Custom Size';
+    if (w === 500 && h === 320) {
+        widthMm = 85.60;
+        heightMm = 53.98;
+        label = 'ISO/IEC 7810 CR80 Landscape';
+    } else if (w === 320 && h === 500) {
+        widthMm = 53.98;
+        heightMm = 85.60;
+        label = 'ISO/IEC 7810 CR80 Portrait';
+    } else {
+        widthMm = Number(((w * 85.60) / 500).toFixed(2));
+        heightMm = Number(((h * 85.60) / 500).toFixed(2));
+    }
+    el.textContent = `Physical Print Size: ${widthMm.toFixed(2)} \u00d7 ${heightMm.toFixed(2)} mm (${label})`;
+}
+
+function syncTemplateInLocalState(savedTpl) {
+    if (!savedTpl || !savedTpl.id) return;
+    VSA_STATE.templates = VSA_STATE.templates || [];
+    if (savedTpl.isDefault) {
+        VSA_STATE.templates.forEach(t => { t.isDefault = (t.id === savedTpl.id); });
+    }
+    const idx = VSA_STATE.templates.findIndex(t => t.id === savedTpl.id);
+    if (idx !== -1) {
+        VSA_STATE.templates[idx] = savedTpl;
+    } else {
+        VSA_STATE.templates.push(savedTpl);
+    }
+    if (typeof renderTemplatesList === 'function') renderTemplatesList();
+    if (typeof populateSelectors === 'function') populateSelectors();
+    updateTemplateMetaBadge(savedTpl);
+}
+
+function updateTemplateMetaBadge(tpl) {
+    const pill = document.getElementById('lbl-uice-tpl-version');
+    const active = tpl || (typeof UICE_STATE !== 'undefined' && UICE_STATE.template);
+    if (!active) return;
+    const ver = active.activeVersionNumber || 1;
+    const std = active.cardStandard || 'CR80';
+    const wMm = Number(active.widthMm || (active.layout === 'vertical' ? 53.98 : 85.60)).toFixed(1);
+    const hMm = Number(active.heightMm || (active.layout === 'vertical' ? 85.60 : 53.98)).toFixed(1);
+    if (pill) {
+        pill.textContent = `v${ver} \u2022 ${std} (${wMm}\u00d7${hMm}mm)${active.isDefault ? ' \u2605 Default' : ''}${active.isArchived ? ' \u2022 Archived' : ''}`;
+    }
+    const btnDef = document.getElementById('btn-tpl-set-default');
+    if (btnDef) {
+        btnDef.disabled = Boolean(active.isDefault || active.isArchived);
+    }
+    const btnArch = document.getElementById('btn-tpl-archive');
+    if (btnArch) {
+        btnArch.innerHTML = `<i data-lucide="archive"></i> ${active.isArchived ? 'Unarchive' : 'Archive'}`;
+        if (window.lucide && typeof window.lucide.createIcons === 'function') window.lucide.createIcons();
+    }
+}
+
+async function duplicateActiveTemplateUi() {
+    const active = (typeof UICE_STATE !== 'undefined' && UICE_STATE.template) || (VSA_STATE.templates && VSA_STATE.templates[0]);
+    if (!active || !active.id) return;
+    const chosen = await vsaPrompt('Name for duplicated template:', `${active.name || 'Template'} Copy`, { title: 'Duplicate Template', confirmText: 'Duplicate' });
+    if (!chosen || !chosen.trim()) return;
+    try {
+        const res = await fetch(`/api/templates/${encodeURIComponent(active.id)}/duplicate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: chosen.trim() })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Duplicate failed');
+        const created = data.template || data;
+        syncTemplateInLocalState(created);
+        if (typeof loadTemplateInStudio === 'function') loadTemplateInStudio(created.id);
+    } catch (err) {
+        alert('Failed to duplicate template: ' + err.message);
+    }
+}
+
+async function setDefaultTemplateUi() {
+    const active = (typeof UICE_STATE !== 'undefined' && UICE_STATE.template);
+    if (!active || !active.id) return;
+    try {
+        const res = await fetch(`/api/templates/${encodeURIComponent(active.id)}/set-default`, { method: 'POST' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Failed to set default template');
+        if (data.template) {
+            if (typeof UICE_STATE !== 'undefined') UICE_STATE.template = data.template;
+            syncTemplateInLocalState(data.template);
+        }
+    } catch (err) {
+        alert('Failed to set default template: ' + err.message);
+    }
+}
+
+async function archiveActiveTemplateUi() {
+    const active = (typeof UICE_STATE !== 'undefined' && UICE_STATE.template);
+    if (!active || !active.id) return;
+    const nextArchived = !active.isArchived;
+    try {
+        const res = await fetch(`/api/templates/${encodeURIComponent(active.id)}/archive`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ archived: nextArchived })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Failed to update archive status');
+        if (data.template) {
+            if (typeof UICE_STATE !== 'undefined') UICE_STATE.template = data.template;
+            syncTemplateInLocalState(data.template);
+        }
+    } catch (err) {
+        alert('Failed to update template archive status: ' + err.message);
+    }
+}
+
+async function openTemplateVersionsModal() {
+    const active = (typeof UICE_STATE !== 'undefined' && UICE_STATE.template);
+    if (!active || !active.id) return;
+    const modal = document.getElementById('uice-versions-modal');
+    const listEl = document.getElementById('uice-versions-list');
+    if (!modal || !listEl) return;
+    listEl.innerHTML = '<div style="padding:16px;color:#94a3b8;">Loading immutable versions...</div>';
+    modal.classList.remove('hidden');
+    try {
+        const res = await fetch(`/api/templates/${encodeURIComponent(active.id)}/versions`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Failed to load versions');
+        const versions = Array.isArray(data.versions) ? data.versions : [];
+        if (versions.length === 0) {
+            listEl.innerHTML = '<div style="padding:16px;color:#94a3b8;">No version snapshots saved yet. Save the template once to record v1.</div>';
+            return;
+        }
+        const activeVerNum = Number(active.activeVersionNumber || versions[0].versionNumber || 1);
+        listEl.innerHTML = versions.map(v => {
+            const isActive = (active.activeVersionId && Number(v.id) === Number(active.activeVersionId)) || Number(v.versionNumber) === activeVerNum;
+            const dateStr = v.createdAt ? new Date(v.createdAt).toLocaleString() : 'Unknown time';
+            const dimsStr = `${Number(v.widthMm || 85.6).toFixed(1)}\u00d7${Number(v.heightMm || 53.98).toFixed(1)}mm (${escapeHtml(v.cardStandard || 'CR80')})`;
+            return `
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid ${isActive ? '#38bdf8' : 'rgba(255,255,255,0.1)'};border-radius:10px;background:rgba(15,23,42,0.5);">
+                    <div>
+                        <div style="font-weight:700;color:#f8fafc;font-size:13px;">
+                            Version v${v.versionNumber} ${isActive ? '<span style="color:#38bdf8;font-size:11px;margin-left:6px;">ACTIVE</span>' : ''}
+                        </div>
+                        <div style="font-size:11px;color:#94a3b8;margin-top:2px;">${dimsStr} &bull; ${escapeHtml(dateStr)}</div>
+                        <div style="font-size:10px;color:#64748b;font-family:monospace;">checksum: ${escapeHtml(String(v.checksum || '').slice(0, 16))}...</div>
+                    </div>
+                    ${isActive ? '' : `<button type="button" class="btn btn-primary" style="min-height:44px;font-size:12px;" onclick="restoreTemplateVersionUi('${escapeHtml(active.id)}', ${v.id})">Restore v${v.versionNumber}</button>`}
+                </div>
+            `;
+        }).join('');
+    } catch (err) {
+        listEl.innerHTML = `<div style="padding:16px;color:#ef4444;">${escapeHtml(err.message)}</div>`;
+    }
+}
+
+async function restoreTemplateVersionUi(templateId, versionId) {
+    try {
+        const res = await fetch(`/api/templates/${encodeURIComponent(templateId)}/restore-version`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ versionId })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Failed to restore version');
+        if (data.template) {
+            syncTemplateInLocalState(data.template);
+            if (typeof loadTemplateInStudio === 'function') loadTemplateInStudio(data.template.id);
+        }
+        const modal = document.getElementById('uice-versions-modal');
+        if (modal) modal.classList.add('hidden');
+    } catch (err) {
+        alert('Failed to restore version: ' + err.message);
+    }
+}
+
 
 // Helper to ensure all images inside a card element are fully loaded before canvas snapshotting
 async function waitForCardImages(element, timeoutMs = 3500) {
@@ -6563,16 +7299,8 @@ async function waitForCardImages(element, timeoutMs = 3500) {
     await Promise.all(promises);
 }
 
-async function downloadIdCardImage() {
-    const selectedId = document.getElementById('id-select-employee').value;
-    if (!selectedId) {
-        alert('Please select an employee first');
-        return;
-    }
-    
-    const templateId = document.getElementById('id-select-template').value;
-    const template = VSA_STATE.templates.find(t => t.id === templateId) || VSA_STATE.templates[0];
-    
+async function captureCardContainerAsPng(containerEl, empId) {
+    if (!containerEl) return 0;
     try {
         if (document.fonts && document.fonts.ready) {
             await document.fonts.ready;
@@ -6580,62 +7308,59 @@ async function downloadIdCardImage() {
     } catch (e) {
         console.warn('Font loading wait failed:', e);
     }
-    await new Promise(resolve => setTimeout(resolve, 200));
+    await waitForCardImages(containerEl);
+    await new Promise(resolve => setTimeout(resolve, 180));
 
-    if (template && template.isVisualTemplate) {
-        // Visual template: download front and back sides separately
-        const cards = document.querySelectorAll('#printable-id-single .visual-id-card-render');
-        if (cards.length === 0) {
+    const visualCards = containerEl.querySelectorAll('.visual-id-card-render');
+    const targets = visualCards.length > 0
+        ? Array.from(visualCards)
+        : Array.from(containerEl.querySelectorAll('.id-card-portrait, .id-card-horizontal')).slice(0, 1);
+
+    if (targets.length === 0) return 0;
+
+    let successCount = 0;
+    for (let idx = 0; idx < targets.length; idx++) {
+        const cardEl = targets[idx];
+        const sideLabel = visualCards.length > 1 ? (idx === 0 ? '_Front' : '_Back') : '';
+        await waitForCardImages(cardEl);
+        const canvas = await html2canvas(cardEl, {
+            scale: 4,
+            useCORS: true,
+            allowTaint: false,
+            backgroundColor: '#ffffff',
+            logging: false,
+            letterRendering: true
+        });
+        const link = document.createElement('a');
+        link.download = `VSA_ID_Card${sideLabel}_${empId}.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+        successCount++;
+    }
+    return successCount;
+}
+
+async function downloadIdCardImage() {
+    const selectedId = document.getElementById('id-select-employee')?.value;
+    if (!selectedId) {
+        alert('Please select an employee first');
+        return;
+    }
+
+    const container = document.getElementById('printable-id-single');
+    if (!container) {
+        alert('ID Card element not found.');
+        return;
+    }
+
+    try {
+        const count = await captureCardContainerAsPng(container, selectedId);
+        if (count === 0) {
             alert('ID Card element not found.');
-            return;
         }
-        
-        for (let index = 0; index < cards.length; index++) {
-            const cardElement = cards[index];
-            const sideName = index === 0 ? 'Front' : 'Back';
-            await waitForCardImages(cardElement);
-            try {
-                const canvas = await html2canvas(cardElement, {
-                    scale: 4,
-                    useCORS: true,
-                    allowTaint: false,
-                    backgroundColor: '#ffffff',
-                    logging: false,
-                    letterRendering: true
-                });
-                const link = document.createElement('a');
-                link.download = `VSA_ID_Card_${sideName}_${selectedId}.png`;
-                link.href = canvas.toDataURL('image/png');
-                link.click();
-            } catch (err) {
-                console.error(`Error generating ${sideName} ID card image:`, err);
-            }
-        }
-    } else {
-        const cardElement = document.querySelector('.id-card-portrait, .id-card-horizontal');
-        if (!cardElement) {
-            alert('ID Card element not found.');
-            return;
-        }
-        
-        await waitForCardImages(cardElement);
-        try {
-            const canvas = await html2canvas(cardElement, {
-                scale: 4, // 4x scale for print-quality 300+ DPI sharpness
-                useCORS: true,
-                allowTaint: false,
-                backgroundColor: '#ffffff',
-                logging: false,
-                letterRendering: true
-            });
-            const link = document.createElement('a');
-            link.download = `VSA_ID_Card_${selectedId}.png`;
-            link.href = canvas.toDataURL('image/png');
-            link.click();
-        } catch (err) {
-            console.error("Error generating ID card image:", err);
-            alert("Failed to save ID card as image.");
-        }
+    } catch (err) {
+        console.error('Error generating ID card image:', err);
+        alert('Failed to save ID card as image.');
     }
 }
 
@@ -6645,94 +7370,36 @@ async function downloadIndividualCardImage(empId) {
         emp = await ensureEmployeeLoaded(empId);
     }
     if (!emp) return;
-    
-    // Default to vertical or horizontal template based on user selection or fallback to tpl-default
-    const templateId = document.getElementById('id-select-template').value;
-    const template = VSA_STATE.templates.find(t => t.id === templateId) || VSA_STATE.templates[0];
-    
-    const issueDateVal = document.getElementById('id-card-issue-date')?.value || null;
-    const cardHtml = generateIdCardHtml(emp, template, emp.cardValidity || 3, issueDateVal);
-    
+
+    const templateId = document.getElementById('id-select-template')?.value || document.getElementById('bulk-select-template')?.value;
+    const template = (VSA_STATE.templates || []).find(t => t.id === templateId) ||
+        (VSA_STATE.templates || []).find(t => t.isDefault) ||
+        (VSA_STATE.templates || [])[0];
+
+    const issueDateVal = document.getElementById('id-issue-date')?.value || document.getElementById('id-card-issue-date')?.value || null;
+    const hasBackNodes = Boolean(template && template.layouts && Object.values(template.layouts).some(l => l && Array.isArray(l.backElements) && l.backElements.length > 0));
+    const surface = hasBackNodes ? 'duplex' : 'front';
+    const cardHtml = generateIdCardHtml(emp, template, emp.cardValidity || 3, issueDateVal, surface);
+
     const tempDiv = document.createElement('div');
     tempDiv.style.position = 'absolute';
     tempDiv.style.left = '-9999px';
     tempDiv.style.top = '-9999px';
     tempDiv.innerHTML = cardHtml;
     document.body.appendChild(tempDiv);
-    
-    // Render QRs and Barcodes inside container
-    renderQrsInContainer(tempDiv);
-    
+
     try {
-        if (document.fonts && document.fonts.ready) {
-            await document.fonts.ready;
+        renderQrsInContainer(tempDiv);
+        const count = await captureCardContainerAsPng(tempDiv, emp.id);
+        if (count === 0) {
+            alert('Failed to download individual card as image.');
         }
-    } catch (e) {
-        console.warn('Font loading wait failed:', e);
-    }
-    await waitForCardImages(tempDiv);
-    await new Promise(resolve => setTimeout(resolve, 200)); // Allow rendering time
-    
-    if (template && template.isVisualTemplate) {
-        const cards = tempDiv.querySelectorAll('.visual-id-card-render');
-        if (cards.length === 0) {
-            document.body.removeChild(tempDiv);
-            alert('Card element failed to generate.');
-            return;
-        }
-        
-        let successCount = 0;
-        for (let idx = 0; idx < cards.length; idx++) {
-            const cardElement = cards[idx];
-            const sideName = idx === 0 ? 'Front' : 'Back';
-            await waitForCardImages(cardElement);
-            try {
-                const canvas = await html2canvas(cardElement, {
-                    scale: 4,
-                    useCORS: true,
-                    allowTaint: false,
-                    backgroundColor: '#ffffff',
-                    logging: false,
-                    letterRendering: true
-                });
-                const link = document.createElement('a');
-                link.download = `VSA_ID_Card_${sideName}_${emp.id}.png`;
-                link.href = canvas.toDataURL('image/png');
-                link.click();
-                successCount++;
-            } catch (err) {
-                console.error(`Error generating individual visual card ${sideName} image:`, err);
-            }
-        }
-        document.body.removeChild(tempDiv);
-        if (successCount === 0) alert("Failed to download individual card as image.");
-    } else {
-        const cardElement = tempDiv.querySelector('.id-card-portrait, .id-card-horizontal');
-        if (!cardElement) {
-            document.body.removeChild(tempDiv);
-            alert('Card element failed to generate.');
-            return;
-        }
-        
-        await waitForCardImages(cardElement);
-        try {
-            const canvas = await html2canvas(cardElement, {
-                scale: 4, // 300+ DPI sharp quality
-                useCORS: true,
-                allowTaint: false,
-                backgroundColor: '#ffffff',
-                logging: false,
-                letterRendering: true
-            });
-            const link = document.createElement('a');
-            link.download = `VSA_ID_Card_${emp.id}.png`;
-            link.href = canvas.toDataURL('image/png');
-            link.click();
-            document.body.removeChild(tempDiv);
-        } catch (err) {
-            console.error("Error generating individual card image:", err);
-            document.body.removeChild(tempDiv);
-            alert("Failed to download individual card as image.");
+    } catch (err) {
+        console.error('Error generating individual card image:', err);
+        alert('Failed to download individual card as image.');
+    } finally {
+        if (tempDiv.parentNode) {
+            tempDiv.parentNode.removeChild(tempDiv);
         }
     }
 }
@@ -7051,7 +7718,7 @@ window.deleteClassification = async function(type, idx) {
     if (idx < 0 || idx >= list.length) return;
     const removedItem = list.splice(idx, 1)[0];
     
-    if (!confirm(`Are you sure you want to remove "${removedItem}"? Employees assigned to this will retain it, but it will not be selectable for new profiles.`)) {
+    if (!(await vsaConfirm(`Are you sure you want to remove "${removedItem}"? Employees assigned to this will retain it, but it will not be selectable for new profiles.`, { title: 'Remove Classification', confirmText: 'Remove', danger: true }))) {
         return;
     }
 
@@ -7984,9 +8651,9 @@ function renderTemplatesList() {
     });
 
     document.querySelectorAll('.btn-delete-template').forEach(btn => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
             const id = btn.getAttribute('data-id');
-            if (confirm('Are you sure you want to delete this template layout?')) {
+            if (await vsaConfirm('Are you sure you want to delete this template layout?', { title: 'Delete Template', confirmText: 'Delete', danger: true })) {
                 deleteTemplate(id);
             }
         });
@@ -10065,7 +10732,7 @@ async function cloneUiceTemplate() {
         return;
     }
     const defaultCopyName = `${UICE_STATE.template.name || 'Template'} (Copy)`;
-    const chosenName = prompt('What would you like to name this cloned template?', defaultCopyName);
+    const chosenName = await ui_prompt('What would you like to name this cloned template?', defaultCopyName, { title: 'Clone Template', confirmText: 'Clone & Save' });
     if (!chosenName || !chosenName.trim()) {
         return;
     }
@@ -10299,6 +10966,9 @@ function initUiceWithTemplate(tplSource) {
     const orientSel = document.getElementById('uice-orientation-sel');
     if (orientSel) {
         orientSel.value = UICE_STATE.orientation;
+    }
+    if (typeof updateTemplateMetaBadge === 'function') {
+        updateTemplateMetaBadge(tpl);
     }
 
     // Render Canvas Stage & Push Initial History Snapshot
@@ -11735,7 +12405,7 @@ function getUiceVerificationUrl(emp) {
     const isLocalhost = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
     const qrHost = (isLocalhost && typeof VSA_STATE !== 'undefined' && VSA_STATE.lanIp && !VSA_STATE.lanIp.startsWith('localhost'))
         ? VSA_STATE.lanIp
-        : ((typeof window !== 'undefined' && window.location.host) ? window.location.host : 'valleysolutions.in');
+        : ((typeof window !== 'undefined' && window.location.host) ? window.location.host : 'valley-security-system1.onrender.com');
     const empId = emp ? (emp.id || 'VSA-0042') : 'VSA-0042';
     const secureTokenParam = (emp && emp.secureToken) ? `&token=${emp.secureToken}` : '';
     const protocol = (typeof window !== 'undefined' && window.location.protocol && window.location.protocol.startsWith('http')) 
@@ -13675,6 +14345,9 @@ function setupUiceListeners() {
             const inpH = document.getElementById('uice-custom-height');
             if (inpW && w) inpW.value = w;
             if (inpH && h) inpH.value = h;
+            if (typeof updateCustomDimMmReadout === 'function') {
+                updateCustomDimMmReadout(parseInt(w, 10), parseInt(h, 10));
+            }
             document.querySelectorAll('.uice-preset-dim-btn').forEach(b => b.classList.remove('active'));
             this.classList.add('active');
         });
@@ -13861,15 +14534,63 @@ function setupUiceListeners() {
         });
     }
 
+    const btnDupTpl = document.getElementById('btn-tpl-duplicate');
+    if (btnDupTpl) {
+        btnDupTpl.addEventListener('click', function() {
+            if (typeof duplicateActiveTemplateUi === 'function') duplicateActiveTemplateUi();
+        });
+    }
+
+    const btnSetDefTpl = document.getElementById('btn-tpl-set-default');
+    if (btnSetDefTpl) {
+        btnSetDefTpl.addEventListener('click', function() {
+            if (typeof setDefaultTemplateUi === 'function') setDefaultTemplateUi();
+        });
+    }
+
+    const btnVersionsTpl = document.getElementById('btn-tpl-versions');
+    if (btnVersionsTpl) {
+        btnVersionsTpl.addEventListener('click', function() {
+            if (typeof openTemplateVersionsModal === 'function') openTemplateVersionsModal();
+        });
+    }
+
+    const btnArchiveTpl = document.getElementById('btn-tpl-archive');
+    if (btnArchiveTpl) {
+        btnArchiveTpl.addEventListener('click', function() {
+            if (typeof archiveActiveTemplateUi === 'function') archiveActiveTemplateUi();
+        });
+    }
+
+    const btnCloseVersions = document.getElementById('btn-close-uice-versions');
+    if (btnCloseVersions) {
+        btnCloseVersions.addEventListener('click', function() {
+            const modal = document.getElementById('uice-versions-modal');
+            if (modal) modal.classList.add('hidden');
+        });
+    }
+
+    const customWInput = document.getElementById('uice-custom-width');
+    const customHInput = document.getElementById('uice-custom-height');
+    if (customWInput && customHInput) {
+        const syncMm = () => {
+            if (typeof updateCustomDimMmReadout === 'function') {
+                updateCustomDimMmReadout(parseInt(customWInput.value, 10), parseInt(customHInput.value, 10));
+            }
+        };
+        customWInput.addEventListener('input', syncMm);
+        customHInput.addEventListener('input', syncMm);
+    }
+
     const btnDelTpl = document.getElementById('btn-uice-delete-template');
     if (btnDelTpl) {
-        btnDelTpl.addEventListener('click', function() {
+        btnDelTpl.addEventListener('click', async function() {
             if (UICE_STATE.template && UICE_STATE.template.id) {
-                if (UICE_STATE.template.id === 'tpl-default') {
+                if (UICE_STATE.template.isDefault || UICE_STATE.template.id === 'tpl-default') {
                     alert('Default template cannot be deleted.');
                     return;
                 }
-                if (confirm(`Delete template "${UICE_STATE.template.name}"?`)) {
+                if (await vsaConfirm(`Delete template "${UICE_STATE.template.name}"?`, { title: 'Delete Template', confirmText: 'Delete', danger: true })) {
                     deleteTemplate(UICE_STATE.template.id);
                 }
             }
@@ -14874,7 +15595,7 @@ function switchUiceOrientation(newOrientation) {
  * Converts the active design to the target orientation using intelligent spatial reflow.
  * Preserves the source orientation layout completely intact.
  */
-function convertUiceOrientation(targetOrient) {
+async function convertUiceOrientation(targetOrient) {
     if (!UICE_STATE.template || !UICE_STATE.template.layouts) return;
 
     const sourceOrient = UICE_STATE.orientation;
@@ -14888,7 +15609,7 @@ function convertUiceOrientation(targetOrient) {
     }
 
     const confirmMsg = `Intelligently adapt current ${sourceOrient.toUpperCase()} design into ${targetOrient.toUpperCase()} orientation?\n\nThis will generate an ergonomically optimized ${targetOrient} layout without altering your saved ${sourceOrient} layout.`;
-    if (!confirm(confirmMsg)) return;
+    if (!(await vsaConfirm(confirmMsg, { title: 'Convert Card Orientation', confirmText: 'Convert' }))) return;
 
     const sourceLayout = UICE_STATE.template.layouts[sourceOrient];
     const targetDims = targetOrient === 'vertical' ? { w: 320, h: 500 } : { w: 500, h: 320 };
@@ -14912,7 +15633,7 @@ function convertUiceOrientation(targetOrient) {
 /**
  * Reverts active orientation layout back to initial or last saved snapshot.
  */
-function revertUiceLayout() {
+async function revertUiceLayout() {
     if (!UICE_STATE.template || !UICE_STATE.template.layouts) return;
     const orient = UICE_STATE.orientation;
 
@@ -14921,7 +15642,7 @@ function revertUiceLayout() {
         return;
     }
 
-    if (!confirm(`Revert ${orient.toUpperCase()} layout to the initial loaded state? Any unsaved edits will be discarded.`)) return;
+    if (!(await vsaConfirm(`Revert ${orient.toUpperCase()} layout to the initial loaded state? Any unsaved edits will be discarded.`, { title: 'Revert Layout', confirmText: 'Revert', danger: true }))) return;
 
     UICE_STATE.template.layouts[orient] = JSON.parse(JSON.stringify(UICE_STATE.initialSnapshots[orient]));
     UICE_STATE.selectedId = null;
@@ -14953,9 +15674,9 @@ function autoArrangeUiceLayout() {
 /**
  * Resets layout to factory archetype defaults.
  */
-function resetUiceLayout() {
+async function resetUiceLayout() {
     const surfaceName = UICE_STATE.surface === 'back' ? 'Back' : 'Front';
-    if (!confirm(`Reset current ${surfaceName} layout to factory defaults?`)) return;
+    if (!(await vsaConfirm(`Reset current ${surfaceName} layout to factory defaults?`, { title: 'Reset Card Layout', confirmText: 'Reset Defaults', danger: true }))) return;
     const layout = UICE_STATE.template ? UICE_STATE.template.layouts[UICE_STATE.orientation] : null;
     if (!layout) return;
 
@@ -14986,6 +15707,9 @@ function openUiceCustomDimModal() {
     const inpH = document.getElementById('uice-custom-height');
     if (inpW) inpW.value = curW;
     if (inpH) inpH.value = curH;
+    if (typeof updateCustomDimMmReadout === 'function') {
+        updateCustomDimMmReadout(curW, curH);
+    }
 
     modal.classList.remove('hidden');
     if (typeof lucide !== 'undefined' && lucide.createIcons) {
@@ -15029,6 +15753,25 @@ function applyUiceCustomDimensions(w, h, shouldReflow = true) {
     layout.width = w;
     layout.height = h;
 
+    const mmPerPx = 85.60 / 500;
+    let widthMm = Number((w * mmPerPx).toFixed(2));
+    let heightMm = Number((h * mmPerPx).toFixed(2));
+    let cardStandard = 'CUSTOM';
+    if (w === 500 && h === 320) {
+        widthMm = 85.60;
+        heightMm = 53.98;
+        cardStandard = 'CR80';
+    } else if (w === 320 && h === 500) {
+        widthMm = 53.98;
+        heightMm = 85.60;
+        cardStandard = 'CR80_PORTRAIT';
+    }
+    layout.widthMm = widthMm;
+    layout.heightMm = heightMm;
+    UICE_STATE.template.widthMm = widthMm;
+    UICE_STATE.template.heightMm = heightMm;
+    UICE_STATE.template.cardStandard = cardStandard;
+
     if (shouldReflow) {
         reflowLayoutForDimensions(layout, w, h);
     }
@@ -15042,10 +15785,13 @@ function applyUiceCustomDimensions(w, h, shouldReflow = true) {
             optCustom.value = 'custom';
             orientSel.appendChild(optCustom);
         }
-        optCustom.textContent = `Custom (${w}×${h})`;
+        optCustom.textContent = `Custom (${w}×${h} • ${widthMm}×${heightMm}mm)`;
         orientSel.value = 'custom';
     }
 
+    if (typeof updateTemplateMetaBadge === 'function') {
+        updateTemplateMetaBadge(UICE_STATE.template);
+    }
     renderUiceStage();
     pushUiceHistory(`Custom Dimensions (${w}×${h})`);
 }
@@ -15193,9 +15939,42 @@ async function exportUiceCardWithResolution(options = {}) {
                 `This ID card design contains critical issues (scannability or text clipping/overflow):\n\n` +
                 allCriticalIssues.map(m => `• ${m}`).join('\n') +
                 `\n\nDo you want to ignore this warning and proceed with export anyway?`;
-            const proceed = confirm(warningMsg);
+            const proceed = await vsaConfirm(warningMsg, { title: 'Scannability Warning', confirmText: 'Export Anyway', danger: true });
             if (!proceed) return { success: false, cancelled: true };
         }
+    }
+
+    if (format === 'pdf') {
+        const res = await fetch('/api/cards/export-pdf', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                employee: emp,
+                employeeId: emp.id,
+                template: UICE_STATE.template,
+                templateId: UICE_STATE.template && UICE_STATE.template.id,
+                side: side || 'duplex',
+                includeBleed: Boolean(includeBleed),
+                cropMarks: Boolean(includeBleed),
+                orientation: UICE_STATE.orientation || 'horizontal'
+            })
+        });
+        if (!res.ok) {
+            const errJson = await res.json().catch(() => ({}));
+            throw new Error(errJson.error || `PDF export failed (${res.status})`);
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const safeEmp = String(emp.id || 'guard').replace(/[^a-z0-9-_]+/gi, '_');
+        const filename = `VSA_Master_${safeEmp}_${side || 'duplex'}.pdf`;
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        return { success: true, format: 'pdf', side, includeBleed, filename };
     }
 
     // Determine scale factor for html2canvas
@@ -15435,16 +16214,8 @@ function printUiceSheet(options = {}) {
     let guards = [];
     if (candidates && candidates.length > 0) {
         guards = candidates;
-    } else if (source === 'project') {
-        guards = VSA_STATE.activeProjectCandidates || [];
-        if (guards.length === 0 && VSA_STATE.deploymentProjects) {
-            const activeProj = VSA_STATE.deploymentProjects.find(p => p.id === VSA_STATE.activeDeploymentProjectId);
-            if (activeProj) {
-                guards = (VSA_STATE.employees || []).filter(e => e.projectSlug === activeProj.slug || e.projectId === activeProj.id);
-            }
-        }
-    } else if (source === 'all-approved') {
-        guards = (VSA_STATE.employees || []).filter(e => e.status === 'Active' || e.status === 'Approved');
+    } else if (source && source !== 'preview') {
+        guards = resolveBatchTargetGuards(source);
     }
 
     // Fallback: fill full sheet with current preview employee or mock guard
@@ -15455,7 +16226,8 @@ function printUiceSheet(options = {}) {
     }
 
     const tpl = UICE_STATE.template || { font: "'Plus Jakarta Sans', sans-serif" };
-    const orientation = (layoutType === '9up') ? 'vertical' : (layoutType === '1up' && UICE_STATE.orientation === 'vertical' ? 'vertical' : 'horizontal');
+    const prefersVertical = (tpl.layout === 'vertical' || UICE_STATE.orientation === 'vertical');
+    const orientation = (layoutType === '9up') ? 'vertical' : ((layoutType === '1up' || layoutType === '4up' || layoutType === '8up') && prefersVertical ? 'vertical' : 'horizontal');
     const cardLayout = (tpl.layouts && tpl.layouts[orientation]) || (tpl.layouts && (tpl.layouts.horizontal || tpl.layouts.vertical)) || { width: 500, height: 320, elements: [] };
 
     const gridClass = `uice-sheet-grid-${layoutType}`;
@@ -15648,22 +16420,7 @@ function runUicePreFlightValidation(layout, employees = []) {
  */
 function refreshUiceBatchPreflight() {
     const targetSel = document.getElementById('uice-batch-target')?.value || 'project';
-    let targetGuards = [];
-
-    if (targetSel === 'project') {
-        targetGuards = VSA_STATE.activeProjectCandidates || [];
-        if (targetGuards.length === 0 && VSA_STATE.deploymentProjects) {
-            const activeProj = VSA_STATE.deploymentProjects.find(p => p.id === VSA_STATE.activeDeploymentProjectId);
-            if (activeProj) {
-                targetGuards = (VSA_STATE.employees || []).filter(e => e.projectSlug === activeProj.slug || e.projectId === activeProj.id);
-            }
-        }
-    } else if (targetSel === 'selected') {
-        const ids = VSA_STATE.idSelectedEmployeeIds || VSA_STATE.selectedEmployeeIds || [];
-        targetGuards = (VSA_STATE.employees || []).filter(e => ids.includes(e.id || e.employeeId));
-    } else {
-        targetGuards = (VSA_STATE.employees || []).filter(e => e.status === 'Active' || e.status === 'Approved');
-    }
+    let targetGuards = resolveBatchTargetGuards(targetSel);
 
     if (targetGuards.length === 0) {
         targetGuards = (VSA_STATE.employees || []).slice(0, 10);
@@ -15728,22 +16485,7 @@ async function handleUiceBatchSubmit(e) {
  */
 async function startUiceBatchExport(options = {}) {
     const { target = 'project', format = 'zip-300dpi' } = options;
-
-    let targetGuards = [];
-    if (target === 'project') {
-        targetGuards = VSA_STATE.activeProjectCandidates || [];
-        if (targetGuards.length === 0 && VSA_STATE.deploymentProjects) {
-            const activeProj = VSA_STATE.deploymentProjects.find(p => p.id === VSA_STATE.activeDeploymentProjectId);
-            if (activeProj) {
-                targetGuards = (VSA_STATE.employees || []).filter(e => e.projectSlug === activeProj.slug || e.projectId === activeProj.id);
-            }
-        }
-    } else if (target === 'selected') {
-        const ids = VSA_STATE.idSelectedEmployeeIds || VSA_STATE.selectedEmployeeIds || [];
-        targetGuards = (VSA_STATE.employees || []).filter(e => ids.includes(e.id || e.employeeId));
-    } else {
-        targetGuards = (VSA_STATE.employees || []).filter(e => e.status === 'Active' || e.status === 'Approved');
-    }
+    let targetGuards = resolveBatchTargetGuards(target);
 
     if (targetGuards.length === 0) {
         targetGuards = (VSA_STATE.employees || []).slice(0, 10);
@@ -15754,13 +16496,27 @@ async function startUiceBatchExport(options = {}) {
         return { success: false, error: 'No guards found' };
     }
 
-    // Format: A4 Sheet
+    // Format: A4 Sheet (respect active vertical vs horizontal orientation)
     if (format === 'a4-sheet') {
+        const activeOrient = (typeof UICE_STATE !== 'undefined' && (UICE_STATE.orientation || UICE_STATE.template?.layout)) || 'horizontal';
         closeUiceBatchModal();
         return printUiceSheet({
-            layoutType: '8up',
+            layoutType: activeOrient === 'vertical' ? '9up' : '8up',
             duplexMode: 'duplex-mirrored',
             candidates: targetGuards
+        });
+    }
+
+    // Format: Server Print-Ready Vector PDF (Async Bulk Queue)
+    if (format === 'server-a4-pdf' || format === 'server-cr80-pdf') {
+        const activeOrient = (typeof UICE_STATE !== 'undefined' && (UICE_STATE.orientation || UICE_STATE.template?.layout)) || 'horizontal';
+        return startServerBulkPdfJob({
+            candidates: targetGuards,
+            outputMode: format === 'server-cr80-pdf' ? 'cr80-single' : 'a4-sheet',
+            layoutType: activeOrient === 'vertical' ? '9up' : '8up',
+            orientation: activeOrient,
+            duplexMode: 'duplex-mirrored',
+            filters: typeof getIdCardUiFilterPayload === 'function' ? getIdCardUiFilterPayload() : {}
         });
     }
 
@@ -15907,6 +16663,461 @@ if (typeof window !== 'undefined') {
     window.handleUiceBatchSubmit = handleUiceBatchSubmit;
     window.startUiceBatchExport = startUiceBatchExport;
 
+// ============================================================================
+// PHASE 6 (P6-01 & P6-02): UNIFIED FILTERING, ORIENTATION & ASYNC BULK PDF ENGINE
+// ============================================================================
+let _bulkJobPollTimer = null;
+
+async function ensureCardRenewalsLoaded() {
+    if (typeof window === 'undefined' || !window.fetch) return [];
+    if (Array.isArray(VSA_STATE.cardRenewals) && VSA_STATE.cardRenewals.length > 0) {
+        return VSA_STATE.cardRenewals;
+    }
+    try {
+        const res = await fetch('/api/card-renewals', { headers: typeof getAuthHeaders === 'function' ? getAuthHeaders() : {} });
+        if (res.ok) {
+            const data = await res.json();
+            VSA_STATE.cardRenewals = Array.isArray(data.renewals) ? data.renewals : (Array.isArray(data) ? data : []);
+        }
+    } catch (_) {}
+    return VSA_STATE.cardRenewals || [];
+}
+
+function getIdCardUiFilterPayload() {
+    if (typeof document === 'undefined') return {};
+    return {
+        search: (document.getElementById('id-search-employee')?.value || '').trim(),
+        department: (document.getElementById('id-filter-department')?.value || '').trim(),
+        designation: (document.getElementById('id-filter-designation')?.value || '').trim(),
+        deploymentProjectId: (document.getElementById('id-filter-project')?.value || '').trim(),
+        location: (document.getElementById('id-filter-location')?.value || '').trim(),
+        cardStatus: (document.getElementById('id-filter-card-status')?.value || '') === 'renewed'
+            ? ''
+            : (document.getElementById('id-filter-card-status')?.value || '').trim(),
+        renewedOnly: (document.getElementById('id-filter-card-status')?.value || '') === 'renewed'
+    };
+}
+
+function populateIdExtendedFilterSelectors() {
+    if (typeof document === 'undefined') return;
+    const pool = (typeof VSA_STATE !== 'undefined' && Array.isArray(VSA_STATE.employees)) ? VSA_STATE.employees : [];
+    const projSel = document.getElementById('id-filter-project');
+    if (projSel) {
+        const prev = projSel.value;
+        const projMap = new Map();
+        (VSA_STATE.deploymentProjects || []).forEach((p) => {
+            const key = p.slug || p.id || p.projectId;
+            if (key) projMap.set(String(key), p.title || p.name || p.clientName || String(key));
+        });
+        pool.forEach((e) => {
+            const key = e.deployment_project_slug || e.deployment_project_id || e.deploymentProjectId || e.projectSlug || e.projectId;
+            if (key && !projMap.has(String(key))) {
+                projMap.set(String(key), e.deploymentProjectName || e.projectName || e.clientLocation || String(key));
+            }
+        });
+        projSel.innerHTML = '<option value="">All Projects</option>' +
+            Array.from(projMap.entries())
+                .sort((a, b) => a[1].localeCompare(b[1]))
+                .map(([k, label]) => `<option value="${escapeHtml(k)}">${escapeHtml(label)}</option>`)
+                .join('');
+        if (prev && Array.from(projSel.options).some((o) => o.value === prev)) projSel.value = prev;
+    }
+
+    const locSel = document.getElementById('id-filter-location');
+    if (locSel) {
+        const prevLoc = locSel.value;
+        const locs = Array.from(new Set(
+            pool.map((e) => String(e.workLocation || e.clientLocation || e.assignedOffice || '').trim()).filter(Boolean)
+        )).sort((a, b) => a.localeCompare(b));
+        locSel.innerHTML = '<option value="">All Locations</option>' +
+            locs.map((l) => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join('');
+        if (prevLoc && locs.includes(prevLoc)) locSel.value = prevLoc;
+    }
+}
+
+function matchesIdCardUiFilters(emp) {
+    if (!emp) return false;
+    const f = getIdCardUiFilterPayload();
+    if (f.search) {
+        const needle = f.search.toLowerCase();
+        const hay = `${emp.id || ''} ${emp.name || emp.fullName || ''} ${emp.department || ''} ${emp.designation || ''} ${emp.workLocation || emp.clientLocation || ''}`.toLowerCase();
+        if (!hay.includes(needle)) return false;
+    }
+    if (f.department && String(emp.department || '').trim().toLowerCase() !== f.department.toLowerCase()) return false;
+    if (f.designation && String(emp.designation || '').trim().toLowerCase() !== f.designation.toLowerCase()) return false;
+    if (f.location) {
+        const loc = String(emp.workLocation || emp.clientLocation || emp.assignedOffice || '').trim().toLowerCase();
+        if (loc !== f.location.toLowerCase()) return false;
+    }
+    if (f.deploymentProjectId) {
+        const target = f.deploymentProjectId.toLowerCase();
+        const projVals = [
+            emp.deployment_project_id,
+            emp.deploymentProjectId,
+            emp.deployment_project_slug,
+            emp.deploymentProjectSlug,
+            emp.projectId,
+            emp.projectSlug
+        ].map((v) => String(v || '').trim().toLowerCase());
+        if (!projVals.includes(target)) return false;
+    }
+    const rawCardFilter = (typeof document !== 'undefined' && document.getElementById('id-filter-card-status')?.value) || '';
+    if (rawCardFilter) {
+        if (rawCardFilter === 'renewed') {
+            const renIds = new Set((VSA_STATE.cardRenewals || []).map((r) => r.employee_id || r.employeeId));
+            if (!renIds.has(emp.id) && !emp.cardIssueDate) return false;
+        } else {
+            const statusUpper = resolveEmployeeCardStatus(emp);
+            if (rawCardFilter === 'expired' && statusUpper !== 'EXPIRED') return false;
+            if (rawCardFilter === 'expiring' && statusUpper !== 'EXPIRED' && statusUpper !== 'EXPIRING_SOON') return false;
+            if (rawCardFilter === 'valid' && statusUpper !== 'VALID') return false;
+        }
+    }
+    return true;
+}
+
+function resolveEmployeeCardStatus(emp) {
+    if (!emp) return 'VALID';
+    if (emp.cardStatus) return String(emp.cardStatus).toUpperCase();
+    if (typeof getCardExpirationDate === 'function') {
+        const exp = getCardExpirationDate(emp);
+        if (exp && !Number.isNaN(exp.getTime())) {
+            const diffDays = (exp.getTime() - Date.now()) / (1000 * 60 * 60 * 24);
+            if (diffDays < 0) return 'EXPIRED';
+            if (diffDays <= 30) return 'EXPIRING_SOON';
+            return 'VALID';
+        }
+    }
+    return 'VALID';
+}
+
+function resolveBatchTargetGuards(targetKey = 'project') {
+    const allEmps = Array.isArray(VSA_STATE.employees) ? VSA_STATE.employees : [];
+    const checkedIds = (typeof document !== 'undefined')
+        ? Array.from(document.querySelectorAll('.id-checklist-item-checkbox:checked')).map((el) => el.value || el.getAttribute('data-id')).filter(Boolean)
+        : [];
+    const selectedSet = new Set([
+        ...(Array.isArray(VSA_STATE.idSelectedEmployeeIds) ? VSA_STATE.idSelectedEmployeeIds : []),
+        ...(Array.isArray(VSA_STATE.selectedEmployeeIds) ? VSA_STATE.selectedEmployeeIds : []),
+        ...checkedIds
+    ]);
+
+    if (targetKey === 'selected') {
+        return allEmps.filter((e) => selectedSet.has(e.id || e.employeeId));
+    }
+    if (targetKey === 'filtered') {
+        return allEmps.filter((e) => matchesIdCardUiFilters(e));
+    }
+    if (targetKey === 'renewals') {
+        const renIds = new Set((VSA_STATE.cardRenewals || []).map((r) => r.employee_id || r.employeeId));
+        return allEmps.filter((e) => {
+            if (renIds.has(e.id) || e.cardIssueDate) return true;
+            const cStat = resolveEmployeeCardStatus(e);
+            return cStat === 'EXPIRED' || cStat === 'EXPIRING_SOON';
+        });
+    }
+    if (targetKey === 'all-approved') {
+        return allEmps.filter((e) => e.status === 'Active' || e.status === 'Approved');
+    }
+    // Default: 'project'
+    let targetGuards = Array.isArray(VSA_STATE.activeProjectCandidates) ? [...VSA_STATE.activeProjectCandidates] : [];
+    if (targetGuards.length === 0 && VSA_STATE.deploymentProjects) {
+        const activeProj = VSA_STATE.deploymentProjects.find((p) => p.id === VSA_STATE.activeDeploymentProjectId);
+        if (activeProj) {
+            targetGuards = allEmps.filter((e) =>
+                e.deployment_project_slug === activeProj.slug ||
+                e.deployment_project_id === activeProj.id ||
+                e.deploymentProjectSlug === activeProj.slug ||
+                e.projectSlug === activeProj.slug ||
+                e.projectId === activeProj.id
+            );
+        }
+    }
+    return targetGuards;
+}
+
+function renderBulkJobPartialFailures(failures = [], containerId = 'uice-batch-issues-list') {
+    if (typeof document === 'undefined') return;
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    if (!Array.isArray(failures) || failures.length === 0) {
+        el.innerHTML = '<div style="color: #22c55e;">All batch cards validated &amp; rendered with zero errors.</div>';
+        return;
+    }
+    el.innerHTML = failures.slice(0, 50).map((f) =>
+        `<div style="color: #f87171; padding: 2px 0;"><strong>${escapeHtml(f.employeeId || '?')}</strong> ${escapeHtml(f.name || '')} &mdash; ${escapeHtml((f.reasons || []).join(', '))}</div>`
+    ).join('') + (failures.length > 50 ? `<div style="color:#94a3b8;">...and ${failures.length - 50} more failed records.</div>` : '');
+}
+
+async function startServerBulkPdfJob({
+    candidates = [],
+    outputMode = 'a4-sheet',
+    layoutType = null,
+    orientation = null,
+    duplexMode = 'duplex-mirrored',
+    filters = {}
+} = {}) {
+    const progressContainer = document.getElementById('uice-batch-progress-container');
+    const progressBar = document.getElementById('uice-batch-progress-bar');
+    const progressPercent = document.getElementById('uice-batch-progress-percent');
+    const currentEmpEl = document.getElementById('uice-batch-current-emp');
+    const startBtn = document.getElementById('btn-start-uice-batch');
+
+    if (progressContainer) progressContainer.classList.remove('hidden');
+    if (progressBar) progressBar.style.width = '5%';
+    if (progressPercent) progressPercent.textContent = '5%';
+    if (currentEmpEl) currentEmpEl.textContent = 'Queueing server print-ready vector PDF job...';
+    if (startBtn) startBtn.disabled = true;
+
+    const tplId = document.getElementById('id-select-template')?.value || UICE_STATE?.template?.id || 'tpl-default';
+    const employeeIds = Array.isArray(candidates) && candidates.length > 0 ? candidates.map((c) => c.id).filter(Boolean) : null;
+
+    try {
+        const res = await fetch('/api/bulk-jobs', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(typeof getAuthHeaders === 'function' ? getAuthHeaders() : {})
+            },
+            body: JSON.stringify({
+                employeeIds,
+                filters,
+                templateId: tplId,
+                outputMode,
+                layoutType,
+                orientation,
+                duplexMode,
+                cropMarks: true,
+                crosshairs: true
+            })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.job) {
+            throw new Error(data.error || `Server error (${res.status})`);
+        }
+
+        const jobId = data.job.id;
+        if (currentEmpEl) currentEmpEl.textContent = `Job ${jobId} queued. Rendering vector PDF on server...`;
+
+        const pollJob = async () => {
+            const pRes = await fetch(`/api/bulk-jobs/${encodeURIComponent(jobId)}`, {
+                headers: typeof getAuthHeaders === 'function' ? getAuthHeaders() : {}
+            });
+            const pData = await pRes.json();
+            const job = pData.job || {};
+            const pct = Number(job.progressPercent || 0);
+            if (progressBar) progressBar.style.width = `${pct}%`;
+            if (progressPercent) progressPercent.textContent = `${pct}%`;
+            if (currentEmpEl) {
+                currentEmpEl.textContent = `${job.status}: ${job.processedItems || 0}/${job.totalItems || 0} processed (${job.succeededItems || 0} OK, ${job.failedItems || 0} failed)`;
+            }
+
+            if (job.status === 'COMPLETED' || job.status === 'COMPLETED_WITH_ERRORS') {
+                if (progressBar) progressBar.style.width = '100%';
+                if (progressPercent) progressPercent.textContent = '100%';
+                renderBulkJobPartialFailures(job.failures || []);
+                if (startBtn) startBtn.disabled = false;
+                if (job.downloadable && job.downloadUrl && typeof window !== 'undefined') {
+                    await downloadBulkJobPdf(job.id, job.artifactFilename);
+                }
+                if (typeof showToast === 'function') {
+                    showToast(
+                        job.failedItems > 0
+                            ? `PDF ready with ${job.failedItems} partial failure(s) (${job.succeededItems} rendered).`
+                            : `Print-ready Vector PDF generated (${job.succeededItems} cards).`,
+                        job.failedItems > 0 ? 'warning' : 'success'
+                    );
+                }
+                return job;
+            }
+            if (job.status === 'FAILED') {
+                renderBulkJobPartialFailures(job.failures || []);
+                if (startBtn) startBtn.disabled = false;
+                if (typeof showToast === 'function') showToast(job.errorMessage || 'Bulk PDF job failed.', 'error');
+                return job;
+            }
+            await new Promise((r) => setTimeout(r, 350));
+            return pollJob();
+        };
+
+        return await pollJob();
+    } catch (err) {
+        if (startBtn) startBtn.disabled = false;
+        if (currentEmpEl) currentEmpEl.textContent = `Error: ${err.message}`;
+        if (typeof showToast === 'function') showToast(err.message || 'Failed to queue bulk PDF job.', 'error');
+        return { success: false, error: err.message };
+    }
+}
+
+async function downloadBulkJobPdf(jobId, filename) {
+    const res = await fetch(`/api/bulk-jobs/${encodeURIComponent(jobId)}/download`, {
+        headers: typeof getAuthHeaders === 'function' ? getAuthHeaders() : {}
+    });
+    if (!res.ok) {
+        const e = await res.json().catch(() => ({}));
+        throw new Error(e.error || 'Failed to download bulk PDF');
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename || `VSA_Bulk_${jobId}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+async function exportUiceSheetVectorPdf() {
+    const source = document.getElementById('uice-sheet-source')?.value || 'preview';
+    const layoutType = document.getElementById('uice-sheet-layout')?.value || '8up';
+    const duplexMode = document.getElementById('uice-sheet-duplex')?.value || 'duplex-mirrored';
+    const cropMarks = document.getElementById('uice-sheet-crop-marks')?.checked !== false;
+    const crosshairs = document.getElementById('uice-sheet-crosshairs')?.checked !== false;
+    let candidates = [];
+    if (source === 'preview') {
+        const prevEmp = UICE_STATE?.previewEmp || (VSA_STATE.employees || [])[0];
+        if (prevEmp) candidates = [prevEmp];
+    } else {
+        candidates = resolveBatchTargetGuards(source);
+    }
+    if (candidates.length === 0) {
+        if (typeof showToast === 'function') showToast('No matching guards found for A4 Vector PDF.', 'warning');
+        return;
+    }
+    if (candidates.length > 80) {
+        closeUiceSheetModal();
+        openUiceBatchModal();
+        const tSel = document.getElementById('uice-batch-target');
+        const fSel = document.getElementById('uice-batch-format');
+        if (tSel && Array.from(tSel.options).some((o) => o.value === source)) tSel.value = source;
+        if (fSel) fSel.value = 'server-a4-pdf';
+        if (typeof refreshUiceBatchPreflight === 'function') refreshUiceBatchPreflight();
+        return;
+    }
+
+    const tplId = document.getElementById('id-select-template')?.value || UICE_STATE?.template?.id || 'tpl-default';
+    const res = await fetch('/api/cards/export-sheet-pdf', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            ...(typeof getAuthHeaders === 'function' ? getAuthHeaders() : {})
+        },
+        body: JSON.stringify({
+            employeeIds: candidates.map((c) => c.id),
+            templateId: tplId,
+            outputMode: 'a4-sheet',
+            layoutType,
+            orientation: layoutType === '9up' ? 'vertical' : 'horizontal',
+            duplexMode,
+            cropMarks,
+            crosshairs
+        })
+    });
+    if (!res.ok) {
+        const e = await res.json().catch(() => ({}));
+        if (typeof showToast === 'function') showToast(e.error || 'Sheet PDF export failed.', 'error');
+        return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `VSA_Print_Sheet_${layoutType}_${candidates.length}_Cards.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    if (typeof showToast === 'function') showToast(`Downloaded ${layoutType} Vector A4 Print Sheet PDF.`, 'success');
+}
+
+function triggerIdBulkVectorPdfModal() {
+    if (typeof openUiceBatchModal === 'function') openUiceBatchModal();
+    const checkedCount = (typeof document !== 'undefined')
+        ? document.querySelectorAll('.id-checklist-item-checkbox:checked').length
+        : 0;
+    const targetSel = document.getElementById('uice-batch-target');
+    const formatSel = document.getElementById('uice-batch-format');
+    if (targetSel) {
+        targetSel.value = checkedCount > 0 ? 'selected' : 'filtered';
+    }
+    if (formatSel) {
+        formatSel.value = 'server-a4-pdf';
+    }
+    if (typeof refreshUiceBatchPreflight === 'function') refreshUiceBatchPreflight();
+}
+
+async function openBulkJobsModal() {
+    const modal = document.getElementById('modal-bulk-jobs');
+    if (modal) modal.classList.remove('hidden');
+    await refreshBulkJobsModal();
+}
+
+function closeBulkJobsModal() {
+    const modal = document.getElementById('modal-bulk-jobs');
+    if (modal) modal.classList.add('hidden');
+    if (_bulkJobPollTimer) {
+        clearTimeout(_bulkJobPollTimer);
+        _bulkJobPollTimer = null;
+    }
+}
+
+async function refreshBulkJobsModal() {
+    const container = document.getElementById('bulk-jobs-list');
+    if (!container) return;
+    try {
+        const res = await fetch('/api/bulk-jobs?limit=20', {
+            headers: typeof getAuthHeaders === 'function' ? getAuthHeaders() : {}
+        });
+        const data = await res.json();
+        const jobs = Array.isArray(data.jobs) ? data.jobs : [];
+        if (jobs.length === 0) {
+            container.innerHTML = '<p style="font-size: 13px; color: #94a3b8;">No bulk PDF generation jobs recorded yet.</p>';
+            return;
+        }
+        container.innerHTML = jobs.map((j) => {
+            const badgeColor = j.status === 'COMPLETED' ? '#22c55e' : (j.status === 'COMPLETED_WITH_ERRORS' ? '#f59e0b' : (j.status === 'FAILED' ? '#ef4444' : '#3b82f6'));
+            return `
+                <div style="border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 12px; background: rgba(15,23,42,0.5);">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <strong style="font-size:13px; color:#f8fafc;">${escapeHtml(j.id)} &bull; ${escapeHtml(j.outputMode || 'a4-sheet')}</strong>
+                        <span style="font-size:11px; font-weight:700; color:${badgeColor};">${escapeHtml(j.status)} (${j.progressPercent || 0}%)</span>
+                    </div>
+                    <div style="font-size:12px; color:#cbd5e1; margin-top:4px;">
+                        Succeeded: <strong>${j.succeededItems || 0}</strong> / ${j.totalItems || 0} &bull; Failed: <strong>${j.failedItems || 0}</strong>
+                    </div>
+                    ${Array.isArray(j.failures) && j.failures.length > 0 ? `<div style="font-size:11px; color:#f87171; margin-top:4px;">First errors: ${j.failures.slice(0, 3).map((f) => escapeHtml(`${f.employeeId}: ${(f.reasons || []).join('/')}`)).join('; ')}</div>` : ''}
+                    ${j.downloadable ? `<div style="margin-top:8px;"><button type="button" class="btn btn-primary" style="min-height:44px; font-size:12px;" onclick="downloadBulkJobPdf('${escapeHtml(j.id)}', '${escapeHtml(j.artifactFilename || '')}')">Download Vector PDF</button></div>` : ''}
+                </div>`;
+        }).join('');
+
+        if (jobs.some((j) => j.status === 'QUEUED' || j.status === 'RUNNING')) {
+            const modal = document.getElementById('modal-bulk-jobs');
+            if (modal && !modal.classList.contains('hidden')) {
+                _bulkJobPollTimer = setTimeout(() => { refreshBulkJobsModal(); }, 1000);
+            }
+        }
+    } catch (err) {
+        container.innerHTML = `<p style="color:#f87171;">Failed to load bulk jobs: ${escapeHtml(err.message)}</p>`;
+    }
+}
+
+if (typeof window !== 'undefined') {
+    window.VSA_STATE = VSA_STATE;
+    window.ensureCardRenewalsLoaded = ensureCardRenewalsLoaded;
+    window.getIdCardUiFilterPayload = getIdCardUiFilterPayload;
+    window.populateIdExtendedFilterSelectors = populateIdExtendedFilterSelectors;
+    window.matchesIdCardUiFilters = matchesIdCardUiFilters;
+    window.resolveBatchTargetGuards = resolveBatchTargetGuards;
+    window.startServerBulkPdfJob = startServerBulkPdfJob;
+    window.downloadBulkJobPdf = downloadBulkJobPdf;
+    window.exportUiceSheetVectorPdf = exportUiceSheetVectorPdf;
+    window.triggerIdBulkVectorPdfModal = triggerIdBulkVectorPdfModal;
+    window.openBulkJobsModal = openBulkJobsModal;
+    window.closeBulkJobsModal = closeBulkJobsModal;
+    window.refreshBulkJobsModal = refreshBulkJobsModal;
+}
+
 
 /**
  * Populates UICE Studio guard selector with all authentic database guards.
@@ -16003,7 +17214,7 @@ async function saveUiceTemplate() {
 
     const tpl = UICE_STATE.template;
     if (!tpl.name) {
-        const enteredName = prompt('Enter a name for this template layout:', 'Custom ID Badge');
+        const enteredName = await vsaPrompt('Enter a name for this template layout:', 'Custom ID Badge', { title: 'Name Template Layout', confirmText: 'Save Layout' });
         if (!enteredName || !enteredName.trim()) return;
         tpl.name = enteredName.trim();
     }
@@ -16023,8 +17234,9 @@ async function saveUiceTemplate() {
             body: JSON.stringify(tpl)
         });
 
-        if (!response.ok) throw new Error('API save error');
-        const savedTpl = await response.json();
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || 'API save error');
+        const savedTpl = payload;
 
         // Update state list
         const idx = (VSA_STATE.templates || []).findIndex(t => t.id === savedTpl.id);
@@ -16040,8 +17252,11 @@ async function saveUiceTemplate() {
         if (typeof loadTemplateInStudio === 'function') {
             loadTemplateInStudio(savedTpl.id);
         }
+        if (typeof updateTemplateMetaBadge === 'function') {
+            updateTemplateMetaBadge(savedTpl);
+        }
 
-        alert(`Template "${savedTpl.name}" saved successfully with dual-orientation layout nodes!`);
+        alert(`Template "${savedTpl.name}" saved (v${savedTpl.activeVersionNumber || 1}) with immutable design version history!`);
     } catch (err) {
         console.error('Save template failed:', err);
         alert('Failed to save template: ' + err.message);
@@ -16515,7 +17730,7 @@ async function saveTemplate() {
         // Double check if name was changed to something else that already exists
         const nameCollides = VSA_STATE.templates.find(t => t.name.toLowerCase() === activeTpl.name.toLowerCase() && t.id !== activeTpl.id);
         if (nameCollides) {
-            if (!confirm(`A template layout named "${activeTpl.name}" already exists. Overwrite it?`)) {
+            if (!await vsaConfirm(`A template layout named "${activeTpl.name}" already exists. Overwrite it?`, { title: 'Overwrite Template?', confirmText: 'Overwrite', danger: true })) {
                 return;
             }
             activeTpl.id = nameCollides.id;
@@ -16556,7 +17771,7 @@ async function saveTemplate() {
  */
 async function promptAndCreateNewTemplate(mode = 'classic') {
     const defaultName = mode === 'visual' ? 'New Visual Card' : 'New ID Template';
-    const enteredName = prompt('What would you like to name your new template?', defaultName);
+    const enteredName = await ui_prompt('What would you like to name your new template?', defaultName, { title: 'Create New Template', confirmText: 'Create & Save' });
     if (!enteredName || !enteredName.trim()) {
         return; // User cancelled
     }
@@ -16565,7 +17780,7 @@ async function promptAndCreateNewTemplate(mode = 'classic') {
     // Check if name already exists
     const existing = (VSA_STATE.templates || []).find(t => t.name && t.name.toLowerCase() === cleanName.toLowerCase());
     if (existing) {
-        if (confirm(`A template named "${cleanName}" already exists. Would you like to open it to edit?`)) {
+        if (await vsaConfirm(`A template named "${cleanName}" already exists. Would you like to open it to edit?`, { title: 'Template Exists', confirmText: 'Open Existing' })) {
             loadTemplateInStudio(existing.id);
             return;
         }
@@ -17495,10 +18710,10 @@ function setupTemplatesManager() {
 
     const btnDeleteSelected = document.getElementById('btn-tpl-delete-selected');
     if (btnDeleteSelected) {
-        btnDeleteSelected.addEventListener('click', function() {
+        btnDeleteSelected.addEventListener('click', async function() {
             const id = document.getElementById('tpl-edit-select').value;
             if (id && id !== 'tpl-default') {
-                if (confirm('Are you sure you want to delete this template?')) {
+                if (await vsaConfirm('Are you sure you want to delete this template?', { title: 'Delete Template', confirmText: 'Delete', danger: true })) {
                     deleteTemplate(id);
                 }
             }
@@ -17673,7 +18888,7 @@ async function initGeminiApiKeyManager() {
 
     // Clear Key Handler
     const handleClearKey = async () => {
-        if (!confirm('Are you sure you want to remove your saved Gemini API key?')) return;
+        if (!await vsaConfirm('Are you sure you want to remove your saved Gemini API key?', { title: 'Remove API Key', confirmText: 'Remove Key', danger: true })) return;
 
         try {
             await fetch('/api/settings/gemini-key', {
@@ -17726,28 +18941,37 @@ let cropperTriggerInputId = null;
 let cropperPreviewBoxId = null;
 let isAspectLocked = false; // Default to free crop (like a phone)
 
+function getTemplatePhotoAspectRatio() {
+    const defaultRatio = 85 / 105;
+    try {
+        const idSelTpl = document.getElementById('id-select-template');
+        const tpl = (idSelTpl && idSelTpl.value && (VSA_STATE.templates || []).find(t => t.id === idSelTpl.value)) ||
+            (typeof UICE_STATE !== 'undefined' && UICE_STATE.template) ||
+            (VSA_STATE.templates && VSA_STATE.templates[0]);
+        if (!tpl) return defaultRatio;
+
+        const orient = (typeof UICE_STATE !== 'undefined' && UICE_STATE.orientation) || (tpl.layout === 'vertical' ? 'vertical' : 'horizontal');
+        const activeLayout = tpl.layouts && (tpl.layouts[orient] || tpl.layouts.horizontal || tpl.layouts.vertical);
+        const photoNode = activeLayout && Array.isArray(activeLayout.elements)
+            ? activeLayout.elements.find(el => el && el.type === 'employee-photo' && Number(el.width) > 0 && Number(el.height) > 0)
+            : null;
+        if (photoNode) {
+            return Number(photoNode.width) / Number(photoNode.height);
+        }
+        if (Number(tpl.photoWidth) > 0 && Number(tpl.photoHeight) > 0) {
+            return Number(tpl.photoWidth) / Number(tpl.photoHeight);
+        }
+    } catch (err) {
+        console.error('Error determining dynamic aspect ratio:', err);
+    }
+    return defaultRatio;
+}
+
 function openPhotoCropper(fileInput, previewBoxId) {
     const file = fileInput.files[0];
     if (!file) return;
 
-    // Calculate aspect ratio from active template
-    let targetRatio = 85 / 105;
-    try {
-        const idSelTpl = document.getElementById('id-select-template');
-        if (idSelTpl && idSelTpl.value) {
-            const template = VSA_STATE.templates.find(t => t.id === idSelTpl.value);
-            if (template && template.photoWidth && template.photoHeight) {
-                targetRatio = template.photoWidth / template.photoHeight;
-            }
-        } else if (VSA_STATE.templates && VSA_STATE.templates.length > 0) {
-            const template = VSA_STATE.templates[0];
-            if (template && template.photoWidth && template.photoHeight) {
-                targetRatio = template.photoWidth / template.photoHeight;
-            }
-        }
-    } catch (err) {
-        console.error("Error determining dynamic aspect ratio:", err);
-    }
+    const targetRatio = getTemplatePhotoAspectRatio();
 
     const reader = new FileReader();
     reader.onload = function(e) {
@@ -17901,27 +19125,9 @@ function setupCropperControls() {
         aspectToggleBtn.addEventListener('click', () => {
             if (!activeCropper) return;
             isAspectLocked = !isAspectLocked;
-            
-            let targetRatio = 85 / 105;
-            try {
-                const idSelTpl = document.getElementById('id-select-template');
-                if (idSelTpl && idSelTpl.value) {
-                    const template = VSA_STATE.templates.find(t => t.id === idSelTpl.value);
-                    if (template && template.photoWidth && template.photoHeight) {
-                        targetRatio = template.photoWidth / template.photoHeight;
-                    }
-                } else if (VSA_STATE.templates && VSA_STATE.templates.length > 0) {
-                    const template = VSA_STATE.templates[0];
-                    if (template && template.photoWidth && template.photoHeight) {
-                        targetRatio = template.photoWidth / template.photoHeight;
-                    }
-                }
-            } catch (err) {
-                console.error("Error determining aspect ratio for toggle:", err);
-            }
-            
+            const targetRatio = getTemplatePhotoAspectRatio();
             activeCropper.setAspectRatio(isAspectLocked ? targetRatio : NaN);
-            
+
             const aspectText = document.getElementById('crop-aspect-text');
             const aspectIcon = document.querySelector('#btn-crop-aspect-toggle i');
             if (aspectText) {
@@ -18095,14 +19301,22 @@ function setupMobileSidebar() {
     const openSidebar = () => {
         sidebar.classList.add('open');
         overlay.classList.add('active');
+        toggleBtn.setAttribute('aria-expanded', 'true');
     };
 
     const closeSidebar = () => {
         sidebar.classList.remove('open');
         overlay.classList.remove('active');
+        toggleBtn.setAttribute('aria-expanded', 'false');
     };
 
-    toggleBtn.addEventListener('click', openSidebar);
+    toggleBtn.addEventListener('click', () => {
+        if (sidebar.classList.contains('open')) {
+            closeSidebar();
+        } else {
+            openSidebar();
+        }
+    });
     overlay.addEventListener('click', closeSidebar);
 
     // Close sidebar when clicking any navigation link
@@ -18324,6 +19538,149 @@ function updateHslSlidersUI(h, s, l) {
     }
 }
 
+function refreshNotificationsPopover() {
+    const dot = document.getElementById('header-notifications-dot');
+    const body = document.getElementById('notifications-popover-body');
+    const pendingCount = Number(
+        VSA_STATE.summaryMetrics?.pendingEmployees ??
+        VSA_STATE.analyticsOverview?.kpis?.pendingEmployees ??
+        (Array.isArray(VSA_STATE.employees) ? VSA_STATE.employees.filter(e => e.status === 'Pending').length : 0)
+    );
+    const expiredOrExpiring = Number(VSA_STATE.analyticsOverview?.kpis?.expiredOrExpiring || 0);
+    const alerts = Array.isArray(VSA_STATE.analyticsOverview?.alerts) ? VSA_STATE.analyticsOverview.alerts : [];
+    const totalSignals = pendingCount + expiredOrExpiring + alerts.length;
+
+    if (dot) {
+        dot.classList.toggle('hidden', totalSignals === 0);
+    }
+    if (!body) return;
+
+    body.innerHTML = '';
+    const items = [];
+
+    if (pendingCount > 0) {
+        items.push({
+            title: 'Pending Onboarding Submissions',
+            desc: `${pendingCount} guard profile${pendingCount > 1 ? 's' : ''} awaiting review.`,
+            action: () => {
+                const inboxBtn = document.getElementById('btn-header-inbox');
+                if (inboxBtn) inboxBtn.click();
+            }
+        });
+    }
+
+    if (expiredOrExpiring > 0) {
+        items.push({
+            title: 'ID Card Expiry Alerts',
+            desc: `${expiredOrExpiring} ID card${expiredOrExpiring > 1 ? 's' : ''} expiring or expired.`,
+            action: () => {
+                window.location.hash = 'id-cards';
+                if (typeof switchToView === 'function') switchToView('id-cards');
+            }
+        });
+    }
+
+    alerts.slice(0, 4).forEach((al) => {
+        items.push({
+            title: al.title || 'System Alert',
+            desc: al.desc || '',
+            action: () => {
+                if (al.empId && al.actionLabel === 'Renew ID' && typeof openCardRenewalModal === 'function') {
+                    openCardRenewalModal(al.empId);
+                } else if (al.empId) {
+                    window.location.hash = `emp-registration?mode=edit&id=${encodeURIComponent(al.empId)}`;
+                } else {
+                    window.location.hash = 'dashboard';
+                    if (typeof switchToView === 'function') switchToView('dashboard');
+                }
+            }
+        });
+    });
+
+    if (items.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'text-muted';
+        empty.style.cssText = 'margin: 0; padding: 14px 12px; font-size: 13px; text-align: center;';
+        empty.textContent = 'All personnel alerts and onboarding notifications are clear.';
+        body.appendChild(empty);
+        return;
+    }
+
+    const popover = document.getElementById('notifications-popover');
+    const bellBtn = document.getElementById('btn-header-notifications');
+
+    items.forEach((item) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'notifications-popover-item';
+        const titleEl = document.createElement('strong');
+        titleEl.style.fontWeight = '600';
+        titleEl.textContent = String(item.title);
+        const descEl = document.createElement('span');
+        descEl.className = 'text-muted';
+        descEl.textContent = String(item.desc);
+        btn.appendChild(titleEl);
+        if (item.desc) btn.appendChild(descEl);
+        btn.addEventListener('click', () => {
+            if (popover) popover.classList.add('hidden');
+            if (bellBtn) bellBtn.setAttribute('aria-expanded', 'false');
+            item.action();
+        });
+        body.appendChild(btn);
+    });
+}
+
+function setupNotificationsPopover() {
+    const bellBtn = document.getElementById('btn-header-notifications');
+    const popover = document.getElementById('notifications-popover');
+    const closeBtn = document.getElementById('btn-close-notifications-popover');
+    if (!bellBtn || !popover) return;
+
+    const closePopover = (restoreFocus = false) => {
+        if (popover.classList.contains('hidden')) return;
+        popover.classList.add('hidden');
+        bellBtn.setAttribute('aria-expanded', 'false');
+        if (restoreFocus) bellBtn.focus();
+    };
+
+    const openPopover = () => {
+        refreshNotificationsPopover();
+        popover.classList.remove('hidden');
+        bellBtn.setAttribute('aria-expanded', 'true');
+        if (closeBtn) closeBtn.focus();
+    };
+
+    bellBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (popover.classList.contains('hidden')) {
+            openPopover();
+        } else {
+            closePopover(false);
+        }
+    });
+
+    if (closeBtn) {
+        closeBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            closePopover(true);
+        });
+    }
+
+    document.addEventListener('click', (e) => {
+        if (!popover.classList.contains('hidden') && !popover.contains(e.target) && e.target !== bellBtn && !bellBtn.contains(e.target)) {
+            closePopover(false);
+        }
+    });
+
+    window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !popover.classList.contains('hidden')) {
+            closePopover(true);
+        }
+    });
+
+    refreshNotificationsPopover();
+}
+
 /* ==========================================================================
    10. ONBOARDING INBOX MODAL & LOGGING SYSTEM
    ========================================================================== */
@@ -18412,6 +19769,7 @@ function updateInboxBadgeCounter() {
             badge.classList.add('hidden');
         }
     }
+    if (typeof refreshNotificationsPopover === 'function') refreshNotificationsPopover();
 }
 
 // Approve ALL currently visible pending submissions in one click
@@ -18428,7 +19786,7 @@ async function approveAllPending() {
         return;
     }
 
-    const confirmed = confirm(`Approve all ${pendingList.length} pending submission${pendingList.length > 1 ? 's' : ''}? This will set all of them to Active status.`);
+    const confirmed = await vsaConfirm(`Approve all ${pendingList.length} pending submission${pendingList.length > 1 ? 's' : ''}? This will set all of them to Active status.`, { title: 'Approve All Pending', confirmText: 'Approve All' });
     if (!confirmed) return;
 
     const btn = document.getElementById('btn-approve-all');
@@ -18550,7 +19908,7 @@ function renderInboxPendingList() {
             const emp = VSA_STATE.employees.find(e => e.id === empId);
             if (!emp) return;
 
-            if (!confirm(`Approve onboarding profile for ${emp.name}?`)) return;
+            if (!await vsaConfirm(`Approve onboarding profile for ${emp.name}?`, { title: 'Approve Onboarding', confirmText: 'Approve' })) return;
 
             try {
                 emp.status = 'Active';
@@ -18579,7 +19937,7 @@ function renderInboxPendingList() {
     tbody.querySelectorAll('.btn-inbox-reject').forEach(btn => {
         btn.addEventListener('click', async () => {
             const empId = btn.getAttribute('data-id');
-            const reason = prompt("Enter the reason for rejecting this onboarding profile (this will be logged):");
+            const reason = await vsaPrompt("Enter the reason for rejecting this onboarding profile (this will be logged):", "", { title: 'Reject Onboarding Profile', confirmText: 'Reject & Log', danger: true, placeholder: 'Optional rejection reason...' });
             if (reason === null) return;
             
             const cleanReason = reason.trim() || "Details or photo did not meet requirements.";
@@ -18689,7 +20047,7 @@ function openOnboardingPreview(empId) {
     });
     
     newRejectBtn.addEventListener('click', async () => {
-        const reason = prompt("Enter the reason for rejecting this onboarding profile (this will be logged):");
+        const reason = await vsaPrompt("Enter the reason for rejecting this onboarding profile (this will be logged):", "", { title: 'Reject Onboarding Profile', confirmText: 'Reject & Log', danger: true, placeholder: 'Optional rejection reason...' });
         if (reason === null) return;
         const cleanReason = reason.trim() || "Details or photo did not meet requirements.";
         
@@ -18787,7 +20145,7 @@ function renderInboxRejectedList() {
     tbody.querySelectorAll('.btn-inbox-delete-log').forEach(btn => {
         btn.addEventListener('click', async () => {
             const empId = btn.getAttribute('data-id');
-            if (!confirm(`Permanently delete rejected log for guard ${empId}?`)) return;
+            if (!await vsaConfirm(`Permanently delete rejected log for guard ${empId}?`, { title: 'Delete Rejected Log', confirmText: 'Delete Permanently', danger: true })) return;
             
             try {
                 const row = btn.closest('tr');
@@ -19860,7 +21218,7 @@ async function quickUpdateCandidateStatus(empId, targetStatus) {
 
 async function quickDeleteCandidate(empId) {
     if (!empId) return;
-    if (!confirm(`Are you sure you want to permanently delete candidate ${empId}?`)) return;
+    if (!await vsaConfirm(`Are you sure you want to permanently delete candidate ${empId}?`, { title: 'Delete Candidate', confirmText: 'Delete', danger: true })) return;
 
     // 1. Optimistic removal from DOM in 80ms
     const row = document.querySelector(`tr[data-cand-id="${empId}"]`);
@@ -19899,7 +21257,7 @@ async function bulkApproveCurrentProject() {
         return;
     }
 
-    if (!confirm(`Bulk approve all ${pendingCandidates.length} pending candidate(s) to 'Active' status?`)) {
+    if (!await vsaConfirm(`Bulk approve all ${pendingCandidates.length} pending candidate(s) to 'Active' status?`, { title: 'Bulk Approve Candidates', confirmText: 'Approve All' })) {
         return;
     }
 
@@ -19943,7 +21301,7 @@ async function bulkRejectCurrentProject() {
         return;
     }
 
-    if (!confirm(`Bulk reject all ${pendingCandidates.length} pending candidate(s)?`)) {
+    if (!await vsaConfirm(`Bulk reject all ${pendingCandidates.length} pending candidate(s)?`, { title: 'Bulk Reject Candidates', confirmText: 'Reject All', danger: true })) {
         return;
     }
 
@@ -19987,7 +21345,7 @@ async function bulkDeleteCurrentProjectCandidates() {
         return;
     }
 
-    if (!confirm(`Permanently delete ${targetCandidates.length} rejected/inactive candidate record(s) from this deployment?`)) {
+    if (!await vsaConfirm(`Permanently delete ${targetCandidates.length} rejected/inactive candidate record(s) from this deployment?`, { title: 'Delete Rejected Candidates', confirmText: 'Delete All', danger: true })) {
         return;
     }
 
@@ -20165,8 +21523,9 @@ async function batchPrintProjectCards(projectId) {
     // Filter for approved / active guards
     let approvedGuards = candidates.filter(e => e.status === 'Active' || e.status === 'Approved');
     if (approvedGuards.length === 0) {
-        const proceedWithAll = confirm(
-            `None of the ${candidates.length} candidate(s) in this project are marked 'Active' (Approved) yet.\n\nWould you like to batch print ID badges for all ${candidates.length} registered candidates anyway?`
+        const proceedWithAll = await vsaConfirm(
+            `None of the ${candidates.length} candidate(s) in this project are marked 'Active' (Approved) yet.\n\nWould you like to batch print ID badges for all ${candidates.length} registered candidates anyway?`,
+            { title: 'Print Unapproved Candidates?', confirmText: 'Print Anyway' }
         );
         if (!proceedWithAll) return;
         approvedGuards = [...candidates];
@@ -20316,7 +21675,7 @@ function copyProjectLinkFromModal() {
     navigator.clipboard.writeText(fullUrl).then(() => {
         alert("Onboarding link copied to clipboard!");
     }).catch(() => {
-        prompt("Copy this onboarding link:", fullUrl);
+        vsaPrompt("Copy this onboarding link:", fullUrl, { title: 'Copy Onboarding Link', confirmText: 'Done', showCancel: false, readOnly: true });
     });
 }
 
@@ -20331,7 +21690,7 @@ function copyProjectLink(encodedUrl) {
     navigator.clipboard.writeText(url).then(() => {
         alert("Onboarding link copied to clipboard!");
     }).catch(() => {
-        prompt("Copy onboarding link:", url);
+        vsaPrompt("Copy onboarding link:", url, { title: 'Copy Onboarding Link', confirmText: 'Done', showCancel: false, readOnly: true });
     });
 }
 
@@ -20356,7 +21715,7 @@ async function deleteOrArchiveProject(projectId) {
     const project = (VSA_STATE.deploymentProjects || []).find(p => p.id === projectId);
     if (!project) return;
 
-    if (!confirm(`Are you sure you want to remove or archive "${project.name}"? If guards have registered under this project, it will be safely archived to preserve their records.`)) {
+    if (!await vsaConfirm(`Are you sure you want to remove or archive "${project.name}"? If guards have registered under this project, it will be safely archived to preserve their records.`, { title: 'Remove or Archive Project', confirmText: 'Archive / Remove', danger: true })) {
         return;
     }
 
@@ -20378,14 +21737,27 @@ async function deleteOrArchiveProject(projectId) {
 }
 
 /* ==========================================================================
-   PHASE 1 RBAC SESSION SYNC, USER MANAGEMENT & AUDIT LOG VIEWER
+   PHASE 1 & PHASE 8 RBAC SESSION SYNC, ROLES MATRIX, AUDIT & BULK JOB ADMIN
    ========================================================================== */
 (function initPhase1RbacController() {
+    const _auditState = { limit: 25, offset: 0, total: 0 };
+
     function hasClientPerm(perm) {
         const user = window.VSA_STATE?.currentUser;
-        if (!user || !Array.isArray(user.permissions)) return true;
+        if (!user || !Array.isArray(user.permissions)) return false;
         if (user.permissions.includes('*')) return true;
         return user.permissions.includes(perm);
+    }
+
+    function canViewBulkJobs() {
+        return hasClientPerm('cards:generate') || hasClientPerm('cards:print') || hasClientPerm('audit:read');
+    }
+
+    function setRbacStatus(message, isError = false) {
+        const el = document.getElementById('rbac-admin-status');
+        if (!el) return;
+        el.textContent = message || '';
+        el.style.color = isError ? '#f87171' : '#34d399';
     }
 
     function applyUiPermissionGuards(user) {
@@ -20398,15 +21770,23 @@ async function deleteOrArchiveProject(projectId) {
             curBadge.textContent = user.canonicalRole;
         }
 
-        const adminPanel = document.getElementById('rbac-admin-panel');
-        const usersCard = document.getElementById('rbac-users-card');
-        const auditCard = document.getElementById('rbac-audit-card');
         const canUsers = hasClientPerm('users:manage');
         const canAudit = hasClientPerm('audit:read');
+        const canBulk = canViewBulkJobs();
 
-        if (adminPanel) adminPanel.classList.toggle('hidden', !(canUsers || canAudit));
+        const adminPanel = document.getElementById('rbac-admin-panel');
+        const usersCard = document.getElementById('rbac-users-card');
+        const rolesCard = document.getElementById('rbac-roles-card');
+        const auditCard = document.getElementById('rbac-audit-card');
+        const bulkCard = document.getElementById('rbac-bulk-jobs-card');
+        const dashBulkBtn = document.getElementById('btn-dash-bulk-jobs');
+
+        if (adminPanel) adminPanel.classList.toggle('hidden', !(canUsers || canAudit || canBulk));
         if (usersCard) usersCard.classList.toggle('hidden', !canUsers);
+        if (rolesCard) rolesCard.classList.toggle('hidden', !canUsers);
         if (auditCard) auditCard.classList.toggle('hidden', !canAudit);
+        if (bulkCard) bulkCard.classList.toggle('hidden', !canBulk);
+        if (dashBulkBtn) dashBulkBtn.classList.toggle('hidden', !canBulk);
 
         const backupBtn = document.getElementById('btn-backup-download');
         const importInput = document.getElementById('file-backup-import')?.closest('.backup-import-container');
@@ -20415,6 +21795,12 @@ async function deleteOrArchiveProject(projectId) {
 
         const geminiCard = document.getElementById('settings-gemini-api-key')?.closest('.settings-card');
         if (geminiCard) geminiCard.classList.toggle('hidden', !hasClientPerm('settings:write') && !hasClientPerm('ai:use'));
+
+        const canWriteClass = hasClientPerm('classifications:write');
+        ['form-add-dept', 'form-add-desig', 'form-add-type', 'btn-audit-depts'].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) el.classList.toggle('hidden', !canWriteClass);
+        });
     }
 
     async function loadRbacUsers() {
@@ -20427,21 +21813,21 @@ async function deleteOrArchiveProject(projectId) {
             const users = Array.isArray(data.users) ? data.users : [];
             const roles = ['SUPER_ADMIN', 'ADMIN', 'HR', 'ID_CARD_OPERATOR', 'VIEWER'];
             tbody.innerHTML = users.map(u => {
-                const safeEmail = typeof escapeHtml === 'function' ? escapeHtml(u.email || '') : String(u.email || '');
-                const safeName = typeof escapeHtml === 'function' ? escapeHtml(u.name || '') : String(u.name || '');
+                const safeEmail = escapeHtml(u.email || '');
+                const safeName = escapeHtml(u.name || '');
                 const isActive = u.active !== false;
                 const optionsHtml = roles.map(r => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${r}</option>`).join('');
                 return `
                     <tr>
                         <td><strong>${safeName || safeEmail}</strong><br><small class="text-muted">${safeEmail}</small></td>
                         <td>
-                            <select class="settings-field-input rbac-role-select" data-user-id="${String(u.id)}" aria-label="Change role for ${safeEmail}" style="min-height: 44px; padding: 6px 10px; font-size: 12px;">
+                            <select class="settings-field-input rbac-role-select" data-user-id="${String(u.id)}" aria-label="Change role for ${safeEmail}" style="min-height: 46px; box-sizing: border-box; padding: 6px 10px; font-size: 12px;">
                                 ${optionsHtml}
                             </select>
                         </td>
                         <td><span class="badge ${isActive ? 'badge-success' : 'badge-danger'}">${isActive ? 'Active' : 'Disabled'}</span></td>
                         <td>
-                            <button type="button" class="btn btn-secondary rbac-toggle-status-btn" data-user-id="${String(u.id)}" data-next-active="${isActive ? 'false' : 'true'}" style="min-height: 44px; font-size: 12px;">
+                            <button type="button" class="btn btn-secondary rbac-toggle-status-btn" data-user-id="${String(u.id)}" data-next-active="${isActive ? 'false' : 'true'}" style="min-height: 46px; box-sizing: border-box; font-size: 12px;">
                                 ${isActive ? 'Disable' : 'Enable'}
                             </button>
                         </td>
@@ -20453,26 +21839,142 @@ async function deleteOrArchiveProject(projectId) {
         }
     }
 
-    async function loadAuditLogs() {
+    async function loadRbacRoles() {
+        const container = document.getElementById('rbac-roles-container');
+        if (!container || !hasClientPerm('users:manage')) return;
+        try {
+            const res = await fetch('/api/roles');
+            if (!res.ok) return;
+            const data = await res.json();
+            const roles = Array.isArray(data.roles) ? data.roles : [];
+            container.innerHTML = roles.map((r) => {
+                const perms = Array.isArray(r.permissions) ? r.permissions : [];
+                return `
+                    <div style="border: 1px solid var(--vs-border-subtle); border-radius: 8px; padding: 12px; background: var(--vs-surface-2);">
+                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                            <strong style="font-size: 13px; color: var(--vs-text-primary);">${escapeHtml(r.name)}</strong>
+                            <span class="badge badge-subtle" style="font-size: 11px;">${perms.includes('*') ? 'ALL PERMISSIONS (*)' : `${perms.length} permissions`}</span>
+                        </div>
+                        <p class="text-muted" style="font-size: 12px; margin: 4px 0 8px;">${escapeHtml(r.description || '')}</p>
+                        <div style="display: flex; flex-wrap: wrap; gap: 4px;">
+                            ${perms.map((p) => `<span class="badge badge-gold" style="font-size: 10px; padding: 2px 6px;">${escapeHtml(p)}</span>`).join('')}
+                        </div>
+                    </div>
+                `;
+            }).join('') || '<p class="text-muted">No roles configured.</p>';
+        } catch (err) {
+            console.warn('Could not load RBAC roles matrix:', err);
+        }
+    }
+
+    async function loadAuditLogs(requestedOffset) {
         const tbody = document.getElementById('rbac-audit-tbody');
         if (!tbody || !hasClientPerm('audit:read')) return;
+        if (typeof requestedOffset === 'number' && !Number.isNaN(requestedOffset)) {
+            _auditState.offset = Math.max(0, requestedOffset);
+        }
+        const actionSel = document.getElementById('audit-filter-action');
+        const searchInp = document.getElementById('audit-filter-search');
+        const actionVal = actionSel ? actionSel.value.trim() : '';
+        const searchVal = searchInp ? searchInp.value.trim() : '';
+
+        const qs = new URLSearchParams({
+            limit: String(_auditState.limit),
+            offset: String(_auditState.offset)
+        });
+        if (actionVal) qs.set('action', actionVal);
+        if (searchVal) qs.set('search', searchVal);
+
         try {
-            const res = await fetch('/api/audit-logs?limit=40');
+            const res = await fetch(`/api/audit-logs?${qs.toString()}`);
             if (!res.ok) return;
             const data = await res.json();
             const logs = Array.isArray(data.logs) ? data.logs : [];
-            const esc = typeof escapeHtml === 'function' ? escapeHtml : (v => String(v || '').replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c])));
+            const total = Number(data.total ?? logs.length);
+            _auditState.total = total;
+
+            if (actionSel && Array.isArray(data.availableActions)) {
+                const prevAction = actionSel.value;
+                actionSel.innerHTML = '<option value="">All Actions</option>' +
+                    data.availableActions.map((act) => `<option value="${escapeHtml(act)}">${escapeHtml(act)}</option>`).join('');
+                if (prevAction && data.availableActions.includes(prevAction)) {
+                    actionSel.value = prevAction;
+                }
+            }
+
             tbody.innerHTML = logs.map(l => `
                 <tr>
-                    <td style="white-space: nowrap; font-size: 11px;">${esc(String(l.timestamp || '').slice(0, 19).replace('T', ' '))}</td>
-                    <td style="font-size: 12px;">${esc(l.admin_email || '')}<br><small class="text-muted">${esc(l.actor_role || '')}</small></td>
-                    <td><span class="badge badge-gold" style="font-size: 11px;">${esc(l.action || '')}</span></td>
-                    <td style="font-size: 12px;">${esc(l.details || '')}</td>
+                    <td style="white-space: nowrap; font-size: 11px;">${escapeHtml(String(l.timestamp || '').slice(0, 19).replace('T', ' '))}</td>
+                    <td style="font-size: 12px;">${escapeHtml(l.admin_email || '')}<br><small class="text-muted">${escapeHtml(l.actor_role || '')}</small></td>
+                    <td><span class="badge badge-gold" style="font-size: 11px;">${escapeHtml(l.action || '')}</span></td>
+                    <td style="font-size: 12px;">${escapeHtml(l.details || '')}</td>
                 </tr>
-            `).join('') || '<tr><td colspan="4" class="text-muted">No audit events recorded yet.</td></tr>';
+            `).join('') || '<tr><td colspan="4" class="text-muted">No matching audit events recorded.</td></tr>';
+
+            const infoEl = document.getElementById('audit-page-info');
+            const prevBtn = document.getElementById('btn-audit-prev');
+            const nextBtn = document.getElementById('btn-audit-next');
+            const startNum = total > 0 && logs.length > 0 ? _auditState.offset + 1 : 0;
+            const endNum = _auditState.offset + logs.length;
+            if (infoEl) infoEl.textContent = total > 0 ? `Showing ${startNum}–${endNum} of ${total} events` : '0 events';
+            if (prevBtn) prevBtn.disabled = _auditState.offset <= 0;
+            if (nextBtn) nextBtn.disabled = (_auditState.offset + _auditState.limit) >= total;
         } catch (err) {
             console.warn('Could not load audit logs:', err);
         }
+    }
+
+    async function loadAdminBulkJobs() {
+        const listEl = document.getElementById('admin-bulk-jobs-list');
+        if (!listEl || !canViewBulkJobs()) return;
+        const statusFilter = document.getElementById('admin-bulk-filter-status')?.value?.trim() || '';
+        const qs = new URLSearchParams({ limit: '25' });
+        if (statusFilter) qs.set('status', statusFilter);
+
+        try {
+            const res = await fetch(`/api/bulk-jobs?${qs.toString()}`);
+            if (!res.ok) return;
+            const data = await res.json();
+            const jobs = Array.isArray(data.jobs) ? data.jobs : [];
+            if (jobs.length === 0) {
+                listEl.innerHTML = '<p class="text-muted" style="font-size: 12px;">No matching bulk print jobs found.</p>';
+                return;
+            }
+            const canPrint = hasClientPerm('cards:print');
+            listEl.innerHTML = jobs.map((j) => {
+                const badgeClass = j.status === 'COMPLETED' ? 'badge-success' : (j.status === 'COMPLETED_WITH_ERRORS' ? 'badge-pending' : (j.status === 'FAILED' ? 'badge-danger' : 'badge-gold'));
+                const failSummary = Array.isArray(j.failures) && j.failures.length > 0
+                    ? `<div style="font-size: 11px; color: #f87171; margin-top: 4px;">Errors: ${j.failures.slice(0, 3).map((f) => escapeHtml(`${f.employeeId}: ${(f.reasons || []).join('/')}`)).join('; ')}</div>`
+                    : '';
+                const dlBtn = (j.downloadable && canPrint)
+                    ? `<button type="button" class="btn btn-primary admin-bulk-dl-btn" data-job-id="${escapeHtml(j.id)}" data-filename="${escapeHtml(j.artifactFilename || '')}" style="min-height: 46px; box-sizing: border-box; font-size: 12px; margin-top: 8px;">Download Vector PDF</button>`
+                    : '';
+                return `
+                    <div style="border: 1px solid var(--vs-border-subtle); border-radius: 8px; padding: 12px; background: var(--vs-surface-2);">
+                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                            <strong style="font-size: 13px; color: var(--vs-text-primary);">${escapeHtml(j.id)} &bull; ${escapeHtml(j.outputMode || 'a4-sheet')}</strong>
+                            <span class="badge ${badgeClass}" style="font-size: 11px;">${escapeHtml(j.status)} (${j.progressPercent || 0}%)</span>
+                        </div>
+                        <div class="text-muted" style="font-size: 12px; margin-top: 4px;">
+                            By <strong>${escapeHtml(j.createdBy || 'system')}</strong> &bull; Succeeded: <strong>${j.succeededItems || 0}</strong> / ${j.totalItems || 0} &bull; Failed: <strong>${j.failedItems || 0}</strong>
+                        </div>
+                        ${failSummary}
+                        ${dlBtn}
+                    </div>
+                `;
+            }).join('');
+        } catch (err) {
+            console.warn('Could not load admin bulk jobs:', err);
+        }
+    }
+
+    function refreshAdminConsoleFeeds() {
+        if (hasClientPerm('users:manage')) {
+            loadRbacUsers();
+            loadRbacRoles();
+        }
+        if (hasClientPerm('audit:read')) loadAuditLogs(0);
+        if (canViewBulkJobs()) loadAdminBulkJobs();
     }
 
     async function syncCurrentSession() {
@@ -20491,12 +21993,17 @@ async function deleteOrArchiveProject(projectId) {
                 } catch (_) {}
                 if (typeof updateUserHeader === 'function') updateUserHeader();
                 applyUiPermissionGuards(data.user);
-                if (hasClientPerm('users:manage')) loadRbacUsers();
-                if (hasClientPerm('audit:read')) loadAuditLogs();
+                refreshAdminConsoleFeeds();
             }
         } catch (err) {
             console.warn('Session RBAC sync skipped:', err);
         }
+    }
+
+    if (typeof window !== 'undefined') {
+        window.refreshDashboardAnalytics = refreshDashboardAnalytics;
+        window.refreshAdminConsoleFeeds = refreshAdminConsoleFeeds;
+        window.hasClientPerm = hasClientPerm;
     }
 
     document.addEventListener('DOMContentLoaded', () => {
@@ -20518,14 +22025,15 @@ async function deleteOrArchiveProject(projectId) {
                     });
                     const payload = await res.json().catch(() => ({}));
                     if (!res.ok) {
-                        alert(payload.error || 'Failed to create user account.');
+                        setRbacStatus(payload.error || 'Failed to create user account.', true);
                         return;
                     }
                     createForm.reset();
+                    setRbacStatus(`Created ${role} account for ${email}.`);
                     loadRbacUsers();
-                    loadAuditLogs();
+                    loadAuditLogs(0);
                 } catch (err) {
-                    alert('Network error creating user: ' + err.message);
+                    setRbacStatus('Network error creating user: ' + err.message, true);
                 }
             });
         }
@@ -20543,11 +22051,12 @@ async function deleteOrArchiveProject(projectId) {
                 });
                 const payload = await res.json().catch(() => ({}));
                 if (!res.ok) {
-                    alert(payload.error || 'Failed to update role.');
+                    setRbacStatus(payload.error || 'Failed to update role.', true);
                     loadRbacUsers();
                     return;
                 }
-                loadAuditLogs();
+                setRbacStatus(`Updated role to ${sel.value}.`);
+                loadAuditLogs(0);
             });
 
             usersTbody.addEventListener('click', async (e) => {
@@ -20562,20 +22071,59 @@ async function deleteOrArchiveProject(projectId) {
                 });
                 const payload = await res.json().catch(() => ({}));
                 if (!res.ok) {
-                    alert(payload.error || 'Failed to update account status.');
+                    setRbacStatus(payload.error || 'Failed to update account status.', true);
                     return;
                 }
-                loadAuditLogs();
+                setRbacStatus(`Account ${nextActive ? 'enabled' : 'disabled'} cleanly.`);
+                loadAuditLogs(0);
                 loadRbacUsers();
             });
         }
 
         const refreshAuditBtn = document.getElementById('btn-refresh-audit-logs');
         if (refreshAuditBtn) {
-            refreshAuditBtn.addEventListener('click', loadAuditLogs);
+            refreshAuditBtn.addEventListener('click', () => loadAuditLogs());
+        }
+        const auditActionSel = document.getElementById('audit-filter-action');
+        if (auditActionSel) {
+            auditActionSel.addEventListener('change', () => loadAuditLogs(0));
+        }
+        const auditSearchInp = document.getElementById('audit-filter-search');
+        if (auditSearchInp) {
+            auditSearchInp.addEventListener('input', debounce(() => loadAuditLogs(0), 250));
+        }
+        const auditPrevBtn = document.getElementById('btn-audit-prev');
+        if (auditPrevBtn) {
+            auditPrevBtn.addEventListener('click', () => loadAuditLogs(Math.max(0, _auditState.offset - _auditState.limit)));
+        }
+        const auditNextBtn = document.getElementById('btn-audit-next');
+        if (auditNextBtn) {
+            auditNextBtn.addEventListener('click', () => loadAuditLogs(_auditState.offset + _auditState.limit));
+        }
+
+        const bulkFilterSel = document.getElementById('admin-bulk-filter-status');
+        if (bulkFilterSel) {
+            bulkFilterSel.addEventListener('change', loadAdminBulkJobs);
+        }
+        const bulkRefreshBtn = document.getElementById('btn-refresh-admin-bulk-jobs');
+        if (bulkRefreshBtn) {
+            bulkRefreshBtn.addEventListener('click', loadAdminBulkJobs);
+        }
+        const adminBulkList = document.getElementById('admin-bulk-jobs-list');
+        if (adminBulkList) {
+            adminBulkList.addEventListener('click', (e) => {
+                const btn = e.target.closest('.admin-bulk-dl-btn');
+                if (!btn) return;
+                const jobId = btn.getAttribute('data-job-id');
+                const filename = btn.getAttribute('data-filename');
+                if (jobId && typeof downloadBulkJobPdf === 'function') {
+                    downloadBulkJobPdf(jobId, filename);
+                }
+            });
         }
     });
 })();
+
 
 
 

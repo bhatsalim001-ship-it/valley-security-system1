@@ -1,11 +1,11 @@
 /**
  * Valley Security System (VSA) - Service Worker
- * Phase 11: Offline PWA Capabilities, Asset Resilience & Cache Sentinel
+ * Phase 9 (P9-01): Strict Sensitive-API Exclusion & Stale-While-Revalidate Static Strategy
  */
 
-const CACHE_NAME = 'vsa-cache-v8';
+const CACHE_NAME = 'vsa-cache-v9';
 
-// Critical core application shell assets to pre-cache on install
+// Critical public application shell assets to pre-cache on install
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
@@ -20,30 +20,42 @@ const PRECACHE_ASSETS = [
   '/manifest.json'
 ];
 
-// Secondary static assets to lazily cache on first request
+// Static asset extensions & directories eligible for stale-while-revalidate caching
 const STATIC_EXTENSIONS = [
   '.css', '.js', '.png', '.jpg', '.jpeg', '.svg', '.webp', '.ico',
   '.woff', '.woff2', '.ttf', '.eot'
 ];
 
-// Read-only public/classification endpoints eligible for cache fallback (excludes /api/settings & PII)
+// Strict allowlist of non-sensitive public configuration APIs eligible for offline cache fallback
 const CACHEABLE_API_PREFIXES = [
   '/api/firm-config',
   '/api/public/classifications'
 ];
 
+function isSensitiveEndpoint(pathname) {
+  if (pathname === '/storage' || pathname.startsWith('/storage/')) {
+    return true;
+  }
+  if (pathname.startsWith('/api/')) {
+    const isAllowed = CACHEABLE_API_PREFIXES.some(
+      (prefix) => pathname === prefix || pathname.startsWith(prefix + '/') || pathname.startsWith(prefix + '?')
+    );
+    return !isAllowed;
+  }
+  return false;
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(async (cache) => {
-      // Use individual caching to prevent one 401/404 from failing the entire service worker installation
       const cachePromises = PRECACHE_ASSETS.map(async (url) => {
         try {
           const response = await fetch(url, { cache: 'no-cache' });
           if (response && response.status === 200) {
             await cache.put(url, response);
           }
-        } catch (err) {
-          // Non-blocking: will be cached on first successful access
+        } catch (_) {
+          // Non-blocking: populated on subsequent navigation
         }
       });
       await Promise.all(cachePromises);
@@ -74,57 +86,44 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Pass non-GET requests to network directly
+  // 2. Never cache non-GET mutating requests
   if (request.method !== 'GET') {
     event.respondWith(
-      fetch(request).catch(() => {
-        return new Response(
-          JSON.stringify({
-            offline: true,
-            error: 'Network unavailable. Changes cannot be synchronized offline.'
-          }),
-          {
-            status: 503,
-            headers: { 'Content-Type': 'application/json' }
-          }
-        );
-      })
+      fetch(request).catch(() => new Response(
+        JSON.stringify({
+          offline: true,
+          error: 'Network unavailable. Changes cannot be synchronized offline.'
+        }),
+        { status: 503, headers: { 'Content-Type': 'application/json' } }
+      ))
     );
     return;
   }
 
-  // 3. Navigation requests (HTML documents) -> Network-First with Cache Fallback, then /offline.html
-  const isNavigation = request.mode === 'navigate' || 
-    (request.headers.get('accept') && request.headers.get('accept').includes('text/html'));
-
-  if (isNavigation) {
+  // 3. STRICT NEVER-CACHE GUARD: Sensitive APIs, PII, Documents, Settings, Audit Logs, Storage
+  if (isSensitiveEndpoint(url.pathname)) {
     event.respondWith(
-      fetch(request)
-        .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            const clone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+      fetch(request, { cache: 'no-store' }).catch(() => new Response(
+        JSON.stringify({
+          offline: true,
+          error: 'Network unavailable. Sensitive endpoints are never served from cache.'
+        }),
+        {
+          status: 503,
+          headers: {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store'
           }
-          return networkResponse;
-        })
-        .catch(async () => {
-          const cachedResponse = await caches.match(request);
-          if (cachedResponse) {
-            return cachedResponse;
-          }
-          // Fallback to offline page
-          const offlinePage = await caches.match('/offline.html');
-          return offlinePage || new Response('Offline - Valley Security System', {
-            status: 503,
-            headers: { 'Content-Type': 'text/plain' }
-          });
-        })
+        }
+      ))
     );
     return;
   }
 
-  // 4. Cacheable API endpoints -> Network-First with Stale Fallback
-  const isCacheableApi = CACHEABLE_API_PREFIXES.some(prefix => url.pathname.startsWith(prefix));
+  // 4. Explicitly cacheable public configuration APIs -> Network-First with Cache Fallback
+  const isCacheableApi = CACHEABLE_API_PREFIXES.some(
+    (prefix) => url.pathname === prefix || url.pathname.startsWith(prefix + '/')
+  );
   if (isCacheableApi) {
     event.respondWith(
       fetch(request)
@@ -139,7 +138,7 @@ self.addEventListener('fetch', (event) => {
           const cachedResponse = await caches.match(request);
           if (cachedResponse) return cachedResponse;
           return new Response(
-            JSON.stringify({ error: 'Network offline and no cached data available.' }),
+            JSON.stringify({ error: 'Network offline and no cached configuration available.' }),
             { status: 503, headers: { 'Content-Type': 'application/json' } }
           );
         })
@@ -147,41 +146,64 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 5. Static Assets (CSS, JS, Fonts, Images) -> Cache-First with Network Fallback
-  const isStaticAsset = STATIC_EXTENSIONS.some(ext => url.pathname.endsWith(ext)) ||
+  // 5. Navigation requests (HTML shell pages) -> Network-First with Cache Fallback -> /offline.html
+  const isNavigation = request.mode === 'navigate' ||
+    (request.headers.get('accept') && request.headers.get('accept').includes('text/html'));
+
+  if (isNavigation) {
+    event.respondWith(
+      fetch(request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200 && PRECACHE_ASSETS.includes(url.pathname)) {
+            const clone = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          }
+          return networkResponse;
+        })
+        .catch(async () => {
+          const cachedResponse = await caches.match(request);
+          if (cachedResponse) return cachedResponse;
+          const offlinePage = await caches.match('/offline.html');
+          return offlinePage || new Response('Offline - Valley Security System', {
+            status: 503,
+            headers: { 'Content-Type': 'text/plain' }
+          });
+        })
+    );
+    return;
+  }
+
+  // 6. Static Assets (CSS, JS, Fonts, Images) -> Stale-While-Revalidate
+  const isStaticAsset = STATIC_EXTENSIONS.some((ext) => url.pathname.endsWith(ext)) ||
     url.pathname.startsWith('/fonts/') ||
     url.pathname.startsWith('/lib/') ||
     url.pathname.startsWith('/img/');
 
   if (isStaticAsset) {
     event.respondWith(
-      caches.match(request).then((cachedResponse) => {
+      caches.open(CACHE_NAME).then(async (cache) => {
+        const cachedResponse = await cache.match(request);
+        const networkPromise = fetch(request)
+          .then((networkResponse) => {
+            if (networkResponse && networkResponse.status === 200) {
+              cache.put(request, networkResponse.clone());
+            }
+            return networkResponse;
+          })
+          .catch(() => null);
+
         if (cachedResponse) {
-          // Revalidate in background for CSS and JS
-          if (url.pathname.endsWith('.css') || url.pathname.endsWith('.js')) {
-            fetch(request).then((networkResponse) => {
-              if (networkResponse && networkResponse.status === 200) {
-                caches.open(CACHE_NAME).then((cache) => cache.put(request, networkResponse));
-              }
-            }).catch(() => {});
-          }
+          event.waitUntil(networkPromise);
           return cachedResponse;
         }
 
-        return fetch(request).then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            const clone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-          }
-          return networkResponse;
-        });
+        const fresh = await networkPromise;
+        return fresh || new Response('Asset unavailable offline.', { status: 503 });
       })
     );
     return;
   }
 
-  // 6. Default fetch strategy: Network with Cache Fallback
-  event.respondWith(
-    fetch(request).catch(() => caches.match(request))
-  );
+  // 7. Default for remaining non-static requests: network-only (no blind caching)
+  event.respondWith(fetch(request));
 });
