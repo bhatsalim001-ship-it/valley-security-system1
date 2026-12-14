@@ -2458,7 +2458,7 @@
                                             <div id="tpl-gemini-key-drawer" class="studio-gemini-drawer">
                                                 <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap;">
                                                     <div style="position: relative; flex: 1; min-width: 200px;">
-                                                        <input type="password" id="tpl-gemini-api-key" class="form-control" placeholder="Paste Gemini API Key (e.g. AIzaSy... or AQ...)" autocomplete="off" style="padding-right: 38px; font-family: monospace; font-size: 12px; height: 38px;">
+                                                        <input type="password" id="tpl-gemini-api-key" name="vsa_tpl_gemini_token" class="form-control" placeholder="Paste Gemini API Key (e.g. AIzaSy... or AQ...)" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" style="padding-right: 38px; font-family: monospace; font-size: 12px; height: 38px;">
                                                         <button type="button" id="btn-toggle-gemini-key-vis" title="Toggle visibility" aria-label="Toggle Gemini API Key visibility" style="position: absolute; right: 6px; top: 50%; transform: translateY(-50%); background: none; border: none; color: #94a3b8; cursor: pointer; padding: 4px; display: flex; align-items: center; min-width: 28px; min-height: 28px;">
                                                             <i data-lucide="eye" id="icon-gemini-eye" style="width: 15px; height: 15px;"></i>
                                                         </button>
@@ -3350,7 +3350,7 @@
                                 <div class="settings-field">
                                     <label class="settings-field-label" for="settings-gemini-api-key">Configured API Key</label>
                                     <div style="position: relative; display: flex; align-items: center;">
-                                        <input type="password" id="settings-gemini-api-key" class="settings-field-input" placeholder="Enter Gemini API Key (e.g. AIzaSy... or AQ...)" autocomplete="off" style="padding-right: 40px; font-family: monospace; font-size: 12px;">
+                                        <input type="password" id="settings-gemini-api-key" name="vsa_settings_gemini_token" class="settings-field-input" placeholder="Enter Gemini API Key (e.g. AIzaSy... or AQ...)" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" style="padding-right: 40px; font-family: monospace; font-size: 12px;">
                                         <button type="button" id="btn-settings-toggle-gemini-vis" style="position: absolute; right: 10px; background: none; border: none; color: #94a3b8; cursor: pointer; padding: 4px; display: flex; align-items: center;" title="Toggle visibility" aria-label="Toggle settings Gemini API key visibility">
                                             <i data-lucide="eye" id="icon-settings-gemini-eye" style="width: 16px; height: 16px;"></i>
                                         </button>
@@ -3504,12 +3504,13 @@
                                 </div>
                                 <div class="settings-field">
                                     <label class="settings-field-label" for="rbac-new-role">Role</label>
-                                    <select id="rbac-new-role" class="settings-field-input" style="min-height: 46px; box-sizing: border-box;">
-                                        <option value="ADMIN">ADMIN</option>
-                                        <option value="HR">HR</option>
-                                        <option value="ID_CARD_OPERATOR">ID_CARD_OPERATOR</option>
-                                        <option value="VIEWER" selected>VIEWER</option>
-                                        <option value="SUPER_ADMIN">SUPER_ADMIN</option>
+                                    <select id="rbac-new-role" class="settings-field-input" required style="min-height: 46px; box-sizing: border-box;">
+                                        <option value="" disabled selected>Select access role...</option>
+                                        <option value="ADMIN">ADMIN (Full Operations Manager)</option>
+                                        <option value="ID_CARD_OPERATOR">ID_CARD_OPERATOR (Templates & Cards)</option>
+                                        <option value="HR">HR (Employees & Onboarding)</option>
+                                        <option value="VIEWER">VIEWER (Read-Only)</option>
+                                        <option value="SUPER_ADMIN">SUPER_ADMIN (System Owner)</option>
                                     </select>
                                 </div>
                                 <button type="submit" class="btn btn-primary" style="min-height: 46px; box-sizing: border-box;">

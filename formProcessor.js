@@ -138,7 +138,8 @@ function dataUrlToBuffer(dataUrl) {
  * and cleans the cropped images.
  */
 async function processRegistrationForm(base64Image, apiKey) {
-    if (!apiKey) {
+    const cleanKey = typeof apiKey === 'string' ? apiKey.trim().replace(/^["']+|["']+$/g, '').trim() : '';
+    if (!cleanKey) {
         throw new Error('Gemini API Key is not configured on the server.');
     }
 
@@ -147,8 +148,8 @@ async function processRegistrationForm(base64Image, apiKey) {
     const width = metadata.width;
     const height = metadata.height;
 
-    // 1. Send the image to Gemini (primary: gemini-3.8-flash, fallback: gemini-2.5-flash)
-    const genAI = new GoogleGenerativeAI(apiKey);
+    // 1. Send the image to Gemini (primary: gemini-3.8-flash, fallback: gemini-4-hydrogen / gemini-2.5-flash)
+    const genAI = new GoogleGenerativeAI(cleanKey);
     const primaryModel = (process.env.GEMINI_MODEL || 'gemini-3.8-flash').trim();
     const fallbackModel = 'gemini-2.5-flash';
     let model = genAI.getGenerativeModel({ model: primaryModel });
@@ -203,6 +204,8 @@ Do not include markdown code block tags. Return only the raw JSON.`;
     } catch (err) {
         const isTransientFailure = err.message && (
             err.message.includes('503') ||
+            err.message.includes('429') ||
+            err.message.includes('Quota exceeded') ||
             err.message.includes('high demand') ||
             err.message.includes('overloaded') ||
             err.message.includes('ResourceExhausted') ||
@@ -212,8 +215,13 @@ Do not include markdown code block tags. Return only the raw JSON.`;
         );
         if (isTransientFailure && primaryModel !== fallbackModel) {
             console.warn(`[Form Scanner] Primary model ${primaryModel} transient failure. Auto-falling back to ${fallbackModel}...`);
-            const fallbackGenModel = genAI.getGenerativeModel({ model: fallbackModel });
-            result = await fallbackGenModel.generateContent([...imageParts, prompt]);
+            try {
+                const modernFb = genAI.getGenerativeModel({ model: 'gemini-4-hydrogen' });
+                result = await modernFb.generateContent([...imageParts, prompt]);
+            } catch (_) {
+                const fallbackGenModel = genAI.getGenerativeModel({ model: fallbackModel });
+                result = await fallbackGenModel.generateContent([...imageParts, prompt]);
+            }
         } else {
             throw err;
         }

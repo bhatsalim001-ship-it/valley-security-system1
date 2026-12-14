@@ -6616,27 +6616,37 @@ body::before {
     background-size: 18px 18px;
     display: flex;
     flex-direction: column;
-    justify-content: center;
-    align-items: center;
+    justify-content: safe center;
+    align-items: safe center;
     padding: 32px 24px;
     min-height: 480px;
+    max-width: 100%;
     overflow: auto;
     position: relative;
+}
+
+.studio-canvas-stage .printable-id-card,
+.studio-canvas-stage .visual-id-card-render-wrapper {
+    width: max-content;
+    min-width: 100%;
+    justify-content: safe center;
 }
 
 .studio-live-preview-container {
     display: flex;
     gap: 20px;
     flex-wrap: wrap;
-    justify-content: center;
+    justify-content: safe center;
     align-items: center;
     width: 100%;
+    overflow-x: auto;
 }
 
 .studio-live-preview-container .id-card-portrait,
 .studio-live-preview-container .id-card-horizontal,
 .studio-canvas-stage .id-card-portrait,
 .studio-canvas-stage .id-card-horizontal {
+    flex-shrink: 0;
     box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.1);
     transition: transform 0.25s ease, box-shadow 0.25s ease;
 }

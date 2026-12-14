@@ -2953,16 +2953,38 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
 
     if (!emp) return '';
     
-    // Synchronize visual layout element properties to template root
-    if (template && template.layouts && typeof syncVisualPropertiesToRoot === 'function') {
+    const orient = (template && template.layout) || 'horizontal';
+    const activeLayout = template && template.layouts ? template.layouts[orient] : null;
+    const hasUiceElements = Boolean(activeLayout && Array.isArray(activeLayout.elements) && activeLayout.elements.length > 0);
+    const isClassicRender = !hasUiceElements || template.renderMode === 'classic' || activeLayout.isAutoSynthesized === true;
+
+    // Synchronize visual layout element properties only for genuine user-edited UICE layouts
+    if (!isClassicRender && typeof syncVisualPropertiesToRoot === 'function') {
         syncVisualPropertiesToRoot(template);
     }
 
-    // If template has modern UICE layout nodes, render with UICE canvas engine
-    if (template && template.layouts && typeof generateUiceCardHtml === 'function') {
-        const orient = template.layout || 'horizontal';
-        if (template.layouts[orient] && Array.isArray(template.layouts[orient].elements) && template.layouts[orient].elements.length > 0) {
-            return generateUiceCardHtml(emp, template.layouts[orient], template, validityYears, issueDate, side);
+    // If template has modern UICE layout nodes, render with UICE canvas engine (always use UICE back face for duplex/back)
+    if (template && template.layouts && typeof generateUiceCardHtml === 'function' && hasUiceElements) {
+        if (!isClassicRender) {
+            return generateUiceCardHtml(emp, activeLayout, template, validityYears, issueDate, side);
+        }
+        if (side === 'back') {
+            return generateUiceCardHtml(emp, activeLayout, template, validityYears, issueDate, 'back');
+        }
+        if (side === 'duplex') {
+            const frontHtml = generateIdCardHtml(emp, template, validityYears, issueDate, 'front');
+            const backHtml = generateUiceCardHtml(emp, activeLayout, template, validityYears, issueDate, 'back');
+            return `
+                <div class="visual-id-card-render-wrapper uice-duplex-wrapper" style="display: flex; gap: 24px; flex-wrap: wrap; justify-content: center; align-items: flex-start; width: 100%;">
+                    <div style="display: flex; flex-direction: column; align-items: center; gap: 8px;">
+                        <span class="badge badge-secondary" style="font-size: 11px; font-weight: 700; text-transform: uppercase;">Front Face</span>
+                        ${frontHtml}
+                    </div>
+                    <div style="display: flex; flex-direction: column; align-items: center; gap: 8px;">
+                        <span class="badge badge-secondary" style="font-size: 11px; font-weight: 700; text-transform: uppercase;">Reverse Face</span>
+                        ${backHtml}
+                    </div>
+                </div>`;
         }
     }
 
@@ -17223,6 +17245,14 @@ async function saveUiceTemplate() {
         tpl.id = 'tpl-' + Date.now();
     }
 
+    tpl.renderMode = 'uice';
+    tpl.isVisualTemplate = true;
+    if (tpl.layouts) {
+        ['horizontal', 'vertical'].forEach((o) => {
+            if (tpl.layouts[o]) delete tpl.layouts[o].isAutoSynthesized;
+        });
+    }
+
     if (typeof syncVisualPropertiesToRoot === 'function') {
         syncVisualPropertiesToRoot(tpl);
     }
@@ -17322,7 +17352,9 @@ function loadTemplateInStudio(id) {
 
     // Deep clone template to avoid direct mutation of state list
     const tpl = JSON.parse(JSON.stringify(tplSource));
-    if (typeof syncVisualPropertiesToRoot === 'function') {
+    const orientKey = tpl.layout === 'vertical' ? 'vertical' : 'horizontal';
+    const isClassicTpl = tpl.renderMode === 'classic' || (tpl.layouts && tpl.layouts[orientKey] && tpl.layouts[orientKey].isAutoSynthesized === true);
+    if (!isClassicTpl && typeof syncVisualPropertiesToRoot === 'function') {
         syncVisualPropertiesToRoot(tpl);
     }
 
@@ -17628,6 +17660,7 @@ function getActiveTemplateFromForm() {
 
     // Preserve existing visual layouts and sync current form updates into them
     const existing = (VSA_STATE.templates || []).find(t => t.id === id);
+    activeTplObj.renderMode = (existing && existing.renderMode) ? existing.renderMode : 'classic';
     if (existing && existing.layouts) {
         activeTplObj.layouts = JSON.parse(JSON.stringify(existing.layouts));
         const orient = activeTplObj.layout || 'horizontal';
@@ -17644,6 +17677,12 @@ function getActiveTemplateFromForm() {
                 if (el.type === 'svg-wave-top' && el.properties) {
                     el.properties.headerBgColor = headerBgColor;
                     el.properties.accentColor = accentColor;
+                }
+                if (el.type === 'shape' && el.properties && (el.id === 'h-header-bar' || el.id === 'v-header-bar')) {
+                    el.properties.fill = headerBgColor;
+                }
+                if (el.type === 'shape' && el.properties && (el.id === 'h-accent-bar' || el.id === 'v-accent-bar')) {
+                    el.properties.fill = accentColor;
                 }
                 if (el.type === 'employee-photo' && el.properties) {
                     el.properties.shape = photoShape;
@@ -17698,7 +17737,8 @@ async function deleteTemplate(id) {
         const response = await fetch(`/api/templates/${id}`, {
             method: 'DELETE'
         });
-        if (!response.ok) throw new Error('API delete error');
+        const delPayload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(delPayload.error || `HTTP ${response.status}`);
         
         VSA_STATE.templates = VSA_STATE.templates.filter(t => t.id !== id);
         renderTemplatesList();
@@ -17712,7 +17752,7 @@ async function deleteTemplate(id) {
         alert('Template deleted successfully! Syncing changes to GitHub & Render...');
     } catch (err) {
         console.error("Error deleting template:", err);
-        alert('Failed to delete template.');
+        alert('Failed to delete template: ' + err.message);
     }
 }
 
@@ -17723,8 +17763,10 @@ async function saveTemplate() {
         return;
     }
 
-    // Overwrite protection: If editing 'tpl-default' but they changed the name, save as new layout!
-    if (activeTpl.id === 'tpl-default' && activeTpl.name !== 'Default Badges') {
+    // Overwrite protection: If editing 'tpl-default' and explicitly renamed to something else, save as a new template
+    const existingDefault = (VSA_STATE.templates || []).find(t => t.id === 'tpl-default');
+    const defaultNames = new Set(['default badges', 'standard luxury security badge', existingDefault && existingDefault.name ? existingDefault.name.toLowerCase() : ''].filter(Boolean));
+    if (activeTpl.id === 'tpl-default' && !defaultNames.has(activeTpl.name.toLowerCase())) {
         activeTpl.id = ''; // Clear ID so it saves as a new template
     } else if (activeTpl.id && activeTpl.id !== 'tpl-default') {
         // Double check if name was changed to something else that already exists
@@ -17744,8 +17786,8 @@ async function saveTemplate() {
             body: JSON.stringify(activeTpl)
         });
 
-        if (!response.ok) throw new Error('API save error');
-        const savedTpl = await response.json();
+        const savedTpl = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(savedTpl.error || `HTTP ${response.status}`);
 
         const idx = VSA_STATE.templates.findIndex(t => t.id === savedTpl.id);
         if (idx !== -1) {
@@ -17762,7 +17804,7 @@ async function saveTemplate() {
         alert('Template saved successfully! Syncing changes to GitHub & Render...');
     } catch (err) {
         console.error("Error saving template:", err);
-        alert('Failed to save template.');
+        alert('Failed to save template: ' + err.message);
     }
 }
 
@@ -17790,10 +17832,11 @@ async function promptAndCreateNewTemplate(mode = 'classic') {
     const newTpl = getActiveTemplateFromForm();
     newTpl.id = 'tpl-' + Date.now();
     newTpl.name = cleanName;
+    newTpl.renderMode = mode === 'visual' ? 'uice' : 'classic';
     newTpl.isVisualTemplate = true;
 
-    // Build dual-orientation layouts for UICE
-    if (typeof convertLegacyTemplateToUice === 'function') {
+    // Build dual-orientation layouts for UICE when created from Visual Studio
+    if (mode === 'visual' && typeof convertLegacyTemplateToUice === 'function') {
         convertLegacyTemplateToUice(newTpl);
     }
 
@@ -18530,7 +18573,8 @@ function setupTemplatesManager() {
             }
 
             try { localStorage.removeItem('vsa_gemini_api_key'); } catch (_) {}
-            const activeKey = (document.getElementById('tpl-gemini-api-key')?.value || '').trim();
+            const rawTypedKey = (document.getElementById('tpl-gemini-api-key')?.value || '').trim().replace(/^["']+|["']+$/g, '').trim();
+            const activeKey = /^(AIza|AQ\.)[A-Za-z0-9._-]{15,}$/.test(rawTypedKey) ? rawTypedKey : '';
 
             const loader = document.getElementById('tpl-ai-loader');
             if (loader) loader.classList.remove('hidden');
@@ -18552,7 +18596,8 @@ function setupTemplatesManager() {
 
                 const resData = await response.json();
                 if (!response.ok || !resData.success) {
-                    if (resData.error && resData.error.toLowerCase().includes('gemini api key')) {
+                    const errLower = String(resData.error || '').toLowerCase();
+                    if (errLower.includes('gemini api key') || errLower.includes('api_key_invalid') || errLower.includes('api key not valid')) {
                         // Automatically open and highlight the Gemini API Key drawer
                         const drawer = document.getElementById('tpl-gemini-key-drawer');
                         if (drawer) drawer.style.display = 'block';
@@ -18828,12 +18873,11 @@ async function initGeminiApiKeyManager() {
 
     // Save & Verify Handler
     const handleSaveKey = async (keyToSave) => {
-        if (!keyToSave || keyToSave.trim().length < 8) {
+        const trimmed = (keyToSave || '').trim().replace(/^["']+|["']+$/g, '').trim();
+        if (!trimmed || trimmed.length < 8) {
             alert('Please enter a valid Google Gemini API Key (minimum 8 characters).');
             return;
         }
-
-        const trimmed = keyToSave.trim();
         const saveLbl = document.getElementById('lbl-save-gemini-text');
         if (saveLbl) saveLbl.textContent = 'Verifying...';
         if (btnSaveKey) btnSaveKey.disabled = true;
@@ -18910,26 +18954,43 @@ async function initGeminiApiKeyManager() {
     if (btnClearKey) btnClearKey.addEventListener('click', handleClearKey);
     if (btnSettingsClear) btnSettingsClear.addEventListener('click', handleClearKey);
 
-    // Purge any legacy client-side secret and inspect server configuration state
+    // Purge any legacy client-side secret & prevent browser password autofill from polluting API key inputs
     try { localStorage.removeItem('vsa_gemini_api_key'); } catch (_) {}
-
-    try {
-        const res = await fetch('/api/settings/gemini-key', {
-            credentials: 'same-origin'
-        });
-        if (res.ok) {
-            const data = await res.json();
-            if (data.configured) {
-                updateUIState(true, data.preview);
-                if (cardKeyDrawer) cardKeyDrawer.style.display = 'none';
-            } else {
-                updateUIState(false);
-                if (cardKeyDrawer) cardKeyDrawer.style.display = 'block';
-                isDrawerOpen = true;
+    setTimeout(() => {
+        [cardKeyInput, settingsInput].forEach((inp) => {
+            if (inp && inp.value && !/^(AIza|AQ\.)/.test(inp.value.trim()) && document.activeElement !== inp) {
+                inp.value = '';
             }
+        });
+    }, 250);
+
+    const inspectServerGeminiConfig = async () => {
+        if (typeof window.hasClientPerm === 'function' && !window.hasClientPerm('ai:use')) {
+            return;
         }
-    } catch (e) {
-        console.warn('Could not inspect Gemini settings from server:', e.message);
+        try {
+            const res = await fetch('/api/settings/gemini-key', {
+                credentials: 'same-origin'
+            });
+            if (res.ok) {
+                const data = await res.json();
+                if (data.configured) {
+                    updateUIState(true, data.preview);
+                    if (cardKeyDrawer) cardKeyDrawer.style.display = 'none';
+                } else {
+                    updateUIState(false);
+                    if (cardKeyDrawer) cardKeyDrawer.style.display = 'block';
+                    isDrawerOpen = true;
+                }
+            }
+        } catch (e) {
+            console.warn('Could not inspect Gemini settings from server:', e.message);
+        }
+    };
+
+    window.vsaInspectGeminiConfig = inspectServerGeminiConfig;
+    if (typeof window.hasClientPerm === 'function' && window.hasClientPerm('ai:use')) {
+        inspectServerGeminiConfig();
     }
 
     if (window.lucide) window.lucide.createIcons();
@@ -21801,6 +21862,31 @@ async function deleteOrArchiveProject(projectId) {
             const el = document.getElementById(id);
             if (el) el.classList.toggle('hidden', !canWriteClass);
         });
+
+        const toggleElPerm = (id, perm) => {
+            const el = document.getElementById(id);
+            if (el) el.classList.toggle('hidden', !hasClientPerm(perm));
+        };
+        toggleElPerm('btn-add-employee', 'employees:write');
+        toggleElPerm('btn-bulk-approve', 'employees:write');
+        toggleElPerm('btn-bulk-reject', 'employees:write');
+        toggleElPerm('btn-save-deployment-project', 'employees:write');
+        toggleElPerm('btn-bulk-approve-project', 'employees:write');
+        toggleElPerm('btn-bulk-reject-project', 'employees:write');
+        toggleElPerm('btn-bulk-delete', 'employees:delete');
+        toggleElPerm('btn-bulk-delete-project', 'employees:delete');
+        toggleElPerm('btn-tpl-save', 'templates:write');
+        toggleElPerm('btn-tpl-new', 'templates:write');
+        toggleElPerm('btn-tpl-new-top', 'templates:write');
+        toggleElPerm('btn-tpl-delete-selected', 'templates:write');
+        toggleElPerm('btn-uice-save-template', 'templates:write');
+        toggleElPerm('btn-uice-delete-template', 'templates:write');
+        toggleElPerm('btn-bulk-download', 'cards:generate');
+        toggleElPerm('btn-bulk-print', 'cards:print');
+
+        if (roleBadge && user.canonicalRole) {
+            roleBadge.title = `Role: ${user.canonicalRole}`;
+        }
     }
 
     async function loadRbacUsers() {
@@ -21993,6 +22079,9 @@ async function deleteOrArchiveProject(projectId) {
                 } catch (_) {}
                 if (typeof updateUserHeader === 'function') updateUserHeader();
                 applyUiPermissionGuards(data.user);
+                if (hasClientPerm('ai:use') && typeof window.vsaInspectGeminiConfig === 'function') {
+                    window.vsaInspectGeminiConfig();
+                }
                 refreshAdminConsoleFeeds();
             }
         } catch (err) {

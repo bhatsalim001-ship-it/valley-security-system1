@@ -567,7 +567,7 @@ function normalizeHostEntry(raw) {
   return val.replace(/^https?:\/\//i, '').split('/')[0].split(':')[0].toLowerCase();
 }
 
-function isTrustedOrigin(originHeader, reqHostHeader = '') {
+function isTrustedOrigin(originHeader, reqHostHeader = '', forwardedHostHeader = '') {
   if (!originHeader || typeof originHeader !== 'string') return false;
   let originUrl;
   try {
@@ -580,8 +580,10 @@ function isTrustedOrigin(originHeader, reqHostHeader = '') {
   const originNorm = originUrl.origin.toLowerCase();
   const originHost = originUrl.hostname.toLowerCase();
   const reqHost = normalizeHostEntry(reqHostHeader);
+  const fwdHost = normalizeHostEntry(String(forwardedHostHeader || '').split(',')[0]);
 
   if (reqHost && originHost === reqHost) return true;
+  if (fwdHost && originHost === fwdHost) return true;
   if (DEFAULT_TRUSTED_HOSTS.has(originHost)) return true;
 
   const renderHost = normalizeHostEntry(process.env.RENDER_EXTERNAL_HOSTNAME);
@@ -609,7 +611,7 @@ function isTrustedOrigin(originHeader, reqHostHeader = '') {
 
 app.use(cors((req, callback) => {
   const origin = req.headers.origin;
-  const allow = !origin || isTrustedOrigin(origin, req.headers.host);
+  const allow = !origin || isTrustedOrigin(origin, req.headers.host, req.headers['x-forwarded-host']);
   callback(null, {
     origin: allow,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -668,7 +670,7 @@ app.use((req, res, next) => {
   const sourceHeader = req.headers.origin || req.headers.referer;
   if (!sourceHeader) return next();
 
-  if (isTrustedOrigin(sourceHeader, req.headers.host)) {
+  if (isTrustedOrigin(sourceHeader, req.headers.host, req.headers['x-forwarded-host'])) {
     return next();
   }
   return res.status(403).json({ success: false, error: 'CSRF validation failed: untrusted request origin.' });
@@ -3080,18 +3082,63 @@ app.post('/api/auth/google-login', authLimiter, async (req, res) => {
       return res.status(401).json({ success: false, error: 'Access Denied: Google email is not verified.' });
     }
 
-    // Restrict access to authorized Google account
-    const allowedEmail = 'vllscrtservice@gmail.com';
-    if (payload.email !== allowedEmail) {
-      return res.status(403).json({ success: false, error: `Access Denied: Unauthorized Google account (${payload.email}).` });
+    // Authorize primary owner email OR any active registered staff account in RBAC users table
+    const emailNorm = String(payload.email || '').trim().toLowerCase();
+    const ownerEmail = 'vllscrtservice@gmail.com';
+    let dbUserRow = null;
+
+    if (usePostgres && pool) {
+      const uRes = await pool.query(
+        'SELECT email, data, is_active FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1',
+        [emailNorm]
+      ).catch(async () => {
+        return await pool.query('SELECT email, data FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1', [emailNorm]);
+      });
+      if (uRes.rows.length > 0) dbUserRow = uRes.rows[0];
+    } else {
+      const db = readLocalDb();
+      const found = (db.users || []).find(u => u.email && u.email.toLowerCase() === emailNorm);
+      if (found) {
+        dbUserRow = {
+          email: found.email,
+          data: { role: found.role, name: found.name, active: found.active },
+          is_active: found.active
+        };
+      }
+    }
+
+    if (!dbUserRow && emailNorm !== ownerEmail) {
+      return res.status(403).json({
+        success: false,
+        error: `Access Denied: Google account (${payload.email}) is not registered in RBAC User Management.`
+      });
+    }
+
+    let resolvedRole = emailNorm === ownerEmail ? 'SUPER_ADMIN' : 'VIEWER';
+    let resolvedName = payload.name || (emailNorm === ownerEmail ? 'Salim Bhat' : emailNorm);
+
+    if (dbUserRow) {
+      const uData = typeof dbUserRow.data === 'string' ? JSON.parse(dbUserRow.data) : (dbUserRow.data || {});
+      if (dbUserRow.is_active === false || uData.active === false) {
+        return res.status(403).json({
+          success: false,
+          error: `Access Denied: Account (${payload.email}) has been deactivated by an administrator.`
+        });
+      }
+      if (uData.role) {
+        resolvedRole = security.normalizeRole(uData.role);
+      }
+      if (uData.name && !payload.name) {
+        resolvedName = uData.name;
+      }
     }
 
     const userRecord = {
       email: payload.email,
-      name: payload.name || 'Salim Bhat',
-      role: 'SUPER_ADMIN',
-      canonicalRole: 'SUPER_ADMIN',
-      permissions: security.getPermissionsForRole('SUPER_ADMIN')
+      name: resolvedName,
+      role: resolvedRole,
+      canonicalRole: resolvedRole,
+      permissions: security.getPermissionsForRole(resolvedRole)
     };
 
     const sessionToken = jwt.sign(userRecord, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
@@ -3104,11 +3151,11 @@ app.post('/api/auth/google-login', authLimiter, async (req, res) => {
 
     await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
       actorEmail: userRecord.email,
-      actorRole: 'SUPER_ADMIN',
+      actorRole: resolvedRole,
       action: 'AUTH_GOOGLE_LOGIN_SUCCESS',
       targetType: 'user',
       targetId: userRecord.email,
-      details: 'Authenticated via Google OAuth.',
+      details: `Authenticated via Google OAuth with role ${resolvedRole}.`,
       req
     });
 
@@ -4572,28 +4619,37 @@ app.post('/api/employees', authenticateToken, security.requirePermission('employ
   }
 });
 
+function sanitizeGeminiApiKey(raw) {
+  if (typeof raw !== 'string') return '';
+  return raw.trim().replace(/^["']+|["']+$/g, '').trim();
+}
+
+function isPlausibleGeminiApiKey(raw) {
+  const k = sanitizeGeminiApiKey(raw);
+  return /^(AIza|AQ\.)[A-Za-z0-9._-]{15,}$/.test(k);
+}
+
 /**
  * Shared Gemini Model Invocation with Auto-Fallback
  * Uses primary model (gemini-3.8-flash, configurable via GEMINI_MODEL).
- * If Google returns a temporary 503 high-demand spike, gracefully falls back to gemini-2.5-flash.
+ * If Google returns a temporary 503 high-demand spike or per-model 429 quota, gracefully falls back to gemini-4-hydrogen / gemini-2.5-flash.
  */
 async function generateWithGemini(apiKey, contents, options = {}) {
+  const cleanKey = sanitizeGeminiApiKey(apiKey);
   const { GoogleGenerativeAI } = require('@google/generative-ai');
-  const genAI = new GoogleGenerativeAI(apiKey);
+  const genAI = new GoogleGenerativeAI(cleanKey);
   const primaryModel = (process.env.GEMINI_MODEL || 'gemini-3.8-flash').trim();
   const fallbackModel = 'gemini-2.5-flash';
-
-  const modelOptions = {
-    model: primaryModel,
-    ...(options.generationConfig ? { generationConfig: options.generationConfig } : {})
-  };
+  const genCfgOpt = options.generationConfig ? { generationConfig: options.generationConfig } : {};
 
   try {
-    const model = genAI.getGenerativeModel(modelOptions);
+    const model = genAI.getGenerativeModel({ model: primaryModel, ...genCfgOpt });
     return await model.generateContent(contents);
   } catch (err) {
     const isTransientFailure = err.message && (
       err.message.includes('503') ||
+      err.message.includes('429') ||
+      err.message.includes('Quota exceeded') ||
       err.message.includes('high demand') ||
       err.message.includes('overloaded') ||
       err.message.includes('ResourceExhausted') ||
@@ -4603,11 +4659,17 @@ async function generateWithGemini(apiKey, contents, options = {}) {
     );
     if (isTransientFailure && primaryModel !== fallbackModel) {
       console.warn(`[Gemini AI] Primary model ${primaryModel} transient failure (${err.message.slice(0, 80)}...). Auto-falling back to ${fallbackModel}...`);
-      const fallbackGenModel = genAI.getGenerativeModel({
-        model: fallbackModel,
-        ...(options.generationConfig ? { generationConfig: options.generationConfig } : {})
-      });
-      return await fallbackGenModel.generateContent(contents);
+      const candidates = ['gemini-4-hydrogen', fallbackModel].filter((m) => m !== primaryModel);
+      let lastErr = err;
+      for (const candidate of candidates) {
+        try {
+          const fallbackGenModel = genAI.getGenerativeModel({ model: candidate, ...genCfgOpt });
+          return await fallbackGenModel.generateContent(contents);
+        } catch (fbErr) {
+          lastErr = fbErr;
+        }
+      }
+      throw lastErr;
     }
     throw err;
   }
@@ -4619,19 +4681,19 @@ let lastDbKeyFetchTime = 0;
 
 /**
  * Resolves the effective Google Gemini API Key in order of precedence:
- * 1. Request header (x-gemini-api-key) or body/query (apiKey) - from user session
+ * 1. Explicit valid-format key in request header (x-gemini-api-key) or body/query (apiKey)
  * 2. Database settings table ('gemini_api_key') - persistent system configuration
  * 3. Environment variable (GEMINI_API_KEY) - server infrastructure fallback
  */
 async function getEffectiveGeminiApiKey(req = null) {
-  // 1. Explicit key in current request from client UI / localStorage
+  // 1. Explicit key in current request (ignore browser password autofill or masked previews like 'AQ.Ab8...1234')
   if (req) {
     const headerKey = req.headers && (req.headers['x-gemini-api-key'] || req.headers['authorization-gemini']);
     const bodyKey = req.body && typeof req.body === 'object' && req.body.apiKey;
     const queryKey = req.query && req.query.apiKey;
-    const candidate = (headerKey || bodyKey || queryKey);
-    if (candidate && typeof candidate === 'string' && candidate.trim().length > 5) {
-      return candidate.trim();
+    const candidate = sanitizeGeminiApiKey(headerKey || bodyKey || queryKey);
+    if (candidate && isPlausibleGeminiApiKey(candidate)) {
+      return candidate;
     }
   }
 
@@ -4648,8 +4710,9 @@ async function getEffectiveGeminiApiKey(req = null) {
         if (typeof val === 'string') {
           try { val = JSON.parse(val); } catch (e) {}
         }
-        if (typeof val === 'string' && val.trim().length > 5) {
-          cachedDbGeminiApiKey = val.trim();
+        const cleanedDb = sanitizeGeminiApiKey(val);
+        if (cleanedDb.length > 5) {
+          cachedDbGeminiApiKey = cleanedDb;
           return cachedDbGeminiApiKey;
         }
       }
@@ -4661,13 +4724,13 @@ async function getEffectiveGeminiApiKey(req = null) {
     try {
       const local = readLocalDb();
       if (local && local.settings && local.settings.gemini_api_key) {
-        return local.settings.gemini_api_key.trim();
+        return sanitizeGeminiApiKey(local.settings.gemini_api_key);
       }
     } catch (e) {}
   }
 
   // 3. Environment variable fallback (process.env.GEMINI_API_KEY)
-  const envKey = (process.env.GEMINI_API_KEY || '').trim();
+  const envKey = sanitizeGeminiApiKey(process.env.GEMINI_API_KEY || '');
   if (envKey) return envKey;
 
   return null;
@@ -4726,11 +4789,10 @@ app.post('/api/settings/gemini-key', authenticateToken, security.requirePermissi
       return res.json({ success: true, message: 'Gemini API key cleared successfully.', configured: false });
     }
 
-    if (typeof apiKey !== 'string' || apiKey.trim().length < 10) {
+    const trimmedKey = sanitizeGeminiApiKey(apiKey);
+    if (!trimmedKey || trimmedKey.length < 10) {
       return res.status(400).json({ success: false, error: 'Invalid API key format. Please provide a valid Gemini API key.' });
     }
-
-    const trimmedKey = apiKey.trim();
 
     // Verify key with Gemini before saving
     try {
@@ -4738,7 +4800,9 @@ app.post('/api/settings/gemini-key', authenticateToken, security.requirePermissi
     } catch (testErr) {
       console.warn('[Gemini AI] Key verification returned warning during save:', testErr.message);
       const isTransient = testErr.message && (
-        testErr.message.includes('503') || 
+        testErr.message.includes('503') ||
+        testErr.message.includes('429') ||
+        testErr.message.includes('Quota exceeded') ||
         testErr.message.includes('high demand') ||
         testErr.message.includes('overloaded') ||
         testErr.message.includes('ResourceExhausted')
@@ -5046,16 +5110,23 @@ CRITICAL DESIGN ARCHETYPES & CONTRAST RULES (EXACT VISUAL REPLICATION):
     return res.json({ success: true, data });
   } catch (error) {
     console.error('Gemini Design Generator error:', error);
-    const isQuota = error.message && (
-      error.message.includes('429') ||
-      error.message.includes('quota') ||
-      error.message.includes('Quota exceeded') ||
-      error.message.includes('ResourceExhausted')
+    const errMsg = String(error.message || '');
+    const isInvalidKey = errMsg.includes('API_KEY_INVALID') || errMsg.toLowerCase().includes('api key not valid');
+    if (isInvalidKey) {
+      return res.status(400).json({
+        error: 'Gemini API key is invalid or expired (API_KEY_INVALID). Open Card Studio Key Settings or Settings -> Google Gemini AI Engine (or Render GEMINI_API_KEY env var) and save a valid AIza... or AQ.... key.'
+      });
+    }
+    const isQuota = (
+      errMsg.includes('429') ||
+      errMsg.includes('quota') ||
+      errMsg.includes('Quota exceeded') ||
+      errMsg.includes('ResourceExhausted')
     );
     if (isQuota) {
       return res.status(429).json({ error: 'AI quota exceeded or rate limit reached. Please retry in a few moments.' });
     }
-    return res.status(500).json({ error: 'AI design processing failed: ' + error.message });
+    return res.status(500).json({ error: 'AI design processing failed: ' + errMsg });
   }
 });
 
