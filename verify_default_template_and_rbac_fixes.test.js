@@ -330,8 +330,26 @@ test('Classic Template Studio controls apply across creative-social, wave, tech,
 
     console.log('  [PASS] Active non-tpl-default (GUARDS) sorts first, updates UI flags, and preserves isDefault across saves');
     passed++;
+
+    const cardPdfRenderer = require('./services/cardPdfRenderer');
+    assert.strictEqual(templatesLib.isLuxuryMountainBackTemplate({ id: 'tpl-office', name: 'office' }), true);
+    assert.strictEqual(templatesLib.isLuxuryMountainBackTemplate({ id: 'tpl-default', name: 'Standard Luxury Security Badge' }), true);
+    assert.strictEqual(templatesLib.isLuxuryMountainBackTemplate({ id: 'tpl-1781781482530', name: 'GUARDS' }), false);
+    assert.strictEqual(templatesLib.isLuxuryMountainBackTemplate({ id: 'tpl-custom', name: 'Custom Badge' }), false);
+
+    const empBack = { id: 'VSA-1039', name: 'Salim Bhat', bloodGroup: 'O+', cardIssueDate: '2025-06-01', cardValidity: 1 };
+    const offPdf = await cardPdfRenderer.renderEmployeeCardPdf({ employee: empBack, template: { id: 'tpl-office', name: 'office', layout: 'horizontal' }, side: 'back', validityYears: 1, issueDate: '2025-06-01' });
+    const stdPdf = await cardPdfRenderer.renderEmployeeCardPdf({ employee: empBack, template: { id: 'tpl-default', name: 'Standard Luxury Security Badge', layout: 'horizontal' }, side: 'back', validityYears: 3, issueDate: '2025-06-01' });
+    const grdPdf = await cardPdfRenderer.renderEmployeeCardPdf({ employee: empBack, template: { id: 'tpl-1781781482530', name: 'GUARDS', layout: 'horizontal' }, side: 'back', validityYears: 3, issueDate: '2025-06-01' });
+    assert.strictEqual(offPdf.renderedFaces[0].elementBoxes[0].type, 'luxury-mountain-back');
+    assert.strictEqual(stdPdf.renderedFaces[0].elementBoxes[0].type, 'luxury-mountain-back');
+    assert.notStrictEqual(grdPdf.renderedFaces[0].elementBoxes[0].type, 'luxury-mountain-back');
+    assert(appJsSrc.includes("isLuxuryMountainBackTemplate(template)") && appJsSrc.includes('/img/kashmir-mountains-back.png') && appJsSrc.includes('7889311608') && appJsSrc.includes('www.valleysecurityserviceagency.in'), 'public/app.js must wire luxury mountain back assets and official contact details');
+
+    console.log('  [PASS] Luxury mountain back renders strictly for office and Standard Luxury (PDF & browser), leaving GUARDS unchanged');
+    passed++;
   } catch (err) {
-    console.error(`  [FAIL] Active non-tpl-default (GUARDS) persistence: ${err.message}`);
+    console.error(`  [FAIL] Post-sync / luxury back regression: ${err.message}`);
     failed++;
   }
   console.log(`\nSUMMARY: ${passed} passed, ${failed} failed`);

@@ -1,6 +1,20 @@
+const fs = require('fs');
+const path = require('path');
 const PDFDocument = require('pdfkit');
 const QRCode = require('qrcode');
 const templatesLib = require('../lib/templates');
+
+const LOCAL_IMG_CACHE = new Map();
+function loadLocalPublicImage(filename) {
+  if (LOCAL_IMG_CACHE.has(filename)) return LOCAL_IMG_CACHE.get(filename);
+  try {
+    const buf = fs.readFileSync(path.join(__dirname, '..', 'public', 'img', filename));
+    LOCAL_IMG_CACHE.set(filename, buf);
+    return buf;
+  } catch (_) {
+    return null;
+  }
+}
 
 function formatDateDmy(rawDate) {
   let d = null;
@@ -199,7 +213,8 @@ function drawVectorBarcode(doc, value, box, opts = {}) {
   const text = String(value || 'VSA-0000');
   const bg = parseHexColor(opts.background, '#ffffff');
   const fg = parseHexColor(opts.lineColor, '#0f172a');
-  const labelH = Math.min(10, box.height * 0.28);
+  const showLabel = opts.showLabel !== false;
+  const labelH = showLabel ? Math.min(10, box.height * 0.28) : 0;
   const padX = Math.max(2, box.width * 0.05);
   const padY = 2;
   const barAreaW = box.width - padX * 2;
@@ -227,12 +242,14 @@ function drawVectorBarcode(doc, value, box, opts = {}) {
     }
   }
 
-  doc.font('Courier-Bold').fontSize(Math.max(5.5, labelH * 0.85)).fillColor(fg);
-  doc.text(text, box.x, box.y + box.height - labelH, {
-    width: box.width,
-    align: 'center',
-    lineBreak: false
-  });
+  if (showLabel) {
+    doc.font('Courier-Bold').fontSize(Math.max(5.5, labelH * 0.85)).fillColor(fg);
+    doc.text(text, box.x, box.y + box.height - labelH, {
+      width: box.width,
+      align: 'center',
+      lineBreak: false
+    });
+  }
   doc.restore();
 }
 
@@ -274,6 +291,231 @@ async function decodeImageCached(dataUri, sharpFn, assetCache) {
   return buf;
 }
 
+function renderLuxuryMountainBackPdf(doc, { emp, tpl, dims, bleedPt = 0, validityYears = 3, issueDate = null, logoBuf = null }) {
+  const isHoriz = dims.widthPt >= dims.heightPt;
+  const cw = isHoriz ? 500 : 320;
+  const ch = isHoriz ? 320 : 500;
+  const sx = dims.widthPt / cw;
+  const sy = dims.heightPt / ch;
+  const sf = (sx + sy) / 2;
+  const px = (x) => bleedPt + x * sx;
+  const py = (y) => bleedPt + y * sy;
+
+  const { issueStr, expiryStr } = resolveCardValidityDates(emp, validityYears, issueDate);
+  const empId = String(emp.id || 'VSA-0000').trim();
+  const bloodGroup = String(emp.bloodGroup || '-').trim() || '-';
+  const headerTitle = String(tpl.headerText || 'VALLEY SECURITY AGENCY').replace(/\s+/g, ' ').trim().toUpperCase();
+  const rawSub = String(tpl.subheaderText || 'SHAHIDGUNJ SRINAGAR 7889311608').replace(/\s+/g, ' ').trim().toUpperCase();
+  const headerSub = rawSub.includes('7889311608') ? rawSub : `${rawSub} 7889311608`;
+
+  const resolvedLogo = loadLocalPublicImage('vsa-logo.png') || logoBuf;
+  const mountainBuf = loadLocalPublicImage('kashmir-mountains-back.png');
+  const contactPhone = '7889311608';
+  const contactEmail = 'vllscrtservice@gmail.com';
+  const contactWeb = 'www.valleysecurityserviceagency.in';
+  const terms = [
+    'This ID card is the property of Valley Security Agency.',
+    'It is valid only for official duties and authorized premises.',
+    'The card must be worn visibly at all times while on duty.',
+    'It is non-transferable and must be surrendered on cessation of employment.',
+    'Loss or damage of the card must be reported immediately to the office.'
+  ];
+
+  // Crisp pure white base
+  doc.save().rect(bleedPt, bleedPt, dims.widthPt, dims.heightPt).fill('#ffffff').restore();
+
+  // Mountain + pine forest watermark band above footer
+  if (mountainBuf) {
+    try {
+      const mH = isHoriz ? 62 * sy : 42 * sy;
+      const mY = bleedPt + dims.heightPt - (isHoriz ? 32 * sy : 58 * sy) - mH;
+      doc.save().fillOpacity(0.92).image(mountainBuf, bleedPt, mY, { width: dims.widthPt, height: mH }).restore();
+    } catch (_) {}
+  }
+
+  // Top rose ribbon wave + rich crimson linear-gradient wave
+  const waveBottomY = isHoriz ? 94 : 112;
+  const waveRightY = isHoriz ? 59 : 86;
+  const topRightY = isHoriz ? 51 : 78;
+  const topLeftY = isHoriz ? 87 : 104;
+  doc.save()
+    .moveTo(px(0), py(0)).lineTo(px(cw), py(0)).lineTo(px(cw), py(waveRightY))
+    .bezierCurveTo(px(cw * 0.72), py(waveRightY - 12), px(cw * 0.34), py(waveBottomY - 22), px(0), py(waveBottomY))
+    .closePath().fillOpacity(0.82).fill('#f3b6b8').restore();
+
+  const headerGrad = doc.linearGradient(px(0), py(0), px(cw), py(0));
+  headerGrad.stop(0, '#7f0000').stop(0.55, '#a80000').stop(1, '#cc0f0f');
+  doc.save()
+    .moveTo(px(0), py(0)).lineTo(px(cw), py(0)).lineTo(px(cw), py(topRightY))
+    .bezierCurveTo(px(cw * 0.7), py(topRightY - 12), px(cw * 0.32), py(topLeftY - 22), px(0), py(topLeftY))
+    .closePath().fill(headerGrad).restore();
+
+  // White rounded-bottom logo tab
+  const tabX = isHoriz ? 16 : 12;
+  const tabW = isHoriz ? 84 : 64;
+  const tabH = isHoriz ? 74 : 64;
+  doc.save().roundedRect(px(tabX), py(-8), tabW * sx, (tabH + 8) * sy, 10 * sf).fill('#ffffff').restore();
+  if (resolvedLogo) {
+    try {
+      doc.image(resolvedLogo, px(tabX + 4), py(4), { fit: [(tabW - 8) * sx, (tabH - 8) * sy], align: 'center', valign: 'center' });
+    } catch (_) {}
+  }
+
+  // Header brand title & subtitle (with exact mobile number 7889311608)
+  const textX = isHoriz ? 108 : 84;
+  const textW = (cw - textX - (isHoriz ? 14 : 10)) * sx;
+  drawFittedText(doc, headerTitle, { x: px(textX), y: py(isHoriz ? 10 : 14), width: textW, height: (isHoriz ? 26 : 22) * sy }, {
+    font: 'Times-Bold',
+    preferredPt: (isHoriz ? (headerTitle.length > 26 ? 16 : 19.5) : 12.5) * sf,
+    minPt: 6,
+    color: '#ffffff',
+    align: 'center'
+  });
+  drawFittedText(doc, headerSub, { x: px(textX), y: py(isHoriz ? 34 : 36), width: textW, height: 14 * sy }, {
+    font: 'Times-Bold',
+    preferredPt: (isHoriz ? (headerSub.length > 42 ? 8.3 : 10.2) : 7.2) * sf,
+    minPt: 4.5,
+    color: '#ffffff',
+    align: 'center'
+  });
+
+  // Terms & Conditions gradient pill + 5 bullets
+  const pillX = isHoriz ? 22 : 16;
+  const pillY = isHoriz ? 96 : 118;
+  const pillW = isHoriz ? 156 : 146;
+  const pillH = 19;
+  const pillGrad = doc.linearGradient(px(pillX), py(pillY), px(pillX + pillW), py(pillY));
+  pillGrad.stop(0, '#7f0000').stop(1, '#c01010');
+  doc.save().roundedRect(px(pillX), py(pillY), pillW * sx, pillH * sy, (pillH / 2) * sf).fill(pillGrad).restore();
+  drawFittedText(doc, 'TERMS & CONDITIONS', { x: px(pillX), y: py(pillY + 1), width: pillW * sx, height: (pillH - 2) * sy }, {
+    font: 'Helvetica-Bold',
+    preferredPt: (isHoriz ? 10.2 : 9.6) * sf,
+    minPt: 5.5,
+    color: '#ffffff',
+    align: 'center'
+  });
+
+  const bulletW = (isHoriz ? 255 : 276) * sx;
+  let curY = pillY + 26;
+  doc.save();
+  for (const line of terms) {
+    doc.rect(px(pillX + 1), py(curY + 2.5), 4.6 * sx, 4.6 * sy).fill('#991b1b');
+    doc.font('Helvetica').fontSize((isHoriz ? 9 : 9.4) * sf).fillColor('#0f172a');
+    const h = doc.heightOfString(line, { width: bulletW, lineGap: 0.6 });
+    doc.text(line, px(pillX + 11), py(curY), { width: bulletW, lineGap: 0.6 });
+    curY += (h / sy) + (isHoriz ? 4.2 : 5.5);
+  }
+  doc.restore();
+
+  // Divider + Right column (horizontal) or stacked section (vertical)
+  if (isHoriz) {
+    doc.save().lineWidth(1.2 * sf).strokeColor('#b91c1c')
+      .moveTo(px(298), py(96)).lineTo(px(298), py(224)).stroke().restore();
+  } else {
+    doc.save().lineWidth(1.2 * sf).strokeColor('#b91c1c')
+      .moveTo(px(16), py(curY + 6)).lineTo(px(304), py(curY + 6)).stroke().restore();
+  }
+
+  const rx = isHoriz ? 312 : 34;
+  let ry = isHoriz ? 98 : curY + 18;
+  const rows = [
+    ['Blood Group', bloodGroup],
+    ['Date of Issue', issueStr],
+    ['Valid Upto', expiryStr]
+  ];
+  const labelColW = isHoriz ? 72 : 84;
+  for (const [k, v] of rows) {
+    doc.save().font('Times-Bold').fontSize((isHoriz ? 10.6 : 11.2) * sf);
+    doc.fillColor('#0f172a').text(k, px(rx), py(ry), { width: labelColW * sx, lineBreak: false });
+    doc.fillColor('#0f172a').text(':', px(rx + labelColW), py(ry), { width: 10 * sx, align: 'center', lineBreak: false });
+    doc.fillColor('#991b1b').text(v, px(rx + labelColW + 12), py(ry), { width: (cw - rx - labelColW - 22) * sx, lineBreak: false, ellipsis: true });
+    doc.restore();
+    ry += isHoriz ? 17 : 18;
+  }
+
+  // Dynamic vector barcode + crimson serif ID
+  const bcW = (isHoriz ? 156 : 196) * sx;
+  const bcH = (isHoriz ? 38 : 42) * sy;
+  const bcX = isHoriz ? px(rx + 6) : bleedPt + (dims.widthPt - bcW) / 2;
+  const bcY = py(ry + (isHoriz ? 6 : 8));
+  drawVectorBarcode(doc, empId, { x: bcX, y: bcY, width: bcW, height: bcH }, {
+    background: '#ffffff',
+    lineColor: '#000000',
+    showLabel: false
+  });
+  drawFittedText(doc, empId, { x: bcX, y: bcY + bcH + 1.5 * sy, width: bcW, height: 15 * sy }, {
+    font: 'Times-Bold',
+    preferredPt: (isHoriz ? 13.5 : 14) * sf,
+    minPt: 7,
+    color: '#991b1b',
+    align: 'center'
+  });
+
+  // Footer contact strip with crisp red rounded-square vector icons
+  const drawFooterIcon = (type, ix, iy, sz) => {
+    doc.save();
+    doc.roundedRect(ix, iy, sz, sz, sz * 0.22).fill('#991b1b');
+    doc.strokeColor('#ffffff').fillColor('#ffffff').lineWidth(sz * 0.085);
+    if (type === 'phone') {
+      doc.moveTo(ix + sz * 0.3, iy + sz * 0.26)
+        .lineTo(ix + sz * 0.44, iy + sz * 0.26)
+        .lineTo(ix + sz * 0.48, iy + sz * 0.42)
+        .lineTo(ix + sz * 0.39, iy + sz * 0.48)
+        .quadraticCurveTo(ix + sz * 0.48, iy + sz * 0.62, ix + sz * 0.56, iy + sz * 0.62)
+        .lineTo(ix + sz * 0.64, iy + sz * 0.54)
+        .lineTo(ix + sz * 0.77, iy + sz * 0.62)
+        .lineTo(ix + sz * 0.73, iy + sz * 0.75)
+        .quadraticCurveTo(ix + sz * 0.42, iy + sz * 0.79, ix + sz * 0.27, iy + sz * 0.42)
+        .closePath().fill('#ffffff');
+    } else if (type === 'mail') {
+      doc.rect(ix + sz * 0.2, iy + sz * 0.28, sz * 0.6, sz * 0.44).stroke();
+      doc.moveTo(ix + sz * 0.2, iy + sz * 0.3).lineTo(ix + sz * 0.5, iy + sz * 0.54).lineTo(ix + sz * 0.8, iy + sz * 0.3).stroke();
+    } else {
+      const cx = ix + sz / 2;
+      const cy = iy + sz / 2;
+      const r = sz * 0.29;
+      doc.circle(cx, cy, r).stroke();
+      doc.ellipse(cx, cy, r * 0.48, r).stroke();
+      doc.moveTo(cx - r, cy).lineTo(cx + r, cy).stroke();
+    }
+    doc.restore();
+  };
+
+  const fH = isHoriz ? 32 : 58;
+  const fY = bleedPt + dims.heightPt - fH * sy;
+  doc.save().fillOpacity(0.96).rect(bleedPt, fY, dims.widthPt, fH * sy).fill('#ffffff').restore();
+  doc.save().lineWidth(0.4).strokeOpacity(0.14).strokeColor('#b91c1c').moveTo(bleedPt, fY).lineTo(bleedPt + dims.widthPt, fY).stroke().restore();
+
+  const iconSz = 14.5 * sf;
+  if (isHoriz) {
+    const midY = fY + (fH * sy - iconSz) / 2;
+    const textY = fY + (fH * sy - 9 * sf) / 2 + 0.5 * sf;
+    // Phone
+    drawFooterIcon('phone', px(14), midY, iconSz);
+    doc.save().font('Helvetica-Bold').fontSize(9.8 * sf).fillColor('#0f172a').text(contactPhone, px(32), textY, { width: 70 * sx, lineBreak: false }).restore();
+    // Divider 1
+    doc.save().lineWidth(0.9 * sf).strokeColor('#b91c1c').moveTo(px(108), fY + 9 * sy).lineTo(px(108), fY + 23 * sy).stroke().restore();
+    // Mail
+    drawFooterIcon('mail', px(117), midY, iconSz);
+    doc.save().font('Helvetica-Bold').fontSize(8.2 * sf).fillColor('#0f172a').text(contactEmail, px(135), textY + 0.5 * sf, { width: 136 * sx, lineBreak: false }).restore();
+    // Divider 2
+    doc.save().lineWidth(0.9 * sf).strokeColor('#b91c1c').moveTo(px(276), fY + 9 * sy).lineTo(px(276), fY + 23 * sy).stroke().restore();
+    // Web
+    drawFooterIcon('globe', px(285), midY, iconSz);
+    doc.save().font('Helvetica-Bold').fontSize(8.1 * sf).fillColor('#0f172a').text(contactWeb, px(303), textY + 0.5 * sf, { width: 186 * sx, lineBreak: false }).restore();
+  } else {
+    const row1Y = fY + 10 * sy;
+    drawFooterIcon('phone', px(20), row1Y, iconSz);
+    doc.save().font('Helvetica-Bold').fontSize(9 * sf).fillColor('#0f172a').text(contactPhone, px(38), row1Y + 3 * sy, { width: 70 * sx, lineBreak: false }).restore();
+    doc.save().lineWidth(0.9 * sf).strokeColor('#b91c1c').moveTo(px(106), row1Y + 2 * sy).lineTo(px(106), row1Y + 13 * sy).stroke().restore();
+    drawFooterIcon('mail', px(116), row1Y, iconSz);
+    doc.save().font('Helvetica-Bold').fontSize(8.2 * sf).fillColor('#0f172a').text(contactEmail, px(134), row1Y + 3 * sy, { width: 168 * sx, lineBreak: false }).restore();
+    const row2Y = fY + 32 * sy;
+    drawFooterIcon('globe', px(68), row2Y, iconSz);
+    doc.save().font('Helvetica-Bold').fontSize(8.5 * sf).fillColor('#0f172a').text(contactWeb, px(86), row2Y + 3 * sy, { width: 190 * sx, lineBreak: false }).restore();
+  }
+}
+
 async function renderCardFace(doc, {
   emp,
   tpl,
@@ -302,9 +544,10 @@ async function renderCardFace(doc, {
     doc.save();
     doc.translate(offsetXPt, offsetYPt);
   }
+  const isLuxBack = side === 'back' && templatesLib.isLuxuryMountainBackTemplate(tpl);
   const bg = layoutObj.background || {};
-  const radius = Number(bg.borderRadius !== undefined ? bg.borderRadius : 14) * (dims.widthPt / dims.canvasWidthPx);
-  const bgColor = parseHexColor(bg.color || tpl.backgroundColor, '#ffffff');
+  const radius = isLuxBack ? 13 * (dims.widthPt / dims.canvasWidthPx) : Number(bg.borderRadius !== undefined ? bg.borderRadius : 14) * (dims.widthPt / dims.canvasWidthPx);
+  const bgColor = isLuxBack ? '#ffffff' : parseHexColor(bg.color || tpl.backgroundColor, '#ffffff');
   const accentColor = parseHexColor(bg.accent || tpl.accentColor, '#009688');
   const headerBgColor = parseHexColor(bg.headerBg || tpl.headerBgColor, '#0e3e2b');
 
@@ -316,6 +559,12 @@ async function renderCardFace(doc, {
   doc.roundedRect(bleedPt, bleedPt, dims.widthPt, dims.heightPt, radius).fill(bgColor);
   doc.roundedRect(bleedPt, bleedPt, dims.widthPt, dims.heightPt, radius).clip();
 
+  const logoBuf = await decodeImageCached(tpl.logo, sharpFn, assetCache);
+  const boxes = [];
+  if (isLuxBack) {
+    renderLuxuryMountainBackPdf(doc, { emp, tpl, dims, bleedPt, validityYears, issueDate, logoBuf });
+    boxes.push({ id: 'luxury-mountain-back', type: 'luxury-mountain-back', x: bleedPt, y: bleedPt, width: dims.widthPt, height: dims.heightPt });
+  } else {
   const rawElements = side === 'back'
     ? (Array.isArray(layoutObj.backElements) && layoutObj.backElements.length > 0
       ? layoutObj.backElements
@@ -326,9 +575,7 @@ async function renderCardFace(doc, {
     .filter((el) => el && el.visible !== false)
     .sort((a, b) => Number(a.zIndex || 1) - Number(b.zIndex || 1));
 
-  const boxes = [];
   const verificationUrl = buildVerificationUrl(emp, baseUrl);
-  const logoBuf = await decodeImageCached(tpl.logo, sharpFn, assetCache);
   const photoBuf = await decodeImageCached(emp.photoDataUri || emp.documents?.photo || emp.photo, sharpFn, assetCache);
   const sigBuf = await decodeImageCached(emp.signatureDataUri || emp.documents?.signature, sharpFn, assetCache);
 
@@ -679,12 +926,14 @@ async function renderCardFace(doc, {
         break;
     }
   }
+  }
 
   doc.restore();
 
   // Outer perimeter border matching UI border
-  const borderWidthPt = Number(bg.borderWidth || 1.5) * 0.5;
-  doc.save().lineWidth(borderWidthPt).strokeColor(accentColor);
+  const borderWidthPt = isLuxBack ? 1.5 : Number(bg.borderWidth || 1.5) * 0.5;
+  const borderColor = isLuxBack ? '#dc2626' : accentColor;
+  doc.save().lineWidth(borderWidthPt).strokeColor(borderColor);
   doc.roundedRect(bleedPt, bleedPt, dims.widthPt, dims.heightPt, radius).stroke();
   doc.restore();
 

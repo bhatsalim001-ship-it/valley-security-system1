@@ -17315,6 +17315,190 @@ async function saveUiceTemplate() {
     }
 }
 
+function isLuxuryMountainBackTemplate(tpl) {
+    if (!tpl || typeof tpl !== 'object') return false;
+    const id = String(tpl.id || '').trim().toLowerCase();
+    const name = String(tpl.name || '').trim().toLowerCase();
+    return id === 'tpl-office' || id === 'tpl-default' ||
+        name === 'office' || name.includes('standard luxury');
+}
+
+function generateLuxuryMountainBackHtml(emp, layout, template, validityYears = 3, issueDate = null) {
+    const width = (layout && layout.width) || (template && template.layout === 'vertical' ? 320 : 500);
+    const height = (layout && layout.height) || (template && template.layout === 'vertical' ? 500 : 320);
+    const isHoriz = width >= height;
+    const borderRadius = 13;
+
+    const formatDmy = (d) => {
+        const dd = String(d.getDate()).padStart(2, '0');
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        return `${dd}-${mm}-${d.getFullYear()}`;
+    };
+    const parseIssue = (raw) => {
+        if (!raw) return new Date();
+        const s = String(raw).trim();
+        const dmy = s.match(/^(\d{2})[\/\-](\d{2})[\/\-](\d{4})$/);
+        const d = dmy ? new Date(`${dmy[3]}-${dmy[2]}-${dmy[1]}T00:00:00`) : new Date(s);
+        return Number.isNaN(d.getTime()) ? new Date() : d;
+    };
+    const issueObj = parseIssue(issueDate || emp.cardIssueDate);
+    const years = Math.max(1, Math.min(10, parseInt(validityYears || emp.cardValidity || (template && template.defaultValidityYears) || 3, 10) || 3));
+    const expObj = new Date(issueObj.getTime());
+    expObj.setFullYear(expObj.getFullYear() + years);
+    const issueStr = formatDmy(issueObj);
+    const expiryStr = formatDmy(expObj);
+
+    const empId = String(emp.id || 'VSA-0000').trim();
+    const bloodGroup = String(emp.bloodGroup || '-').trim() || '-';
+    const safeEsc = (v) => (typeof escapeHtml === 'function' ? escapeHtml(String(v)) : String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
+
+    const headerTitle = String((template && template.headerText) || 'VALLEY SECURITY AGENCY').replace(/\s+/g, ' ').trim().toUpperCase();
+    const rawSub = String((template && template.subheaderText) || 'SHAHIDGUNJ SRINAGAR 7889311608').replace(/\s+/g, ' ').trim().toUpperCase();
+    const headerSub = rawSub.includes('7889311608') ? rawSub : `${rawSub} 7889311608`;
+
+    const rawLogo = '/img/vsa-logo.png';
+
+    const contactPhone = '7889311608';
+    const contactEmail = (typeof FIRM_CONFIG !== 'undefined' && FIRM_CONFIG.email)
+        ? String(FIRM_CONFIG.email).trim().toLowerCase()
+        : 'vllscrtservice@gmail.com';
+    const contactWeb = 'www.valleysecurityserviceagency.in';
+
+    const gradId = `vsaLuxGrad_${isHoriz ? 'h' : 'v'}`;
+    const terms = [
+        'This ID card is the property of Valley Security Agency.',
+        'It is valid only for official duties and authorized premises.',
+        'The card must be worn visibly at all times while on duty.',
+        'It is non-transferable and must be surrendered on cessation of employment.',
+        'Loss or damage of the card must be reported immediately to the office.'
+    ];
+
+    const bulletHtml = terms.map(t => `
+        <div style="display: flex; align-items: flex-start; gap: 6px; margin-bottom: ${isHoriz ? '4.5px' : '6px'};">
+            <span style="width: 5px; height: 5px; background: #991b1b; flex-shrink: 0; margin-top: 3.5px; display: inline-block;"></span>
+            <span style="font-size: ${isHoriz ? '9.3px' : '9.8px'}; line-height: 1.28; color: #0f172a; font-family: 'Plus Jakarta Sans', 'Inter', Arial, sans-serif; font-weight: 500;">${safeEsc(t)}</span>
+        </div>`).join('');
+
+    const phoneIcon = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" style="flex-shrink:0;"><rect width="24" height="24" rx="5" fill="#991b1b"/><path d="M16.6 14.3l-1.9-.9a1 1 0 00-1.1.2l-.8.8a9.5 9.5 0 01-3.2-3.2l.8-.8a1 1 0 00.2-1.1l-.9-1.9a1 1 0 00-1.1-.6l-1.7.4a1 1 0 00-.8 1c0 5.4 4.3 9.7 9.7 9.7a1 1 0 001-.8l.4-1.7a1 1 0 00-.6-1.1z" fill="#ffffff"/></svg>`;
+    const mailIcon = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" style="flex-shrink:0;"><rect width="24" height="24" rx="5" fill="#991b1b"/><rect x="5" y="7" width="14" height="10" rx="1.5" stroke="#ffffff" stroke-width="1.6" fill="none"/><path d="M5.5 8l6.5 5 6.5-5" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`;
+    const globeIcon = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" style="flex-shrink:0;"><rect width="24" height="24" rx="5" fill="#991b1b"/><circle cx="12" cy="12" r="6.5" stroke="#ffffff" stroke-width="1.5" fill="none"/><ellipse cx="12" cy="12" rx="3" ry="6.5" stroke="#ffffff" stroke-width="1.3" fill="none"/><line x1="5.5" y1="12" x2="18.5" y2="12" stroke="#ffffff" stroke-width="1.3"/></svg>`;
+
+    const detailRow = (label, val) => `
+        <div style="display: flex; align-items: baseline; font-family: Georgia, 'Times New Roman', serif; font-size: ${isHoriz ? '10.6px' : '11.2px'}; line-height: 1.25; margin-bottom: ${isHoriz ? '6px' : '6px'}; white-space: nowrap;">
+            <span style="width: ${isHoriz ? '74px' : '86px'}; font-weight: 700; color: #0f172a; flex-shrink: 0;">${label}</span>
+            <span style="width: 10px; font-weight: 700; color: #0f172a; text-align: center; flex-shrink: 0;">:</span>
+            <span style="font-weight: 700; color: #991b1b; letter-spacing: 0.2px;">${safeEsc(val)}</span>
+        </div>`;
+
+    if (isHoriz) {
+        const titleSize = headerTitle.length > 26 ? '16px' : '19.5px';
+        const subSize = headerSub.length > 42 ? '8.4px' : '10.4px';
+        return `
+        <div class="visual-id-card-render-wrapper" style="display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; align-items: center; width: 100%;">
+            <div class="visual-id-card-render id-card-horizontal luxury-mountain-back" style="position: relative; width: ${width}px; height: ${height}px; border-radius: ${borderRadius}px; overflow: hidden; background: #ffffff; border: 2px solid #dc2626; box-shadow: 0 4px 15px rgba(0,0,0,0.15); box-sizing: border-box;">
+                <svg viewBox="0 0 500 94" preserveAspectRatio="none" style="position: absolute; top: 0; left: 0; width: 100%; height: 94px; z-index: 1; pointer-events: none;">
+                    <defs>
+                        <linearGradient id="${gradId}" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" stop-color="#7f0000"/>
+                            <stop offset="55%" stop-color="#a80000"/>
+                            <stop offset="100%" stop-color="#cc0f0f"/>
+                        </linearGradient>
+                    </defs>
+                    <path d="M0,0 L500,0 L500,59 Q375,45 245,63 T0,94 Z" fill="#f3b6b8" fill-opacity="0.82"/>
+                    <path d="M0,0 L500,0 L500,51 Q370,38 238,57 T0,87 Z" fill="url(#${gradId})"/>
+                </svg>
+
+                <div style="position: absolute; left: 16px; top: 0; width: 84px; height: 74px; background: #ffffff; border-radius: 0 0 11px 11px; box-shadow: 0 2px 6px rgba(0,0,0,0.12); display: flex; align-items: center; justify-content: center; padding: 4px 5px; box-sizing: border-box; z-index: 3;">
+                    <img src="${rawLogo}" alt="VSA Logo" crossorigin="anonymous" style="max-width: 100%; max-height: 100%; object-fit: contain;">
+                </div>
+
+                <div style="position: absolute; left: 108px; right: 14px; top: 10px; z-index: 3; text-align: center;">
+                    <div style="font-family: Georgia, 'Times New Roman', serif; font-size: ${titleSize}; font-weight: 700; color: #ffffff; letter-spacing: 0.45px; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${safeEsc(headerTitle)}</div>
+                    <div style="font-family: Georgia, 'Times New Roman', serif; font-size: ${subSize}; font-weight: 600; color: rgba(255,255,255,0.96); letter-spacing: 0.4px; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${safeEsc(headerSub)}</div>
+                </div>
+
+                <img src="/img/kashmir-mountains-back.png" alt="" crossorigin="anonymous" style="position: absolute; left: 0; bottom: 32px; width: 100%; height: 62px; object-fit: cover; object-position: center bottom; pointer-events: none; z-index: 0; opacity: 0.92;">
+
+                <div style="position: absolute; left: 22px; top: 96px; width: 266px; z-index: 3;">
+                    <div style="display: inline-block; background: linear-gradient(90deg, #7f0000 0%, #c01010 100%); color: #ffffff; font-family: 'Plus Jakarta Sans', 'Inter', Arial, sans-serif; font-size: 10.5px; font-weight: 800; letter-spacing: 0.55px; padding: 3.5px 15px; border-radius: 999px; margin-bottom: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.16);">TERMS &amp; CONDITIONS</div>
+                    <div>${bulletHtml}</div>
+                </div>
+
+                <div style="position: absolute; left: 298px; top: 96px; width: 1.4px; height: 128px; background: #b91c1c; z-index: 3;"></div>
+
+                <div style="position: absolute; left: 312px; right: 16px; top: 97px; z-index: 3;">
+                    ${detailRow('Blood Group', bloodGroup)}
+                    ${detailRow('Date of Issue', issueStr)}
+                    ${detailRow('Valid Upto', expiryStr)}
+                    <div style="margin-top: 9px; display: flex; flex-direction: column; align-items: center; width: 100%;">
+                        <div style="width: 100%; max-width: 158px; height: 38px; background: #ffffff; display: flex; align-items: center; justify-content: center; overflow: hidden;">
+                            <canvas class="barcode-canvas barcode-canvas-rendered" data-barcode-val="${safeEsc(empId)}" data-barcode-type="CODE128" data-barcode-bg="#ffffff" data-barcode-fg="#000000" style="width: 100%; height: 36px; display: block;"></canvas>
+                        </div>
+                        <div style="font-family: Georgia, 'Times New Roman', serif; font-size: 13.5px; font-weight: 700; color: #991b1b; letter-spacing: 0.6px; margin-top: 2px; line-height: 1.1;">${safeEsc(empId)}</div>
+                    </div>
+                </div>
+
+                <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 32px; background: rgba(255,255,255,0.96); border-top: 1px solid rgba(185,28,28,0.10); display: flex; align-items: center; justify-content: space-between; padding: 0 14px; box-sizing: border-box; z-index: 4; font-family: 'Plus Jakarta Sans', 'Inter', Arial, sans-serif;">
+                    <div style="display: flex; align-items: center; gap: 5px; white-space: nowrap;">${phoneIcon}<span style="font-size: 10px; font-weight: 700; color: #0f172a; letter-spacing: 0.2px;">${safeEsc(contactPhone)}</span></div>
+                    <span style="width: 1.2px; height: 14px; background: #b91c1c; flex-shrink: 0;"></span>
+                    <div style="display: flex; align-items: center; gap: 5px; white-space: nowrap;">${mailIcon}<span style="font-size: 8.6px; font-weight: 700; color: #0f172a;">${safeEsc(contactEmail)}</span></div>
+                    <span style="width: 1.2px; height: 14px; background: #b91c1c; flex-shrink: 0;"></span>
+                    <div style="display: flex; align-items: center; gap: 5px; white-space: nowrap;">${globeIcon}<span style="font-size: 8.3px; font-weight: 700; color: #0f172a;">${safeEsc(contactWeb)}</span></div>
+                </div>
+            </div>
+        </div>`;
+    }
+
+    return `
+    <div class="visual-id-card-render-wrapper" style="display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; align-items: center; width: 100%;">
+        <div class="visual-id-card-render id-card-vertical luxury-mountain-back" style="position: relative; width: ${width}px; height: ${height}px; border-radius: ${borderRadius}px; overflow: hidden; background: #ffffff; border: 2px solid #dc2626; box-shadow: 0 4px 15px rgba(0,0,0,0.15); box-sizing: border-box;">
+            <svg viewBox="0 0 320 112" preserveAspectRatio="none" style="position: absolute; top: 0; left: 0; width: 100%; height: 112px; z-index: 1; pointer-events: none;">
+                <defs>
+                    <linearGradient id="${gradId}" x1="0%" y1="0%" x2="100%" y2="0%">
+                        <stop offset="0%" stop-color="#7f0000"/>
+                        <stop offset="55%" stop-color="#a80000"/>
+                        <stop offset="100%" stop-color="#cc0f0f"/>
+                    </linearGradient>
+                </defs>
+                <path d="M0,0 L320,0 L320,86 Q220,74 140,94 T0,112 Z" fill="#f3b6b8" fill-opacity="0.82"/>
+                <path d="M0,0 L320,0 L320,78 Q220,66 136,86 T0,104 Z" fill="url(#${gradId})"/>
+            </svg>
+            <div style="position: absolute; left: 12px; top: 0; width: 64px; height: 64px; background: #ffffff; border-radius: 0 0 10px 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.12); display: flex; align-items: center; justify-content: center; padding: 4px; box-sizing: border-box; z-index: 3;">
+                <img src="${rawLogo}" alt="VSA Logo" crossorigin="anonymous" style="max-width: 100%; max-height: 100%; object-fit: contain;">
+            </div>
+            <div style="position: absolute; left: 84px; right: 10px; top: 14px; z-index: 3; text-align: center;">
+                <div style="font-family: Georgia, 'Times New Roman', serif; font-size: 13px; font-weight: 700; color: #ffffff; line-height: 1.15;">${safeEsc(headerTitle)}</div>
+                <div style="font-family: Georgia, 'Times New Roman', serif; font-size: 7.5px; font-weight: 600; color: rgba(255,255,255,0.95); margin-top: 3px;">${safeEsc(headerSub)}</div>
+            </div>
+            <img src="/img/kashmir-mountains-back.png" alt="" crossorigin="anonymous" style="position: absolute; left: 0; bottom: 58px; width: 100%; height: 42px; object-fit: cover; object-position: center bottom; pointer-events: none; z-index: 0; opacity: 0.92;">
+            <div style="position: absolute; left: 16px; right: 16px; top: 118px; z-index: 3;">
+                <div style="display: inline-block; background: linear-gradient(90deg, #7f0000 0%, #c01010 100%); color: #ffffff; font-family: 'Plus Jakarta Sans', 'Inter', Arial, sans-serif; font-size: 10px; font-weight: 800; letter-spacing: 0.55px; padding: 3.5px 14px; border-radius: 999px; margin-bottom: 8px;">TERMS &amp; CONDITIONS</div>
+                <div>${bulletHtml}</div>
+                <div style="height: 1.4px; width: 100%; background: #b91c1c; margin: 8px 0;"></div>
+                <div style="padding: 0 18px;">
+                    ${detailRow('Blood Group', bloodGroup)}
+                    ${detailRow('Date of Issue', issueStr)}
+                    ${detailRow('Valid Upto', expiryStr)}
+                </div>
+                <div style="margin-top: 5px; display: flex; flex-direction: column; align-items: center;">
+                    <div style="width: 196px; height: 40px; background: #ffffff; display: flex; align-items: center; justify-content: center; overflow: hidden;">
+                        <canvas class="barcode-canvas barcode-canvas-rendered" data-barcode-val="${safeEsc(empId)}" data-barcode-type="CODE128" data-barcode-bg="#ffffff" data-barcode-fg="#000000" style="width: 100%; height: 38px; display: block;"></canvas>
+                    </div>
+                    <div style="font-family: Georgia, 'Times New Roman', serif; font-size: 14px; font-weight: 700; color: #991b1b; letter-spacing: 0.6px; margin-top: 2px;">${safeEsc(empId)}</div>
+                </div>
+            </div>
+            <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 58px; background: rgba(255,255,255,0.96); border-top: 1px solid rgba(185,28,28,0.12); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; z-index: 4; font-family: 'Plus Jakarta Sans', 'Inter', Arial, sans-serif;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    <div style="display: flex; align-items: center; gap: 4px;">${phoneIcon}<span style="font-size: 9.2px; font-weight: 700; color: #0f172a;">${safeEsc(contactPhone)}</span></div>
+                    <span style="width: 1px; height: 11px; background: #b91c1c;"></span>
+                    <div style="display: flex; align-items: center; gap: 4px;">${mailIcon}<span style="font-size: 8.5px; font-weight: 700; color: #0f172a;">${safeEsc(contactEmail)}</span></div>
+                </div>
+                <div style="display: flex; align-items: center; gap: 4px;">${globeIcon}<span style="font-size: 8.5px; font-weight: 700; color: #0f172a;">${safeEsc(contactWeb)}</span></div>
+            </div>
+        </div>
+    </div>`;
+}
+
 /**
  * Generates card HTML from modern UICE layout nodes for batch printing and modals.
  */
@@ -17335,6 +17519,10 @@ function generateUiceCardHtml(emp, layout, template, validityYears = 3, issueDat
                     ${backHtml}
                 </div>
             </div>`;
+    }
+
+    if (side === 'back' && isLuxuryMountainBackTemplate(template)) {
+        return generateLuxuryMountainBackHtml(emp, layout, template, validityYears, issueDate);
     }
 
     const width = layout.width || 500;
