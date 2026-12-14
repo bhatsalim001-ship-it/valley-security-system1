@@ -236,5 +236,61 @@ test('Gemini API key inputs block password autofill and server ignores autofille
   assert.strictEqual(gSandbox.isPlausibleGeminiApiKey('AQ.Ab8...1234'), false);
 });
 
+test('Classic Template Studio controls apply across creative-social, wave, tech, pill, and classic (0px spacing/padding, 77% labelWidth, bg, headerHeight, photoTopOffset)', () => {
+  const themesAndOrients = [
+    ['creative-social', 'horizontal'],
+    ['creative-social', 'vertical'],
+    ['organic-wave', 'horizontal'],
+    ['organic-wave', 'vertical'],
+    ['geometric-tech', 'horizontal'],
+    ['geometric-tech', 'vertical'],
+    ['modern-pill', 'horizontal'],
+    ['modern-pill', 'vertical'],
+    ['classic', 'horizontal'],
+    ['classic', 'vertical'],
+  ];
+
+  for (const [cardTheme, layout] of themesAndOrients) {
+    const editedTpl = {
+      id: 'tpl-edit-test',
+      name: 'Edited Layout',
+      layout,
+      cardTheme,
+      renderMode: 'classic',
+      font: "'Inter', sans-serif",
+      backgroundColor: '#cbeafe',
+      headerBgColor: '#ff0000',
+      accentColor: 'hsl(51, 51%, 0%)',
+      logoSize: 85,
+      headerHeight: 96,
+      headerFontSize: 11,
+      photoWidth: 141,
+      photoHeight: 121,
+      photoTopOffset: 6,
+      qrSize: 150,
+      detailsFontSize: 12,
+      nameFontSize: 16,
+      designationFontSize: 13,
+      labelColor: '#555555',
+      valueColor: '#111111',
+      rowPadding: 0,
+      labelWidth: 77,
+      labelValueSpacing: 0,
+      fields: { photo: true, name: true, designation: true, department: true, empid: true, father: true, phone: true, blood: true, address: true, signature: true, qrcode: true, barcode: true, validity: true }
+    };
+    const html = sandbox.generateIdCardHtml(mockEmp, editedTpl, 3, '2026-12-14', 'front');
+    assert(html.includes('background-color: #cbeafe;'), `${cardTheme}/${layout} must apply custom backgroundColor without trailing white/cream override`);
+    assert(!html.includes('background: #fffbf5;') && !html.includes('background: #ffffff; color:'), `${cardTheme}/${layout} must not override bgStyle`);
+    assert(html.includes('width: 77%;'), `${cardTheme}/${layout} labelWidth 77 must render as 77% (not 77px)`);
+    assert(html.includes('padding-left: 0px;'), `${cardTheme}/${layout} labelValueSpacing 0 must render as 0px (not 10px)`);
+    assert(html.includes('padding: 0px 0;'), `${cardTheme}/${layout} rowPadding 0 must render as 0px`);
+    assert(html.includes('margin-top: 6px;'), `${cardTheme}/${layout} photoTopOffset 6 must render margin-top: 6px`);
+    if (cardTheme === 'creative-social' || cardTheme === 'classic' || (cardTheme === 'geometric-tech')) {
+      assert(html.includes('height: 96px;'), `${cardTheme}/${layout} header must honor headerHeight: 96px`);
+    }
+  }
+});
+
 console.log(`\nSUMMARY: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
+

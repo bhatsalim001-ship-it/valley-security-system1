@@ -3090,15 +3090,17 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
     }
 
     const fields = template.fields || {};
-    const logoSize = template.logoSize || 50;
-    const headerHeight = template.headerHeight || 90;
-    const headerFontSize = template.headerFontSize || 14;
-    const photoWidth = template.photoWidth || (template.layout === 'horizontal' ? 90 : 85);
-    const photoHeight = template.photoHeight || (template.layout === 'horizontal' ? 110 : 105);
-    const qrSize = template.qrSize || 70;
-    const detailsFontSize = template.detailsFontSize || (template.layout === 'horizontal' ? 7.5 : 8);
-    const nameFontSize = template.nameFontSize || (template.layout === 'horizontal' ? 13 : 14);
-    const designationFontSize = template.designationFontSize || (template.layout === 'horizontal' ? 9 : 10);
+    const numVal = (v, d) => (v !== undefined && v !== null && v !== '' && !Number.isNaN(Number(v))) ? Number(v) : d;
+    const logoSize = numVal(template.logoSize, 50);
+    const headerHeight = numVal(template.headerHeight, 90);
+    const headerFontSize = numVal(template.headerFontSize, 14);
+    const photoWidth = numVal(template.photoWidth, template.layout === 'horizontal' ? 90 : 85);
+    const photoHeight = numVal(template.photoHeight, template.layout === 'horizontal' ? 110 : 105);
+    const photoTopOffset = numVal(template.photoTopOffset, 10);
+    const qrSize = numVal(template.qrSize, 70);
+    const detailsFontSize = numVal(template.detailsFontSize, template.layout === 'horizontal' ? 7.5 : 8);
+    const nameFontSize = numVal(template.nameFontSize, template.layout === 'horizontal' ? 13 : 14);
+    const designationFontSize = numVal(template.designationFontSize, template.layout === 'horizontal' ? 9 : 10);
     const cardTheme = template.cardTheme || 'classic';
     const photoShape = template.photoShape || 'standard';
     const nameStyle = template.nameStyle || 'clean';
@@ -3189,15 +3191,23 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
         bgStyle = `background-color: #ffffff; color: #000000;`;
     }
 
-    // Helper to calculate luminance / lightness of hex color
-    const isColorLight = (hexColor) => {
-        if (!hexColor) return false;
-        const hex = hexColor.replace('#', '');
+    // Helper to calculate luminance / lightness of hex or hsl color
+    const isColorLight = (colStr) => {
+        if (!colStr || typeof colStr !== 'string') return false;
+        const raw = colStr.trim();
+        if (raw.startsWith('hsl')) {
+            const parts = raw.match(/[\d.]+/g);
+            if (parts && parts.length >= 3) {
+                return parseFloat(parts[2]) > 65;
+            }
+        }
+        const resolved = (typeof colorToHex === 'function') ? colorToHex(raw) : raw;
+        const hex = resolved.replace('#', '');
         if (hex.length === 6) {
             const r = parseInt(hex.substring(0, 2), 16);
             const g = parseInt(hex.substring(2, 4), 16);
             const b = parseInt(hex.substring(4, 6), 16);
-            return (r * 0.299 + g * 0.587 + b * 0.114) > 186;
+            return (r * 0.299 + g * 0.587 + b * 0.114) > 200;
         }
         return false;
     };
@@ -3209,7 +3219,7 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
     let labelColor = template.labelColor || subtextColor;
     let valueColor = template.valueColor || textColor;
 
-    // Contrast enforcement: Ensure label and value text is always crisp and legible
+    // Contrast enforcement: Ensure label and value text is never invisible against background
     if (!isBgDark) {
         if (isColorLight(labelColor)) labelColor = '#475569';
         if (isColorLight(valueColor)) valueColor = '#0f172a';
@@ -3217,9 +3227,9 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
         if (!isColorLight(labelColor)) labelColor = '#94a3b8';
         if (!isColorLight(valueColor)) valueColor = '#ffffff';
     }
-    const rowPadding = template.rowPadding !== undefined ? template.rowPadding : 3;
-    const labelWidth = template.labelWidth !== undefined ? template.labelWidth : 45;
-    const labelValueSpacing = template.labelValueSpacing !== undefined ? template.labelValueSpacing : 10;
+    const rowPadding = numVal(template.rowPadding, 3);
+    const labelWidth = numVal(template.labelWidth, 45);
+    const labelValueSpacing = numVal(template.labelValueSpacing, 10);
 
     const isLightHeader = isColorLight(template.headerBgColor || '#0e3e2b');
     const headerTextColor = isLightHeader ? '#111111' : '#ffffff';
@@ -3354,14 +3364,8 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
             if (template.labelWidth === 92) {
                 lblW = isHoriz ? '88px' : '33%';
                 maxLblW = isHoriz ? '88px' : '36%';
-            } else if (template.labelWidth > 60) {
-                lblW = isHoriz ? `${template.labelWidth}px` : `${Math.min(template.labelWidth, 50)}%`;
-                maxLblW = lblW;
             } else {
                 lblW = `${template.labelWidth}%`;
-                if (isHoriz && template.labelWidth < 22) {
-                    lblW = '22%';
-                }
                 maxLblW = lblW;
             }
         } else if (typeof template.labelWidth === 'string') {
@@ -3462,15 +3466,15 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
     const isHorizLayout = template.layout === 'horizontal';
     if (photoShape === 'circle') {
         const dim = Math.min(photoWidth, photoHeight, isHorizLayout ? 135 : 98);
-        photoContainerStyle = `width: ${dim}px; height: ${dim}px; border-radius: 50%; overflow: hidden; border: 3.5px solid #ffffff; outline: 3.5px solid ${template.accentColor || '#dfba5f'}; box-shadow: 0 4px 14px rgba(0,0,0,0.22); flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #eaeaea;`;
+        photoContainerStyle = `width: ${dim}px; height: ${dim}px; border-radius: 50%; overflow: hidden; border: 3.5px solid #ffffff; outline: 3.5px solid ${template.accentColor || '#dfba5f'}; box-shadow: 0 4px 14px rgba(0,0,0,0.22); flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #eaeaea; margin-top: ${photoTopOffset}px;`;
     } else if (photoShape === 'squircle') {
-        const sqW = isHorizLayout ? photoWidth : Math.min(photoWidth, 95);
-        const sqH = isHorizLayout ? photoHeight : Math.min(photoHeight, 105);
-        photoContainerStyle = `width: ${sqW}px; height: ${sqH}px; border-radius: 18px; overflow: hidden; border: 3px solid ${template.accentColor || '#dfba5f'}; box-shadow: 0 4px 12px rgba(0,0,0,0.18); flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #eaeaea;`;
+        const sqW = isHorizLayout ? photoWidth : Math.min(photoWidth, 125);
+        const sqH = isHorizLayout ? photoHeight : Math.min(photoHeight, 135);
+        photoContainerStyle = `width: ${sqW}px; height: ${sqH}px; border-radius: 18px; overflow: hidden; border: 3px solid ${template.accentColor || '#dfba5f'}; box-shadow: 0 4px 12px rgba(0,0,0,0.18); flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #eaeaea; margin-top: ${photoTopOffset}px;`;
     } else {
-        const stW = isHorizLayout ? photoWidth : Math.min(photoWidth, 90);
-        const stH = isHorizLayout ? photoHeight : Math.min(photoHeight, 105);
-        photoContainerStyle = `width: ${stW}px; height: ${stH}px; border-radius: 6px; overflow: hidden; border: 2px solid ${template.accentColor || '#dfba5f'}; box-shadow: 0 2px 6px rgba(0,0,0,0.15); flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #eaeaea;`;
+        const stW = isHorizLayout ? photoWidth : Math.min(photoWidth, 125);
+        const stH = isHorizLayout ? photoHeight : Math.min(photoHeight, 135);
+        photoContainerStyle = `width: ${stW}px; height: ${stH}px; border-radius: 6px; overflow: hidden; border: 2px solid ${template.accentColor || '#dfba5f'}; box-shadow: 0 2px 6px rgba(0,0,0,0.15); flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #eaeaea; margin-top: ${photoTopOffset}px;`;
     }
 
     // 2. Name Block Style (Banner, Boxed, Clean) with dynamic auto-fit for long names
@@ -3570,9 +3574,9 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
 
             return `
             <div class="visual-id-card-render-wrapper" style="display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; align-items: center; width: 100%;">
-                <div class="id-card-horizontal visual-id-card-render theme-organic-wave" style="font-family: ${template.font || "'Plus Jakarta Sans', sans-serif"}; ${bgStyle} border: 2px solid ${template.accentColor || '#009688'}; border-radius: 14px; display: flex; flex-direction: column; justify-content: flex-start; height: 320px; width: 500px; box-sizing: border-box; overflow: hidden; position: relative; background: #ffffff;">
+                <div class="id-card-horizontal visual-id-card-render theme-organic-wave" style="font-family: ${template.font || "'Plus Jakarta Sans', sans-serif"}; background-color: #ffffff; ${bgStyle} border: 2px solid ${template.accentColor || '#009688'}; border-radius: 14px; display: flex; flex-direction: column; justify-content: flex-start; height: 320px; width: 500px; box-sizing: border-box; overflow: hidden; position: relative;">
                     <!-- SVG Fluid Waves Top: Deep photo cradle on the left (Y=106), stays high on the right (Y=50) -->
-                    <svg viewBox="0 0 500 120" preserveAspectRatio="none" style="position: absolute; top: 0; left: 0; width: 100%; height: 120px; pointer-events: none; z-index: 1;">
+                    <svg viewBox="0 0 500 120" preserveAspectRatio="none" style="position: absolute; top: 0; left: 0; width: 100%; height: ${Math.max(100, Math.min(155, headerHeight + 30))}px; pointer-events: none; z-index: 1;">
                         <defs>
                             <linearGradient id="hanoverWaveGradH" x1="0%" y1="0%" x2="100%" y2="100%">
                                 <stop offset="0%" stop-color="${template.headerBgColor || '#0d7a6e'}" />
@@ -3584,7 +3588,7 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                         <path d="M0,0 L500,0 L500,50 C420,46 330,42 200,50 C130,58 45,106 0,100 Z" fill="url(#hanoverWaveGradH)"/>
                     </svg>
 
-                    <!-- SVG Harmonic Guilloche Security Wave Lines across White Background -->
+                    <!-- SVG Harmonic Guilloche Security Wave Lines across Background -->
                     <svg viewBox="0 0 500 320" preserveAspectRatio="none" style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; opacity: 0.10;">
                         <path d="M-50,140 C50,110 120,230 220,160 C320,90 380,240 520,170" fill="none" stroke="${template.accentColor || '#009688'}" stroke-width="1.2"/>
                         <path d="M-50,165 C60,135 130,255 230,185 C330,115 390,265 520,195" fill="none" stroke="${template.accentColor || '#009688'}" stroke-width="1.2"/>
@@ -3600,20 +3604,20 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                     </svg>
 
                     <!-- Top Wave Header: Brand (Left) + Display Title (Right) -->
-                    <div class="id-portrait-header" style="height: 52px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; box-sizing: border-box; z-index: 2; position: relative; flex-shrink: 0;">
-                        <!-- Left: Brand Logo Badge + White Typography -->
-                        <div style="display: flex; align-items: center; gap: 8px; max-width: 60%;">
-                            <div class="id-portrait-logo" style="width: 36px; height: 36px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #ffffff; border-radius: 6px; padding: 2px; box-shadow: 0 2px 4px rgba(0,0,0,0.25);">
+                    <div class="id-portrait-header" style="height: ${Math.max(52, Math.round(headerHeight * 0.72))}px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; box-sizing: border-box; z-index: 2; position: relative; flex-shrink: 0;">
+                        <!-- Left: Brand Logo Badge + Typography -->
+                        <div style="display: flex; align-items: center; gap: 8px; max-width: 64%;">
+                            <div class="id-portrait-logo" style="width: ${logoSize}px; height: ${logoSize}px; max-height: 100%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #ffffff; border-radius: 6px; padding: 2px; box-shadow: 0 2px 4px rgba(0,0,0,0.25);">
                                 ${logoHtml}
                             </div>
                             <div class="id-portrait-brand" style="min-width: 0; display: flex; flex-direction: column; justify-content: center;">
-                                <h1 class="id-portrait-title" style="color: #ffffff; font-size: ${Math.min(headerFontSize, 11.5)}px; font-weight: 800; text-transform: uppercase; margin: 0; line-height: 1.15; font-family: ${template.font || "'Plus Jakarta Sans', sans-serif"}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 3px rgba(0,0,0,0.35);">${template.headerText || 'VALLEY SECURITY AGENCY'}</h1>
-                                <p class="id-portrait-subtitle" style="color: rgba(255,255,255,0.92); font-size: ${Math.max(6, headerFontSize * 0.52)}px; margin: 1px 0 0 0; text-transform: uppercase; line-height: 1.15; font-family: ${template.font || "'Plus Jakarta Sans', sans-serif"}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: 0.4px;">${template.subheaderText || 'SHAHIDGUNJ SRINAGAR 7889311608'}</p>
+                                <h1 class="id-portrait-title" style="color: ${headerTextColor}; font-size: ${headerFontSize}px; font-weight: 800; text-transform: uppercase; margin: 0; line-height: 1.15; font-family: ${template.font || "'Plus Jakarta Sans', sans-serif"}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 3px rgba(0,0,0,0.25);">${template.headerText || 'VALLEY SECURITY AGENCY'}</h1>
+                                <p class="id-portrait-subtitle" style="color: ${headerSubtextColor}; font-size: ${Math.max(6, headerFontSize * 0.52)}px; margin: 1px 0 0 0; text-transform: uppercase; line-height: 1.15; font-family: ${template.font || "'Plus Jakarta Sans', sans-serif"}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: 0.4px;">${template.subheaderText || 'SHAHIDGUNJ SRINAGAR 7889311608'}</p>
                             </div>
                         </div>
                         <!-- Right: High-Impact Display Serif Card Title (SECURITY ID CARD / STUDENT ID CARD / ADMIN) -->
                         <div style="text-align: right; line-height: 1.05; padding-right: 2px;">
-                            <div style="font-family: 'Playfair Display', Georgia, serif; font-size: ${rawCardTitle.length <= 6 ? '22px' : '18px'}; font-style: ${rawCardTitle.length <= 6 ? 'italic' : 'normal'}; font-weight: 800; color: #ffffff; text-transform: uppercase; letter-spacing: 0.8px; text-shadow: 0 1px 4px rgba(0,0,0,0.4);">
+                            <div style="font-family: 'Playfair Display', Georgia, serif; font-size: ${rawCardTitle.length <= 6 ? '22px' : '18px'}; font-style: ${rawCardTitle.length <= 6 ? 'italic' : 'normal'}; font-weight: 800; color: ${headerTextColor}; text-transform: uppercase; letter-spacing: 0.8px; text-shadow: 0 1px 4px rgba(0,0,0,0.35);">
                                 ${titleLine1}${titleLine2 ? `<br><span style="font-size: 15px; font-weight: 700; opacity: 0.95;">${titleLine2}</span>` : ''}
                             </div>
                         </div>
@@ -3639,10 +3643,10 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                             `}
                         </div>
 
-                        <!-- Column 2 (Right Area): 100% On Clean White Background, Zero Dark Wave Overlap -->
+                        <!-- Column 2 (Right Area): Clean Background & Full Contrast -->
                         <div style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; padding-left: 4px; padding-top: 4px; z-index: 2;">
                             <div style="margin-bottom: 3px;">
-                                <h2 class="id-portrait-name" style="font-family: ${template.nameFont || template.font || "'Playfair Display', Georgia, serif"}; color: #0f172a; font-size: ${cleanTextVal(emp.name).length > 24 ? Math.max(12, (nameFontSize || 17) - 3) : (nameFontSize || 17)}px; font-weight: 700; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; letter-spacing: 0.6px; text-transform: uppercase;">
+                                <h2 class="id-portrait-name" style="font-family: ${template.nameFont || template.font || "'Playfair Display', Georgia, serif"}; color: ${textColor}; font-size: ${cleanTextVal(emp.name).length > 24 ? Math.max(12, (nameFontSize || 17) - 3) : (nameFontSize || 17)}px; font-weight: 700; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; letter-spacing: 0.6px; text-transform: uppercase;">
                                     ${cleanTextVal(emp.name)}
                                 </h2>
                                 ${showDesignation ? `
@@ -3651,7 +3655,7 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                                 </h3>` : ''}
                             </div>
 
-                            <div style="background: #ffffff; border: 1px solid rgba(15, 23, 42, 0.08); border-radius: 6px; padding: 2px 8px; width: 100%; box-sizing: border-box; box-shadow: 0 1px 3px rgba(0,0,0,0.03); margin-bottom: auto;">
+                            <div style="background: rgba(255, 255, 255, 0.92); border: 1px solid rgba(15, 23, 42, 0.08); border-radius: 6px; padding: 2px 8px; width: 100%; box-sizing: border-box; box-shadow: 0 1px 3px rgba(0,0,0,0.03); margin-bottom: auto;">
                                 <table class="id-portrait-table" style="width: 100%; border-collapse: collapse; table-layout: fixed;">
                                     ${cleanDetailsRowsHtml}
                                 </table>
@@ -3663,12 +3667,12 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                                 ${showSignature ? `
                                 <div style="display: flex; flex-direction: column; align-items: center; width: 100px; padding-left: 2px;">
                                     <div style="height: 26px; width: 90px; display: flex; align-items: center; justify-content: center;">${sigHtml}</div>
-                                    <div style="font-size: 6px; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: 0.8px; border-top: 1px solid #94a3b8; padding-top: 2px; width: 95px; text-align: center; white-space: nowrap;">AUTHORITY SIGNATURE</div>
+                                    <div style="font-size: 6px; font-weight: 800; color: ${subtextColor}; text-transform: uppercase; letter-spacing: 0.8px; border-top: 1px solid #94a3b8; padding-top: 2px; width: 95px; text-align: center; white-space: nowrap;">AUTHORITY SIGNATURE</div>
                                 </div>` : '<div></div>'}
                                 ${showBarcode ? `
                                 <div style="display: flex; flex-direction: column; align-items: center; padding-right: 2px;">
                                     ${getBarcodeHtml(template.barcodeWidth ? template.barcodeWidth + 'px' : '116px', template.barcodeHeight ? template.barcodeHeight + 'px' : '24px')}
-                                    <span style="font-family: 'JetBrains Mono', monospace; font-size: 8.5px; font-weight: 800; color: #334155; letter-spacing: 0.8px; margin-top: 1px;">${cleanTextVal(emp.id, false)}</span>
+                                    <span style="font-family: 'JetBrains Mono', monospace; font-size: 8.5px; font-weight: 800; color: ${subtextColor}; letter-spacing: 0.8px; margin-top: 1px;">${cleanTextVal(emp.id, false)}</span>
                                 </div>` : '<div></div>'}
                             </div>
                             ` : `
@@ -3677,13 +3681,13 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                                 <!-- Authority Signature -->
                                 <div style="display: flex; flex-direction: column; align-items: center; width: 100px;">
                                     <div style="height: 26px; width: 90px; display: flex; align-items: center; justify-content: center;">${sigHtml}</div>
-                                    <div style="font-size: 6px; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: 0.8px; border-top: 1px solid #94a3b8; padding-top: 2px; width: 95px; text-align: center; white-space: nowrap;">AUTHORITY SIGNATURE</div>
+                                    <div style="font-size: 6px; font-weight: 800; color: ${subtextColor}; text-transform: uppercase; letter-spacing: 0.8px; border-top: 1px solid #94a3b8; padding-top: 2px; width: 95px; text-align: center; white-space: nowrap;">AUTHORITY SIGNATURE</div>
                                 </div>
                                 <!-- Official QR Verification -->
                                 <div style="display: flex; align-items: center; gap: 6px;">
                                     <div style="text-align: right; line-height: 1.15;">
-                                        <span style="font-size: 6px; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: 0.5px; display: block;">OFFICIAL VSA</span>
-                                        <span style="font-size: 5px; font-weight: 700; color: #94a3b8; text-transform: uppercase; display: block;">SCAN TO VERIFY</span>
+                                        <span style="font-size: 6px; font-weight: 800; color: ${subtextColor}; text-transform: uppercase; letter-spacing: 0.5px; display: block;">OFFICIAL VSA</span>
+                                        <span style="font-size: 5px; font-weight: 700; color: ${subtextColor}; text-transform: uppercase; display: block;">SCAN TO VERIFY</span>
                                     </div>
                                     <div class="id-portrait-qr" style="width: ${qrBoxDim}px; height: ${qrBoxDim}px; background: #ffffff; padding: 2px; border-radius: 5px; box-shadow: 0 2px 6px rgba(0,0,0,0.12); border: 1.5px solid ${template.accentColor || '#009688'}; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
                                         <canvas class="qr-canvas qr-canvas-rendered" data-qr-val="${verificationUrl}" data-qr-size="${qrCanvasDim}" style="width: ${qrCanvasDim}px; height: ${qrCanvasDim}px; display: block;"></canvas>
@@ -3700,9 +3704,9 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
         if (cardTheme === 'geometric-tech') {
             return `
             <div class="visual-id-card-render-wrapper" style="display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; align-items: center; width: 100%;">
-                <div class="id-card-horizontal visual-id-card-render theme-geometric-tech" style="font-family: ${template.font || "'Plus Jakarta Sans', sans-serif"}; ${bgStyle} border: 2px solid ${template.accentColor || '#2563eb'}; border-radius: 14px; display: flex; flex-direction: column; justify-content: flex-start; height: 320px; width: 500px; box-sizing: border-box; overflow: hidden; position: relative; background: #ffffff;">
+                <div class="id-card-horizontal visual-id-card-render theme-geometric-tech" style="font-family: ${template.font || "'Plus Jakarta Sans', sans-serif"}; background-color: #ffffff; ${bgStyle} border: 2px solid ${template.accentColor || '#2563eb'}; border-radius: 14px; display: flex; flex-direction: column; justify-content: flex-start; height: 320px; width: 500px; box-sizing: border-box; overflow: hidden; position: relative;">
                     <!-- Geometric Angular Header -->
-                    <div class="id-portrait-header" style="background: ${template.headerBgColor || '#0c2340'}; clip-path: polygon(0 0, 100% 0, 100% 75%, 70% 100%, 0 75%); border-bottom: 2px solid ${template.accentColor || '#2563eb'}; height: 68px; display: flex; align-items: center; gap: 12px; padding: 0 18px; box-sizing: border-box; flex-shrink: 0; z-index: 2;">
+                    <div class="id-portrait-header" style="background: ${template.headerBgColor || '#0c2340'}; clip-path: polygon(0 0, 100% 0, 100% 75%, 70% 100%, 0 75%); border-bottom: 2px solid ${template.accentColor || '#2563eb'}; height: ${headerHeight}px; display: flex; align-items: center; gap: 12px; padding: 0 18px; box-sizing: border-box; flex-shrink: 0; z-index: 2;">
                         <div class="id-portrait-logo" style="width: ${logoSize}px; height: ${logoSize}px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;">
                             ${logoHtml}
                         </div>
@@ -3710,7 +3714,7 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                             <h1 class="id-portrait-title" style="color: ${headerTextColor}; font-size: ${headerFontSize}px; font-weight: 800; text-transform: uppercase; margin: 0; line-height: 1.2; letter-spacing: 0.5px;">${template.headerText || 'VALLEY SECURITY AGENCY'}</h1>
                             <p class="id-portrait-subtitle" style="color: ${headerSubtextColor}; font-size: ${Math.max(6, headerFontSize * 0.58)}px; margin: 2px 0 0 0; text-transform: uppercase; letter-spacing: 0.5px;">${template.subheaderText || 'SHAHIDGUNJ SRINAGAR'}</p>
                         </div>
-                        <div style="font-family: 'Plus Jakarta Sans', sans-serif; font-size: 15px; font-weight: 800; color: #ffffff; text-transform: uppercase; letter-spacing: 0.8px; padding-right: 4px;">
+                        <div style="font-family: ${template.font || "'Plus Jakarta Sans', sans-serif"}; font-size: 15px; font-weight: 800; color: ${headerTextColor}; text-transform: uppercase; letter-spacing: 0.8px; padding-right: 4px;">
                             ${rawCardTitle}
                         </div>
                     </div>
@@ -3718,11 +3722,11 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                     <!-- Body Content Split: Left Pillar (Photo + Barcode) vs Right Details & Security Lockup -->
                     <div style="display: flex; gap: 16px; flex-grow: 1; min-height: 0; align-items: stretch; padding: 6px 18px 10px 18px; z-index: 2;">
                         <!-- Column 1 (Left Pillar): Photo & Barcode -->
-                        <div style="width: 135px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; flex-shrink: 0;">
+                        <div style="width: ${Math.max(120, photoWidth)}px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; flex-shrink: 0;">
                             ${showPhoto ? `<div class="id-portrait-photo-box" style="${photoContainerStyle} margin-bottom: 6px;">${photoHtml}</div>` : ''}
                             <div style="width: 100%; display: flex; flex-direction: column; align-items: center; margin-top: auto; padding-bottom: 2px;">
                                 ${getBarcodeHtml('125px', '24px')}
-                                <span style="font-family: 'JetBrains Mono', monospace; font-size: 9px; font-weight: 700; color: #475569; letter-spacing: 0.8px; margin-top: 2px;">${cleanTextVal(emp.id, false)}</span>
+                                <span style="font-family: 'JetBrains Mono', monospace; font-size: 9px; font-weight: 700; color: ${subtextColor}; letter-spacing: 0.8px; margin-top: 2px;">${cleanTextVal(emp.id, false)}</span>
                             </div>
                         </div>
 
@@ -3741,12 +3745,12 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                             <div style="display: flex; align-items: flex-end; justify-content: space-between; width: 100%; margin-top: auto; padding-top: 4px; padding-bottom: 2px;">
                                 <div style="display: flex; flex-direction: column; align-items: center; width: 105px;">
                                     <div style="height: 30px; width: 100px; display: flex; align-items: center; justify-content: center;">${sigHtml}</div>
-                                    <div style="font-size: 6.5px; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: 0.8px; border-top: 1px solid #94a3b8; padding-top: 2px; width: 100px; text-align: center; white-space: nowrap;">AUTHORITY SIGNATURE</div>
+                                    <div style="font-size: 6.5px; font-weight: 800; color: ${subtextColor}; text-transform: uppercase; letter-spacing: 0.8px; border-top: 1px solid #94a3b8; padding-top: 2px; width: 100px; text-align: center; white-space: nowrap;">AUTHORITY SIGNATURE</div>
                                 </div>
                                 <div style="display: flex; align-items: center; gap: 8px;">
                                     <div style="text-align: right; line-height: 1.15;">
-                                        <span style="font-size: 6.5px; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: 0.5px; display: block;">OFFICIAL VSA</span>
-                                        <span style="font-size: 5.5px; font-weight: 700; color: #94a3b8; text-transform: uppercase; display: block;">SCAN TO VERIFY</span>
+                                        <span style="font-size: 6.5px; font-weight: 800; color: ${subtextColor}; text-transform: uppercase; letter-spacing: 0.5px; display: block;">OFFICIAL VSA</span>
+                                        <span style="font-size: 5.5px; font-weight: 700; color: ${subtextColor}; text-transform: uppercase; display: block;">SCAN TO VERIFY</span>
                                     </div>
                                     ${getQrHtml(qrSize || 50)}
                                 </div>
@@ -3763,18 +3767,18 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
         if (cardTheme === 'modern-pill') {
             return `
             <div class="visual-id-card-render-wrapper" style="display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; align-items: center; width: 100%;">
-                <div class="id-card-horizontal visual-id-card-render theme-modern-pill" style="font-family: ${template.font || "'Plus Jakarta Sans', sans-serif"}; ${bgStyle} border: 2px solid ${template.accentColor || '#006039'}; border-radius: 16px; display: flex; flex-direction: column; justify-content: flex-start; height: 320px; width: 500px; box-sizing: border-box; overflow: hidden; position: relative; background: #ffffff;">
-                    <!-- Salford Top Bar: Floating Green Pill Badge (Left) + Agency Brand (Right) -->
-                    <div class="id-portrait-header" style="padding: 10px 18px 4px 18px; display: flex; align-items: center; justify-content: space-between; z-index: 2; flex-shrink: 0;">
-                        <!-- Solid Green Pill Container with Card Title -->
-                        <div style="background: ${template.headerBgColor || '#006039'}; border-radius: 9999px; padding: 6px 18px; color: #ffffff; box-shadow: 0 3px 10px rgba(0,0,0,0.18); display: inline-flex; align-items: center; gap: 8px;">
+                <div class="id-card-horizontal visual-id-card-render theme-modern-pill" style="font-family: ${template.font || "'Plus Jakarta Sans', sans-serif"}; background-color: #ffffff; ${bgStyle} border: 2px solid ${template.accentColor || '#006039'}; border-radius: 16px; display: flex; flex-direction: column; justify-content: flex-start; height: 320px; width: 500px; box-sizing: border-box; overflow: hidden; position: relative;">
+                    <!-- Salford Top Bar: Floating Pill Badge (Left) + Agency Brand (Right) -->
+                    <div class="id-portrait-header" style="padding: 8px 18px 4px 18px; min-height: ${Math.max(48, Math.round(headerHeight * 0.72))}px; display: flex; align-items: center; justify-content: space-between; z-index: 2; flex-shrink: 0; box-sizing: border-box;">
+                        <!-- Solid Pill Container with Card Title -->
+                        <div style="background: ${template.headerBgColor || '#006039'}; border-radius: 9999px; padding: 6px 18px; color: ${headerTextColor}; box-shadow: 0 3px 10px rgba(0,0,0,0.18); display: inline-flex; align-items: center; gap: 8px;">
                             <span style="font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.8px;">${rawCardTitle}</span>
                         </div>
                         <!-- Right: VSA Logo + Agency Brand -->
                         <div style="display: flex; align-items: center; gap: 8px;">
                             <div class="id-portrait-brand" style="text-align: right;">
-                                <h1 class="id-portrait-title" style="color: #0f172a; font-size: ${headerFontSize}px; font-weight: 800; text-transform: uppercase; margin: 0; line-height: 1.1;">${template.headerText || 'VALLEY SECURITY SERVICES'}</h1>
-                                <p class="id-portrait-subtitle" style="color: #64748b; font-size: ${Math.max(6, headerFontSize * 0.58)}px; margin: 1px 0 0 0; text-transform: uppercase; letter-spacing: 0.5px;">${template.subheaderText || 'OFFICIAL IDENTIFICATION PASS'}</p>
+                                <h1 class="id-portrait-title" style="color: ${textColor}; font-size: ${headerFontSize}px; font-weight: 800; text-transform: uppercase; margin: 0; line-height: 1.1;">${template.headerText || 'VALLEY SECURITY SERVICES'}</h1>
+                                <p class="id-portrait-subtitle" style="color: ${subtextColor}; font-size: ${Math.max(6, headerFontSize * 0.58)}px; margin: 1px 0 0 0; text-transform: uppercase; letter-spacing: 0.5px;">${template.subheaderText || 'OFFICIAL IDENTIFICATION PASS'}</p>
                             </div>
                             <div class="id-portrait-logo" style="width: ${logoSize}px; height: ${logoSize}px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;">
                                 ${logoHtml}
@@ -3785,7 +3789,7 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                     <!-- Body Content Split: Left Pillar (Squircle Photo + Barcode) vs Right Details & Lockup -->
                     <div style="display: flex; gap: 16px; flex-grow: 1; min-height: 0; align-items: stretch; padding: 6px 18px 6px 18px; z-index: 2;">
                         <!-- Column 1 (Left Pillar): Squircle Photo & Barcode Below -->
-                        <div style="width: 135px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; flex-shrink: 0;">
+                        <div style="width: ${Math.max(120, photoWidth)}px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; flex-shrink: 0;">
                             ${showPhoto ? `<div class="id-portrait-photo-box" style="${photoContainerStyle} margin-bottom: 6px;">${photoHtml}</div>` : ''}
                             <div style="width: 100%; display: flex; flex-direction: column; align-items: center; margin-top: auto; padding-bottom: 2px;">
                                 ${getBarcodeHtml('125px', '24px')}
@@ -3834,7 +3838,7 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
         if (cardTheme === 'creative-social') {
             return `
             <div class="visual-id-card-render-wrapper" style="display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; align-items: center; width: 100%;">
-                <div class="id-card-horizontal visual-id-card-render theme-creative-social" style="font-family: ${template.font || "'Playfair Display', Georgia, serif"}; ${bgStyle} border: 2px solid ${template.accentColor || '#b45309'}; border-radius: 14px; display: flex; flex-direction: column; justify-content: flex-start; height: 320px; width: 500px; box-sizing: border-box; overflow: hidden; position: relative; background: #fffbf5;">
+                <div class="id-card-horizontal visual-id-card-render theme-creative-social" style="font-family: ${template.font || "'Playfair Display', Georgia, serif"}; background-color: #fffbf5; ${bgStyle} border: 2px solid ${template.accentColor || '#b45309'}; border-radius: 14px; display: flex; flex-direction: column; justify-content: flex-start; height: 320px; width: 500px; box-sizing: border-box; overflow: hidden; position: relative;">
                     <!-- Seigaiha Concentric Japanese Waves Background -->
                     <svg viewBox="0 0 500 320" preserveAspectRatio="none" style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; opacity: 0.08;">
                         <defs>
@@ -3846,17 +3850,17 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                     </svg>
 
                     <!-- Header -->
-                    <div class="id-portrait-header" style="background: ${template.headerBgColor || '#78350f'}; border-bottom: 2px solid ${template.accentColor || '#b45309'}; color: #ffffff; height: 60px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; z-index: 2; flex-shrink: 0;">
-                        <div style="display: flex; align-items: center; gap: 10px;">
-                            <div class="id-portrait-logo" style="width: ${logoSize}px; height: ${logoSize}px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;">
+                    <div class="id-portrait-header" style="background: ${template.headerBgColor || '#78350f'}; border-bottom: 2px solid ${template.accentColor || '#b45309'}; color: ${headerTextColor}; height: ${headerHeight}px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; box-sizing: border-box; z-index: 2; flex-shrink: 0;">
+                        <div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1;">
+                            <div class="id-portrait-logo" style="width: ${logoSize}px; height: ${logoSize}px; max-height: 100%; flex-shrink: 0; display: flex; align-items: center; justify-content: center;">
                                 ${logoHtml}
                             </div>
-                            <div>
-                                <h1 class="id-portrait-title" style="color: #ffffff; font-size: ${headerFontSize}px; font-weight: 800; text-transform: uppercase; margin: 0; line-height: 1.15;">${template.headerText || 'VALLEY SECURITY AGENCY'}</h1>
-                                <p class="id-portrait-subtitle" style="color: rgba(255,255,255,0.85); font-size: ${Math.max(6, headerFontSize * 0.58)}px; margin: 1px 0 0 0; text-transform: uppercase;">${template.subheaderText || 'SHAHIDGUNJ SRINAGAR'}</p>
+                            <div class="id-portrait-brand" style="min-width: 0; flex: 1;">
+                                <h1 class="id-portrait-title" style="color: ${headerTextColor}; font-size: ${headerFontSize}px; font-weight: 800; text-transform: uppercase; margin: 0; line-height: 1.15; font-family: ${template.font || "'Playfair Display', Georgia, serif"}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${template.headerText || 'VALLEY SECURITY AGENCY'}</h1>
+                                <p class="id-portrait-subtitle" style="color: ${headerSubtextColor}; font-size: ${Math.max(6, headerFontSize * 0.58)}px; margin: 1px 0 0 0; text-transform: uppercase; font-family: ${template.font || "'Playfair Display', Georgia, serif"}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${template.subheaderText || 'SHAHIDGUNJ SRINAGAR'}</p>
                             </div>
                         </div>
-                        <div style="font-family: 'Playfair Display', Georgia, serif; font-size: 16px; font-weight: 700; color: #fde68a; text-transform: uppercase; letter-spacing: 0.8px;">
+                        <div style="font-family: ${template.font || "'Playfair Display', Georgia, serif"}; font-size: 16px; font-weight: 700; color: ${isLightHeader ? '#111111' : '#fde68a'}; text-transform: uppercase; letter-spacing: 0.8px; flex-shrink: 0; padding-left: 8px;">
                             ${rawCardTitle}
                         </div>
                     </div>
@@ -3959,7 +3963,7 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
         if (cardTheme === 'organic-wave') {
             return `
             <div class="visual-id-card-render-wrapper" style="display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; align-items: center; width: 100%;">
-                <div class="id-card-portrait visual-id-card-render theme-organic-wave" style="font-family: ${template.font || "'Plus Jakarta Sans', sans-serif"}; ${bgStyle} border: 2px solid ${template.accentColor || '#009688'}; border-radius: 12px; display: flex; flex-direction: column; justify-content: flex-start; height: 500px; width: 320px; box-sizing: border-box; overflow: hidden; position: relative; background: #ffffff;">
+                <div class="id-card-portrait visual-id-card-render theme-organic-wave" style="font-family: ${template.font || "'Plus Jakarta Sans', sans-serif"}; background-color: #ffffff; ${bgStyle} border: 2px solid ${template.accentColor || '#009688'}; border-radius: 12px; display: flex; flex-direction: column; justify-content: flex-start; height: 500px; width: 320px; box-sizing: border-box; overflow: hidden; position: relative;">
                     <!-- SVG Fluid Waves Top with Gradient -->
                     <svg viewBox="0 0 320 145" preserveAspectRatio="none" style="position: absolute; top: 0; left: 0; width: 100%; height: 145px; pointer-events: none; z-index: 1;">
                         <defs>
@@ -3988,18 +3992,18 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                     </svg>
 
                     <!-- Top Wave Brand Header -->
-                    <div class="id-portrait-header" style="height: 65px; display: flex; align-items: center; justify-content: space-between; padding: 6px 14px; box-sizing: border-box; z-index: 2; position: relative; flex-shrink: 0;">
+                    <div class="id-portrait-header" style="height: ${Math.max(58, Math.round(headerHeight * 0.78))}px; display: flex; align-items: center; justify-content: space-between; padding: 6px 14px; box-sizing: border-box; z-index: 2; position: relative; flex-shrink: 0;">
                         <div style="display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; margin-right: 6px;">
-                            <div class="id-portrait-logo" style="width: ${Math.min(logoSize, 38)}px; height: ${Math.min(logoSize, 38)}px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.25));">
+                            <div class="id-portrait-logo" style="width: ${logoSize}px; height: ${logoSize}px; max-height: 100%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.25));">
                                 ${logoHtml}
                             </div>
                             <div class="id-portrait-brand" style="flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center;">
-                                <h1 class="id-portrait-title" style="color: #ffffff; font-size: ${Math.min(headerFontSize, 12)}px; font-weight: 800; text-transform: uppercase; margin: 0; line-height: 1.15; font-family: ${template.font || "'Plus Jakarta Sans', sans-serif"}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 3px rgba(0,0,0,0.3);">${template.headerText || 'VALLEY SECURITY AGENCY'}</h1>
-                                <p class="id-portrait-subtitle" style="color: rgba(255,255,255,0.92); font-size: ${Math.max(6, Math.min(headerFontSize * 0.55, 8))}px; margin: 2px 0 0 0; text-transform: uppercase; line-height: 1.15; font-family: ${template.font || "'Plus Jakarta Sans', sans-serif"}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.95;">${template.subheaderText || 'SHAHIDGUNJ SRINAGAR'}</p>
+                                <h1 class="id-portrait-title" style="color: ${headerTextColor}; font-size: ${headerFontSize}px; font-weight: 800; text-transform: uppercase; margin: 0; line-height: 1.15; font-family: ${template.font || "'Plus Jakarta Sans', sans-serif"}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 3px rgba(0,0,0,0.25);">${template.headerText || 'VALLEY SECURITY AGENCY'}</h1>
+                                <p class="id-portrait-subtitle" style="color: ${headerSubtextColor}; font-size: ${Math.max(6, Math.min(headerFontSize * 0.55, 9))}px; margin: 2px 0 0 0; text-transform: uppercase; line-height: 1.15; font-family: ${template.font || "'Plus Jakarta Sans', sans-serif"}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.95;">${template.subheaderText || 'SHAHIDGUNJ SRINAGAR'}</p>
                             </div>
                         </div>
                         <div class="id-portrait-type-wrapper" style="flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; line-height: 1.05;">
-                            <span class="id-portrait-type-badge" style="background: rgba(255,255,255,0.22); backdrop-filter: blur(4px); border: 1px solid rgba(255,255,255,0.45); color: #ffffff; padding: 2px 7px; border-radius: 4px; font-size: 8px; font-weight: 800; letter-spacing: 0.8px; text-transform: uppercase; white-space: nowrap; box-shadow: 0 1px 3px rgba(0,0,0,0.18); font-family: 'Playfair Display', Georgia, serif; display: inline-block;">
+                            <span class="id-portrait-type-badge" style="background: rgba(255,255,255,0.22); backdrop-filter: blur(4px); border: 1px solid rgba(255,255,255,0.45); color: ${headerTextColor}; padding: 2px 7px; border-radius: 4px; font-size: 8px; font-weight: 800; letter-spacing: 0.8px; text-transform: uppercase; white-space: nowrap; box-shadow: 0 1px 3px rgba(0,0,0,0.18); font-family: 'Playfair Display', Georgia, serif; display: inline-block;">
                                 ${titleLine1}${titleLine2 ? ` ${titleLine2}` : ''}
                             </span>
                         </div>
@@ -4054,7 +4058,7 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
         if (cardTheme === 'geometric-tech') {
             return `
             <div class="visual-id-card-render-wrapper" style="display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; align-items: center; width: 100%;">
-                <div class="id-card-portrait visual-id-card-render theme-geometric-tech" style="font-family: ${template.font || "'Plus Jakarta Sans', sans-serif"}; ${bgStyle} border: 2px solid ${template.accentColor || '#2563eb'}; border-radius: 12px; display: flex; flex-direction: column; justify-content: flex-start; height: 500px; width: 320px; box-sizing: border-box; overflow: hidden; position: relative; background: #ffffff;">
+                <div class="id-card-portrait visual-id-card-render theme-geometric-tech" style="font-family: ${template.font || "'Plus Jakarta Sans', sans-serif"}; background-color: #ffffff; ${bgStyle} border: 2px solid ${template.accentColor || '#2563eb'}; border-radius: 12px; display: flex; flex-direction: column; justify-content: flex-start; height: 500px; width: 320px; box-sizing: border-box; overflow: hidden; position: relative;">
                     <!-- Angular Geometric Chevron Header -->
                     <div class="id-portrait-header" style="background: ${template.headerBgColor || '#0c2340'}; clip-path: polygon(0 0, 100% 0, 100% 82%, 50% 100%, 0 82%); border-bottom: 2px solid ${template.accentColor || '#2563eb'}; height: ${headerHeight}px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 12px 14px 12px; margin: -15px -15px 4px -15px; box-sizing: border-box; z-index: 2; flex-shrink: 0;">
                         <div style="display: flex; align-items: center; gap: 8px;">
@@ -4112,15 +4116,15 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
         if (cardTheme === 'modern-pill') {
             return `
             <div class="visual-id-card-render-wrapper" style="display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; align-items: center; width: 100%;">
-                <div class="id-card-portrait visual-id-card-render theme-modern-pill" style="font-family: ${template.font || "'Plus Jakarta Sans', sans-serif"}; ${bgStyle} border: 2px solid ${template.accentColor || '#006039'}; border-radius: 16px; display: flex; flex-direction: column; justify-content: flex-start; height: 500px; width: 320px; box-sizing: border-box; overflow: hidden; position: relative; background: #ffffff;">
+                <div class="id-card-portrait visual-id-card-render theme-modern-pill" style="font-family: ${template.font || "'Plus Jakarta Sans', sans-serif"}; background-color: #ffffff; ${bgStyle} border: 2px solid ${template.accentColor || '#006039'}; border-radius: 16px; display: flex; flex-direction: column; justify-content: flex-start; height: 500px; width: 320px; box-sizing: border-box; overflow: hidden; position: relative;">
                     <!-- Floating Pill Header -->
-                    <div class="id-portrait-header" style="background: ${template.headerBgColor || '#006039'}; border-radius: 9999px; margin: 10px 14px 6px 14px; padding: 6px 16px; color: #ffffff; box-shadow: 0 4px 12px rgba(0,0,0,0.14); display: flex; align-items: center; gap: 10px; z-index: 2; flex-shrink: 0;">
-                        <div class="id-portrait-logo" style="width: ${logoSize}px; height: ${logoSize}px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;">
+                    <div class="id-portrait-header" style="background: ${template.headerBgColor || '#006039'}; border-radius: 9999px; margin: 10px 14px 6px 14px; padding: 6px 16px; min-height: ${Math.max(54, Math.round(headerHeight * 0.72))}px; color: ${headerTextColor}; box-shadow: 0 4px 12px rgba(0,0,0,0.14); display: flex; align-items: center; gap: 10px; z-index: 2; flex-shrink: 0; box-sizing: border-box;">
+                        <div class="id-portrait-logo" style="width: ${logoSize}px; height: ${logoSize}px; max-height: 100%; flex-shrink: 0; display: flex; align-items: center; justify-content: center;">
                             ${logoHtml}
                         </div>
                         <div class="id-portrait-brand" style="flex-grow: 1; min-width: 0;">
-                            <h1 class="id-portrait-title" style="color: #ffffff; font-size: ${headerFontSize}px; font-weight: 800; text-transform: uppercase; margin: 0; line-height: 1.1;">${template.headerText || 'VALLEY SECURITY AGENCY'}</h1>
-                            <p class="id-portrait-subtitle" style="color: rgba(255,255,255,0.88); font-size: ${Math.max(6, headerFontSize * 0.58)}px; margin: 1px 0 0 0; text-transform: uppercase;">${template.subheaderText || 'SHAHIDGUNJ SRINAGAR'}</p>
+                            <h1 class="id-portrait-title" style="color: ${headerTextColor}; font-size: ${headerFontSize}px; font-weight: 800; text-transform: uppercase; margin: 0; line-height: 1.1;">${template.headerText || 'VALLEY SECURITY AGENCY'}</h1>
+                            <p class="id-portrait-subtitle" style="color: ${headerSubtextColor}; font-size: ${Math.max(6, headerFontSize * 0.58)}px; margin: 1px 0 0 0; text-transform: uppercase;">${template.subheaderText || 'SHAHIDGUNJ SRINAGAR'}</p>
                         </div>
                     </div>
 
@@ -4173,7 +4177,7 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
         if (cardTheme === 'creative-social') {
             return `
             <div class="visual-id-card-render-wrapper" style="display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; align-items: center; width: 100%;">
-                <div class="id-card-portrait visual-id-card-render theme-creative-social" style="font-family: ${template.font || "'Playfair Display', Georgia, serif"}; ${bgStyle} border: 2px solid ${template.accentColor || '#b45309'}; border-radius: 14px; display: flex; flex-direction: column; justify-content: flex-start; height: 500px; width: 320px; box-sizing: border-box; overflow: hidden; position: relative; background: #fffbf5;">
+                <div class="id-card-portrait visual-id-card-render theme-creative-social" style="font-family: ${template.font || "'Playfair Display', Georgia, serif"}; background-color: #fffbf5; ${bgStyle} border: 2px solid ${template.accentColor || '#b45309'}; border-radius: 14px; display: flex; flex-direction: column; justify-content: flex-start; height: 500px; width: 320px; box-sizing: border-box; overflow: hidden; position: relative;">
                     <!-- Seigaiha Concentric Japanese Waves Background -->
                     <svg viewBox="0 0 320 500" preserveAspectRatio="none" style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; opacity: 0.08;">
                         <defs>
@@ -4185,18 +4189,18 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                     </svg>
 
                     <!-- Header -->
-                    <div class="id-portrait-header" style="background: ${template.headerBgColor || '#78350f'}; border-bottom: 2px solid ${template.accentColor || '#b45309'}; color: #ffffff; height: 65px; display: flex; align-items: center; justify-content: space-between; padding: 6px 14px; box-sizing: border-box; z-index: 2; flex-shrink: 0;">
+                    <div class="id-portrait-header" style="background: ${template.headerBgColor || '#78350f'}; border-bottom: 2px solid ${template.accentColor || '#b45309'}; color: ${headerTextColor}; height: ${headerHeight}px; display: flex; align-items: center; justify-content: space-between; padding: 6px 14px; box-sizing: border-box; z-index: 2; flex-shrink: 0;">
                         <div style="display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; margin-right: 6px;">
-                            <div class="id-portrait-logo" style="width: ${Math.min(logoSize, 38)}px; height: ${Math.min(logoSize, 38)}px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;">
+                            <div class="id-portrait-logo" style="width: ${logoSize}px; height: ${logoSize}px; max-height: 100%; flex-shrink: 0; display: flex; align-items: center; justify-content: center;">
                                 ${logoHtml}
                             </div>
                             <div class="id-portrait-brand" style="flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center;">
-                                <h1 class="id-portrait-title" style="color: #ffffff; font-size: ${Math.min(headerFontSize, 12)}px; font-weight: 800; text-transform: uppercase; margin: 0; line-height: 1.15; font-family: ${template.font || "'Playfair Display', Georgia, serif"}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${template.headerText || 'VALLEY SECURITY AGENCY'}</h1>
-                                <p class="id-portrait-subtitle" style="color: rgba(255,255,255,0.85); font-size: ${Math.max(6, Math.min(headerFontSize * 0.55, 8))}px; margin: 1px 0 0 0; text-transform: uppercase; line-height: 1.15; font-family: ${template.font || "'Playfair Display', Georgia, serif"}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${template.subheaderText || 'SHAHIDGUNJ SRINAGAR'}</p>
+                                <h1 class="id-portrait-title" style="color: ${headerTextColor}; font-size: ${headerFontSize}px; font-weight: 800; text-transform: uppercase; margin: 0; line-height: 1.15; font-family: ${template.font || "'Playfair Display', Georgia, serif"}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${template.headerText || 'VALLEY SECURITY AGENCY'}</h1>
+                                <p class="id-portrait-subtitle" style="color: ${headerSubtextColor}; font-size: ${Math.max(6, Math.min(headerFontSize * 0.55, 9))}px; margin: 1px 0 0 0; text-transform: uppercase; line-height: 1.15; font-family: ${template.font || "'Playfair Display', Georgia, serif"}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${template.subheaderText || 'SHAHIDGUNJ SRINAGAR'}</p>
                             </div>
                         </div>
                         <div class="id-portrait-type-wrapper" style="flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; line-height: 1.05;">
-                            <span class="id-portrait-type-badge" style="background: rgba(253, 230, 138, 0.15); border: 1px solid rgba(253, 230, 138, 0.4); font-family: 'Playfair Display', Georgia, serif; font-size: 8px; font-weight: 700; color: #fde68a; text-transform: uppercase; letter-spacing: 0.6px; padding: 2px 6px; border-radius: 4px; white-space: nowrap; display: inline-block;">
+                            <span class="id-portrait-type-badge" style="background: rgba(253, 230, 138, 0.15); border: 1px solid rgba(253, 230, 138, 0.4); font-family: 'Playfair Display', Georgia, serif; font-size: 8px; font-weight: 700; color: ${isLightHeader ? '#111111' : '#fde68a'}; text-transform: uppercase; letter-spacing: 0.6px; padding: 2px 6px; border-radius: 4px; white-space: nowrap; display: inline-block;">
                                 ${rawCardTitle}
                             </span>
                         </div>
@@ -4252,7 +4256,7 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
         return `
         <div class="visual-id-card-render-wrapper" style="display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; align-items: center; width: 100%;">
             <!-- SINGLE-SIDED VERTICAL ID CARD -->
-            <div class="id-card-portrait visual-id-card-render" style="font-family: ${template.font || "'Plus Jakarta Sans', sans-serif"}; ${bgStyle} border: 2px solid ${template.accentColor || '#dfba5f'}; display: flex; flex-direction: column; justify-content: flex-start; height: 500px; width: 320px; box-sizing: border-box; overflow: hidden; position: relative; background: #ffffff;">
+            <div class="id-card-portrait visual-id-card-render" style="font-family: ${template.font || "'Plus Jakarta Sans', sans-serif"}; background-color: #ffffff; ${bgStyle} border: 2px solid ${template.accentColor || '#dfba5f'}; display: flex; flex-direction: column; justify-content: flex-start; height: 500px; width: 320px; box-sizing: border-box; overflow: hidden; position: relative;">
                 <!-- Header -->
                 <div class="id-portrait-header" style="background: ${template.headerBgColor || '#0e3e2b'}; border-bottom: 2px solid ${template.accentColor || '#dfba5f'}; color: ${headerTextColor}; height: ${headerHeight}px; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0 10px; margin: -15px -15px 10px -15px; border-radius: 10px 10px 0 0; box-sizing: border-box; overflow: hidden; flex-shrink: 0;">
                     <div class="id-portrait-logo" style="width: ${logoSize}px; height: ${logoSize}px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; overflow: hidden;">
@@ -10810,12 +10814,17 @@ function convertLegacyTemplateToUice(tpl) {
         };
     } else {
         if (!Array.isArray(tpl.layouts.horizontal.elements) || tpl.layouts.horizontal.elements.length === 0 ||
+            tpl.layouts.horizontal.isAutoSynthesized === true || tpl.renderMode === 'classic' ||
             (tpl.cardTheme === 'organic-wave' && !tpl.layouts.horizontal.elements.some(e => e.type === 'svg-wave-top'))) {
             tpl.layouts.horizontal.elements = getUiceDefaultElements('horizontal', tpl);
         }
         if (!Array.isArray(tpl.layouts.horizontal.backElements) || tpl.layouts.horizontal.backElements.length === 0) {
             tpl.layouts.horizontal.backElements = (typeof getUiceDefaultBackElements === 'function') ? getUiceDefaultBackElements('horizontal', tpl) : [];
         }
+        tpl.layouts.horizontal.background = tpl.layouts.horizontal.background || {};
+        if (tpl.backgroundColor) tpl.layouts.horizontal.background.color = tpl.backgroundColor;
+        if (tpl.headerBgColor) tpl.layouts.horizontal.background.headerBg = tpl.headerBgColor;
+        if (tpl.accentColor) tpl.layouts.horizontal.background.accent = tpl.accentColor;
     }
     if (!tpl.layouts.vertical) {
         tpl.layouts.vertical = {
@@ -10832,12 +10841,17 @@ function convertLegacyTemplateToUice(tpl) {
         };
     } else {
         if (!Array.isArray(tpl.layouts.vertical.elements) || tpl.layouts.vertical.elements.length === 0 ||
+            tpl.layouts.vertical.isAutoSynthesized === true || tpl.renderMode === 'classic' ||
             (tpl.cardTheme === 'organic-wave' && !tpl.layouts.vertical.elements.some(e => e.type === 'svg-wave-top'))) {
             tpl.layouts.vertical.elements = getUiceDefaultElements('vertical', tpl);
         }
         if (!Array.isArray(tpl.layouts.vertical.backElements) || tpl.layouts.vertical.backElements.length === 0) {
             tpl.layouts.vertical.backElements = (typeof getUiceDefaultBackElements === 'function') ? getUiceDefaultBackElements('vertical', tpl) : [];
         }
+        tpl.layouts.vertical.background = tpl.layouts.vertical.background || {};
+        if (tpl.backgroundColor) tpl.layouts.vertical.background.color = tpl.backgroundColor;
+        if (tpl.headerBgColor) tpl.layouts.vertical.background.headerBg = tpl.headerBgColor;
+        if (tpl.accentColor) tpl.layouts.vertical.background.accent = tpl.accentColor;
     }
 
     // Synchronize current template colors to theme shapes if present
@@ -10848,6 +10862,12 @@ function convertLegacyTemplateToUice(tpl) {
                     e.properties = e.properties || {};
                     if (tpl.headerBgColor) e.properties.headerBgColor = tpl.headerBgColor;
                     if (tpl.accentColor) e.properties.accentColor = tpl.accentColor;
+                } else if (e.type === 'shape' && (e.id === 'h-header-bar' || e.id === 'v-header-bar')) {
+                    e.properties = e.properties || {};
+                    if (tpl.headerBgColor) e.properties.fill = tpl.headerBgColor;
+                } else if (e.type === 'shape' && (e.id === 'h-accent-bar' || e.id === 'v-accent-bar')) {
+                    e.properties = e.properties || {};
+                    if (tpl.accentColor) e.properties.fill = tpl.accentColor;
                 } else if (e.type === 'guilloche-waves') {
                     e.properties = e.properties || {};
                     if (tpl.accentColor) e.properties.color = tpl.accentColor;
@@ -11661,6 +11681,7 @@ function renderUiceElementHtml(el, emp, validityYears = 3, issueDate = null, tem
         case 'details-table': {
             let rowPad = p.rowPadding !== undefined ? p.rowPadding : 3;
             const labelW = p.labelWidth || (template && template.labelWidth ? template.labelWidth : 38);
+            const effectiveLabelW = Number(labelW) === 92 ? 33 : labelW;
             const valSpacing = p.labelValueSpacing !== undefined ? p.labelValueSpacing : (template && template.labelValueSpacing !== undefined ? template.labelValueSpacing : 8);
             const labelColor = p.labelColor || '#475569';
             const valueColor = p.valueColor || '#0f172a';
@@ -11704,8 +11725,8 @@ function renderUiceElementHtml(el, emp, validityYears = 3, issueDate = null, tem
                 const lineH = (r.isAddress && addressWrap) ? '1.15' : '1.2';
                 return `
                 <tr style="border-bottom: 0.5px solid rgba(128,128,128,0.15);">
-                    <td style="font-size: ${fontSize}px; font-weight: 600; color: ${labelColor}; padding: ${rowPad}px 0; width: ${labelW}%; text-transform: uppercase; white-space: nowrap; letter-spacing: 0.5px; vertical-align: top;">${escapeHtml(r.label)}</td>
-                    <td style="font-size: ${fontSize}px; font-weight: 700; color: ${valueColor}; padding: ${rowPad}px 0; width: ${100 - labelW}%; padding-left: ${valSpacing}px; white-space: ${whiteSpace}; word-break: ${wordBreak}; line-height: ${lineH}; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0.5px; vertical-align: top;">${escapeHtml(r.value)}</td>
+                    <td style="font-size: ${fontSize}px; font-weight: 600; color: ${labelColor}; padding: ${rowPad}px 0; width: ${effectiveLabelW}%; text-transform: uppercase; white-space: nowrap; letter-spacing: 0.5px; vertical-align: top;">${escapeHtml(r.label)}</td>
+                    <td style="font-size: ${fontSize}px; font-weight: 700; color: ${valueColor}; padding: ${rowPad}px 0; width: ${100 - effectiveLabelW}%; padding-left: ${valSpacing}px; white-space: ${whiteSpace}; word-break: ${wordBreak}; line-height: ${lineH}; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0.5px; vertical-align: top;">${escapeHtml(r.value)}</td>
                 </tr>`;
             }).join('');
 
@@ -17364,7 +17385,14 @@ function loadTemplateInStudio(id) {
         document.getElementById('tpl-card-title').value = tpl.cardTitle || 'SECURITY ID CARD';
     }
     document.getElementById('tpl-layout').value = tpl.layout || 'vertical';
-    document.getElementById('tpl-font').value = tpl.font || "'Plus Jakarta Sans', sans-serif";
+    const fontSel = document.getElementById('tpl-font');
+    const desiredFont = tpl.font || "'Plus Jakarta Sans', sans-serif";
+    fontSel.value = desiredFont;
+    if (fontSel.selectedIndex === -1 && fontSel.options.length > 0) {
+        const primary = desiredFont.split(',')[0].replace(/['"]/g, '').trim().toLowerCase();
+        const matchOpt = Array.from(fontSel.options).find(o => o.value.toLowerCase().includes(primary));
+        fontSel.value = matchOpt ? matchOpt.value : fontSel.options[0].value;
+    }
     if (document.getElementById('tpl-card-theme')) {
         document.getElementById('tpl-card-theme').value = tpl.cardTheme || 'classic';
     }
@@ -17381,7 +17409,7 @@ function loadTemplateInStudio(id) {
     document.getElementById('tpl-header-bg').value = colorToHex(tpl.headerBgColor || '#0e3e2b');
     document.getElementById('tpl-accent-color').value = tpl.accentColor || '#c8102e';
     const parsedHsl = hexToHsl(tpl.accentColor || '#c8102e');
-    updateHslSlidersUI(parsedHsl.h, parsedHsl.s, parsedHsl.l);
+    updateHslSlidersUI(parsedHsl.h, parsedHsl.s, parsedHsl.l, false);
     document.getElementById('tpl-header-text').value = tpl.headerText || '';
 
     document.getElementById('tpl-subheader-text').value = tpl.subheaderText || '';
@@ -17567,22 +17595,24 @@ function getActiveTemplateFromForm() {
     const subheaderText = document.getElementById('tpl-subheader-text').value.trim() || 'SHAHIDGUNJ SRINAGAR';
 
     // Retrieve sizes range sliders
-    const logoSize = parseInt(document.getElementById('tpl-logo-size').value) || 50;
-    const headerHeight = parseInt(document.getElementById('tpl-header-height').value) || 90;
-    const headerFontSize = parseInt(document.getElementById('tpl-header-font-size').value) || 14;
-    const photoWidth = parseInt(document.getElementById('tpl-photo-width').value) || 85;
-    const photoHeight = parseInt(document.getElementById('tpl-photo-height').value) || 105;
+    const logoSize = parseInt(document.getElementById('tpl-logo-size').value, 10) || 50;
+    const headerHeight = parseInt(document.getElementById('tpl-header-height').value, 10) || 90;
+    const headerFontSize = parseInt(document.getElementById('tpl-header-font-size').value, 10) || 14;
+    const photoWidth = parseInt(document.getElementById('tpl-photo-width').value, 10) || 85;
+    const photoHeight = parseInt(document.getElementById('tpl-photo-height').value, 10) || 105;
     const photoTopOffset = document.getElementById('tpl-photo-top-offset') ? parseInt(document.getElementById('tpl-photo-top-offset').value) : 10;
-    const qrSize = parseInt(document.getElementById('tpl-qr-size').value) || 70;
-    const detailsFontSize = parseInt(document.getElementById('tpl-details-font-size').value) || 8;
+    const qrSize = parseInt(document.getElementById('tpl-qr-size').value, 10) || 70;
+    const detailsFontSize = parseInt(document.getElementById('tpl-details-font-size').value, 10) || 8;
     const labelColor = document.getElementById('tpl-label-color').value || '#555555';
     const valueColor = document.getElementById('tpl-value-color').value || '#111111';
     const rowPaddingInp = document.getElementById('tpl-row-padding');
     const rowPadding = rowPaddingInp ? (parseFloat(rowPaddingInp.value) >= 0 ? parseFloat(rowPaddingInp.value) : 3) : 3;
-    const labelWidth = parseInt(document.getElementById('tpl-label-width').value) || 45;
-    const labelValueSpacing = parseInt(document.getElementById('tpl-label-value-spacing').value) || 10;
-    const nameFontSize = parseInt(document.getElementById('tpl-name-font-size').value) || (layout === 'horizontal' ? 13 : 14);
-    const designationFontSize = parseInt(document.getElementById('tpl-designation-font-size').value) || (layout === 'horizontal' ? 9 : 10);
+    const labelWidth = parseInt(document.getElementById('tpl-label-width').value, 10) || 45;
+    const labelSpacingInp = document.getElementById('tpl-label-value-spacing');
+    const parsedLabelSpacing = labelSpacingInp ? parseInt(labelSpacingInp.value, 10) : NaN;
+    const labelValueSpacing = Number.isFinite(parsedLabelSpacing) ? parsedLabelSpacing : 10;
+    const nameFontSize = parseInt(document.getElementById('tpl-name-font-size').value, 10) || (layout === 'horizontal' ? 13 : 14);
+    const designationFontSize = parseInt(document.getElementById('tpl-designation-font-size').value, 10) || (layout === 'horizontal' ? 9 : 10);
 
     // Active background pattern preset
     const activeBgBtn = document.querySelector('.btn-bg-preset.active');
@@ -17666,27 +17696,74 @@ function getActiveTemplateFromForm() {
         const orient = activeTplObj.layout || 'horizontal';
         const curLayout = activeTplObj.layouts[orient];
         if (curLayout && Array.isArray(curLayout.elements)) {
+            curLayout.font = font;
+            const scaledHeaderH = orient === 'vertical'
+                ? Math.max(54, Math.min(130, headerHeight))
+                : Math.max(44, Math.min(130, headerHeight));
+            const prevTopOffset = (existing.photoTopOffset !== undefined && existing.photoTopOffset !== null && !Number.isNaN(Number(existing.photoTopOffset)))
+                ? Number(existing.photoTopOffset)
+                : 10;
             curLayout.elements.forEach(el => {
-                if (el.type === 'badge-pill' && el.properties) {
+                el.properties = el.properties || {};
+                if (el.type === 'badge-pill') {
                     el.properties.text = cardTitle;
+                    el.properties.fontFamily = font;
                 }
-                if (el.type === 'agency-brand' && el.properties) {
+                if (el.type === 'agency-brand') {
                     el.properties.title = headerText;
                     el.properties.subtitle = subheaderText;
+                    el.properties.logoSize = logoSize;
+                    el.properties.titleFontSize = headerFontSize;
+                    el.properties.fontFamily = font;
                 }
-                if (el.type === 'svg-wave-top' && el.properties) {
+                if (el.type === 'svg-wave-top' || el.type === 'svg-wave-bottom') {
                     el.properties.headerBgColor = headerBgColor;
                     el.properties.accentColor = accentColor;
+                    if (el.type === 'svg-wave-top') {
+                        el.height = Math.max(60, Math.min(140, headerHeight));
+                    }
                 }
-                if (el.type === 'shape' && el.properties && (el.id === 'h-header-bar' || el.id === 'v-header-bar')) {
+                if (el.type === 'shape' && (el.id === 'h-header-bar' || el.id === 'v-header-bar')) {
                     el.properties.fill = headerBgColor;
+                    el.height = scaledHeaderH;
                 }
-                if (el.type === 'shape' && el.properties && (el.id === 'h-accent-bar' || el.id === 'v-accent-bar')) {
+                if (el.type === 'shape' && (el.id === 'h-accent-bar' || el.id === 'v-accent-bar')) {
                     el.properties.fill = accentColor;
+                    el.y = scaledHeaderH;
                 }
-                if (el.type === 'employee-photo' && el.properties) {
+                if (el.type === 'employee-photo') {
+                    el.visible = fields.photo;
+                    el.width = photoWidth;
+                    el.height = photoHeight;
+                    if (!Number.isNaN(photoTopOffset) && photoTopOffset !== prevTopOffset) {
+                        el.y = Math.max(0, (el.y !== undefined ? el.y : (orient === 'vertical' ? 85 : 72)) + (photoTopOffset - prevTopOffset));
+                    }
                     el.properties.shape = photoShape;
+                    el.properties.borderColor = accentColor;
                     el.properties.outlineColor = accentColor;
+                }
+                if (el.type === 'employee-name') {
+                    el.visible = fields.name;
+                    el.properties.fontSize = nameFontSize;
+                    el.properties.fontFamily = font;
+                }
+                if (el.type === 'designation') {
+                    el.visible = fields.designation;
+                    el.properties.fontSize = designationFontSize;
+                    el.properties.color = accentColor;
+                    el.properties.fontFamily = font;
+                }
+                if (el.type === 'qr-code') {
+                    el.visible = fields.qrcode;
+                    el.width = qrSize;
+                    el.height = qrSize;
+                    el.properties.borderColor = accentColor;
+                }
+                if (el.type === 'barcode') {
+                    el.visible = fields.barcode;
+                }
+                if (el.type === 'signature') {
+                    el.visible = fields.signature;
                 }
                 if (el.type === 'details-table' && el.properties) {
                     el.properties.valueColor = valueColor;
@@ -17695,6 +17772,7 @@ function getActiveTemplateFromForm() {
                     el.properties.rowPadding = rowPadding;
                     el.properties.labelWidth = labelWidth;
                     el.properties.labelValueSpacing = labelValueSpacing;
+                    el.properties.fontFamily = font;
                 }
             });
             if (curLayout.background) {
@@ -17882,7 +17960,7 @@ function resetTemplateForm() {
     document.getElementById('tpl-header-bg').value = '#0e3e2b';
     document.getElementById('tpl-accent-color').value = '#c8102e';
     const parsedHsl = hexToHsl('#c8102e');
-    updateHslSlidersUI(parsedHsl.h, parsedHsl.s, parsedHsl.l);
+    updateHslSlidersUI(parsedHsl.h, parsedHsl.s, parsedHsl.l, false);
     document.getElementById('tpl-header-text').value = '';
 
     document.getElementById('tpl-subheader-text').value = '';
@@ -19559,7 +19637,7 @@ function hexToHsl(hex) {
     };
 }
 
-function updateHslSlidersUI(h, s, l) {
+function updateHslSlidersUI(h, s, l, triggerEvent = true) {
     const hueInput = document.getElementById('val-hsl-hue');
     const satInput = document.getElementById('val-hsl-sat');
     const lightInput = document.getElementById('val-hsl-light');
@@ -19595,7 +19673,9 @@ function updateHslSlidersUI(h, s, l) {
     const targetInput = document.getElementById('tpl-accent-color');
     if (targetInput) {
         targetInput.value = hslString;
-        targetInput.dispatchEvent(new Event('input', { bubbles: true }));
+        if (triggerEvent !== false) {
+            targetInput.dispatchEvent(new Event('input', { bubbles: true }));
+        }
     }
 }
 
