@@ -6016,7 +6016,7 @@ app.post('/api/cards/export-pdf', authenticateToken, security.requirePermission(
     if (!empId && !body.employee) {
       return res.status(400).json({ error: 'employeeId or employee payload is required.' });
     }
-    const tplId = body.templateId || body.template?.id || 'tpl-default';
+    const tplId = body.templateId || body.template?.id || '';
     const versionId = body.versionId || null;
     if (body.side !== undefined && !['front', 'back', 'duplex'].includes(body.side)) {
       return res.status(400).json({ error: "Invalid side parameter. Expected 'front', 'back', or 'duplex'." });
@@ -6063,7 +6063,7 @@ app.post('/api/cards/export-pdf', authenticateToken, security.requirePermission(
 
     let tpl = body.template && typeof body.template === 'object'
       ? body.template
-      : await templatesLib.getTemplateByVersion(ctx, tplId, versionId);
+      : (tplId ? await templatesLib.getTemplateByVersion(ctx, tplId, versionId) : null);
     if (!tpl) {
       if (body.templateId && String(body.templateId).trim() !== '' && String(body.templateId).trim() !== 'tpl-default') {
         return res.status(404).json({ error: `Requested ID card template '${tplId}' not found.` });
@@ -6142,7 +6142,7 @@ app.post('/api/bulk-jobs', authenticateToken, security.requirePermission('cards:
     const job = await bulkJobs.enqueueBulkCardJob(ctx, {
       employeeIds,
       filters,
-      templateId: body.templateId || 'tpl-default',
+      templateId: body.templateId || '',
       templateVersionId: body.templateVersionId || null,
       outputMode,
       layoutType,
@@ -6305,7 +6305,7 @@ app.post('/api/cards/export-sheet-pdf', authenticateToken, security.requirePermi
       return res.status(400).json({ error: 'All matching records failed batch PDF validation.' });
     }
 
-    let tpl = await templatesLib.getTemplateByVersion(ctx, body.templateId || 'tpl-default', body.templateVersionId || null);
+    let tpl = body.templateId ? await templatesLib.getTemplateByVersion(ctx, body.templateId, body.templateVersionId || null) : null;
     if (!tpl) {
       if (body.templateId && String(body.templateId).trim() !== '' && String(body.templateId).trim() !== 'tpl-default') {
         return res.status(404).json({ error: `Requested ID card template '${body.templateId}' not found.` });

@@ -291,6 +291,50 @@ test('Classic Template Studio controls apply across creative-social, wave, tech,
   }
 });
 
-console.log(`\nSUMMARY: ${passed} passed, ${failed} failed`);
-process.exit(failed > 0 ? 1 : 0);
+(async () => {
+  try {
+    let memDb = {
+      templates: [
+        { id: 'tpl-default', name: 'Standard Luxury Security Badge', layout: 'horizontal', isDefault: true },
+        { id: 'tpl-1781781482530', name: 'GUARDS', layout: 'horizontal', cardTheme: 'creative-social', isDefault: false }
+      ],
+      id_card_templates: [],
+      id_card_design_versions: []
+    };
+    const ctx = {
+      usePostgres: false,
+      pool: null,
+      readLocalDb: () => JSON.parse(JSON.stringify(memDb)),
+      writeLocalDb: (next) => { memDb = JSON.parse(JSON.stringify(next)); }
+    };
+    await templatesLib.setDefaultTemplate(ctx, 'tpl-1781781482530', { actorEmail: 'admin@test' });
+    let list = await templatesLib.listTemplates(ctx, { includeArchived: false });
+    assert.strictEqual(list[0].id, 'tpl-1781781482530', 'GUARDS must sort first as active default');
+    assert.strictEqual(list[0].isDefault, true, 'GUARDS must report isDefault=true');
+    assert.strictEqual(list.find(t => t.id === 'tpl-default').isDefault, false, 'tpl-default must report isDefault=false when another template is default');
+
+    await templatesLib.persistTemplateWithVersioning(ctx, {
+      id: 'tpl-1781781482530',
+      name: 'GUARDS',
+      layout: 'horizontal',
+      cardTheme: 'creative-social',
+      backgroundColor: '#f8fafc'
+    }, { actorEmail: 'admin@test' });
+    list = await templatesLib.listTemplates(ctx, { includeArchived: false });
+    assert.strictEqual(list[0].id, 'tpl-1781781482530', 'GUARDS must stay first after editing without passing isDefault');
+    assert.strictEqual(list[0].isDefault, true, 'Saving edits without isDefault must preserve isDefault=true');
+
+    const appJsSrc = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
+    assert(appJsSrc.includes('const isDefault = Boolean(t.isDefault || (!hasExplicitDefault && t.id === \'tpl-default\'));'), 'renderTemplatesList must respect t.isDefault');
+    assert(appJsSrc.includes('activeTplObj.isDefault = Boolean(existing.isDefault);'), 'getActiveTemplateFromForm must preserve isDefault');
+
+    console.log('  [PASS] Active non-tpl-default (GUARDS) sorts first, updates UI flags, and preserves isDefault across saves');
+    passed++;
+  } catch (err) {
+    console.error(`  [FAIL] Active non-tpl-default (GUARDS) persistence: ${err.message}`);
+    failed++;
+  }
+  console.log(`\nSUMMARY: ${passed} passed, ${failed} failed`);
+  process.exit(failed > 0 ? 1 : 0);
+})();
 

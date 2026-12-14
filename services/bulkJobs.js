@@ -294,7 +294,7 @@ async function listBulkJobs(ctx, limit = 30) {
 async function enqueueBulkCardJob(ctx, {
   employeeIds = null,
   filters = {},
-  templateId = 'tpl-default',
+  templateId = '',
   templateVersionId = null,
   outputMode = 'a4-sheet',
   layoutType = null,
@@ -381,7 +381,7 @@ async function enqueueBulkCardJob(ctx, {
         failures
       });
 
-      let tpl = await templatesLib.getTemplateByVersion(ctx, templateId, templateVersionId);
+      let tpl = templateId ? await templatesLib.getTemplateByVersion(ctx, templateId, templateVersionId) : null;
       if (!tpl) {
         if (templateId && String(templateId).trim() !== '' && String(templateId).trim() !== 'tpl-default') {
           throw new Error(`Requested ID card template '${templateId}' was not found.`);

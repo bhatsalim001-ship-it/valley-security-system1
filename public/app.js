@@ -8652,9 +8652,10 @@ function renderTemplatesList() {
         return;
     }
 
+    const hasExplicitDefault = VSA_STATE.templates.some(x => Boolean(x.isDefault));
     VSA_STATE.templates.forEach(t => {
         const row = document.createElement('tr');
-        const isDefault = t.id === 'tpl-default';
+        const isDefault = Boolean(t.isDefault || (!hasExplicitDefault && t.id === 'tpl-default'));
         row.innerHTML = `
             <td><strong>${escapeHtml(t.name)}</strong> ${isDefault ? '<span class="badge badge-active" style="padding: 2px 6px; font-size: 9px; margin-left: 5px;">Default</span>' : ''}</td>
             <td><span class="badge" style="background: rgba(255,255,255,0.05); color: #ffffff;">${t.layout === 'vertical' ? 'Vertical' : 'Horizontal'}</span></td>
@@ -16912,7 +16913,7 @@ async function startServerBulkPdfJob({
     if (currentEmpEl) currentEmpEl.textContent = 'Queueing server print-ready vector PDF job...';
     if (startBtn) startBtn.disabled = true;
 
-    const tplId = document.getElementById('id-select-template')?.value || UICE_STATE?.template?.id || 'tpl-default';
+    const tplId = document.getElementById('id-select-template')?.value || (VSA_STATE.templates || []).find(t => t.isDefault)?.id || UICE_STATE?.template?.id || 'tpl-default';
     const employeeIds = Array.isArray(candidates) && candidates.length > 0 ? candidates.map((c) => c.id).filter(Boolean) : null;
 
     try {
@@ -17039,7 +17040,7 @@ async function exportUiceSheetVectorPdf() {
         return;
     }
 
-    const tplId = document.getElementById('id-select-template')?.value || UICE_STATE?.template?.id || 'tpl-default';
+    const tplId = document.getElementById('id-select-template')?.value || (VSA_STATE.templates || []).find(t => t.isDefault)?.id || UICE_STATE?.template?.id || 'tpl-default';
     const res = await fetch('/api/cards/export-sheet-pdf', {
         method: 'POST',
         headers: {
@@ -17563,7 +17564,7 @@ function loadTemplateInStudio(id) {
     // Toggle delete selected button
     const btnDeleteSelected = document.getElementById('btn-tpl-delete-selected');
     if (btnDeleteSelected) {
-        if (tpl.id === 'tpl-default') {
+        if (tpl.isDefault || tpl.id === 'tpl-default') {
             btnDeleteSelected.style.display = 'none';
         } else {
             btnDeleteSelected.style.display = 'inline-flex';
@@ -17690,6 +17691,10 @@ function getActiveTemplateFromForm() {
 
     // Preserve existing visual layouts and sync current form updates into them
     const existing = (VSA_STATE.templates || []).find(t => t.id === id);
+    if (existing) {
+        activeTplObj.isDefault = Boolean(existing.isDefault);
+        activeTplObj.isArchived = Boolean(existing.isArchived);
+    }
     activeTplObj.renderMode = (existing && existing.renderMode) ? existing.renderMode : 'classic';
     if (existing && existing.layouts) {
         activeTplObj.layouts = JSON.parse(JSON.stringify(existing.layouts));
@@ -18835,7 +18840,8 @@ function setupTemplatesManager() {
     if (btnDeleteSelected) {
         btnDeleteSelected.addEventListener('click', async function() {
             const id = document.getElementById('tpl-edit-select').value;
-            if (id && id !== 'tpl-default') {
+            const targetTpl = (VSA_STATE.templates || []).find(t => t.id === id);
+            if (id && id !== 'tpl-default' && !(targetTpl && targetTpl.isDefault)) {
                 if (await vsaConfirm('Are you sure you want to delete this template?', { title: 'Delete Template', confirmText: 'Delete', danger: true })) {
                     deleteTemplate(id);
                 }
