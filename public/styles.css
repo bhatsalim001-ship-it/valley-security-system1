@@ -4991,6 +4991,7 @@ input[type="checkbox"].directory-select-item:checked::after {
     padding: 3.5px 4px;
     border: 0.75px solid var(--vsa-line, #e0e5eb);
     border-radius: 4px;
+    background: var(--vsa-return-bg, rgba(255, 255, 255, 0.90));
     color: var(--vsa-muted, #596575);
     font-size: 4.9px;
     line-height: 1.35;

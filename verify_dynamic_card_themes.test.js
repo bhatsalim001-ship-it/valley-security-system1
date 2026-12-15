@@ -300,6 +300,11 @@ it('executes generateIdCardHtml for Horizontal Executive Navy Split with customi
     assert(!html.includes('>O+<'), 'Hidden blood group should not render');
     assert(html.includes('Scan to Verify'), 'Missing Scan to Verify label');
     assert(html.includes('Authorised Signature'), 'Missing Authorised Signature label');
+    assert(html.includes('kashmir-mountains-center.png'), 'Executive Navy Split horizontal must use exact Kashmir mountains image from office template');
+    const templatesLib = require('./lib/templates');
+    const execBp = templatesLib.buildDefaultUnifiedLayouts({ ...tpl, id: 'tpl-executive-navy', name: 'Executive Navy Split' });
+    assert(execBp.horizontal.elements.some(e => e.id === 'h-mountains' && e.type === 'image-layer' && e.properties.src === 'kashmir-mountains-center.png'), 'PDF horizontal executive-navy must use kashmir-mountains-center.png');
+    assert(execBp.vertical.elements.some(e => e.id === 'v-mountains' && e.type === 'image-layer' && e.properties.src === 'kashmir-mountains-center.png'), 'PDF vertical executive-navy must use kashmir-mountains-center.png');
 });
 
 it('executes generateIdCardHtml for Vertical Executive Navy Split without distortion', () => {
@@ -322,6 +327,7 @@ it('executes generateIdCardHtml for Vertical Executive Navy Split without distor
     assert(html.includes('background-color: #111827'), 'Dark background not applied');
     assert(html.includes('color: #ffffff'), 'Dark background contrast enforcement failed');
     assert(!html.includes('Authorised Signature'), 'Hidden signature toggle not honored');
+    assert(html.includes('kashmir-mountains-center.png'), 'Executive Navy Split vertical must use exact Kashmir mountains image from office template');
 });
 
 it('index.html contains vsa-premium-red theme option, clone preset, and fine-style controls', () => {

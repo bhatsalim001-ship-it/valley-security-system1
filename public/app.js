@@ -4315,9 +4315,13 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                     ${getBarcodeHtml(`${Math.max(66, execRightW - 14)}px`, '24px')}
                     <div class="vsa-exec-barcode-label">${execEsc(emp.id || '')}</div>
                 </div>` : '';
+            const execShowMtn = template.mountainVisible !== false;
+            const execMtnOpRaw = numVal(template.mountainOpacity, isBgDark ? 28 : 90);
+            const execMtnOpacity = Math.max(0, Math.min(1, execMtnOpRaw > 1 ? execMtnOpRaw / 100 : execMtnOpRaw));
+            const execMtnSrc = template.bgIllustration || '/img/kashmir-mountains-center.png';
             return `
             <div class="visual-id-card-render-wrapper" style="display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; align-items: center; width: 100%;">
-                <div class="id-card-horizontal visual-id-card-render theme-executive-navy" style="--vsa-navy:${navyColor}; --vsa-navy-ink:${execNavyInk}; --vsa-accent:${execAccent}; --vsa-ink:${valueColor}; --vsa-muted:${labelColor}; --vsa-line:${execLineColor}; --vsa-soft:${execSoftBg}; --vsa-icon-bg:${execIconBg}; --vsa-foot-divider:${execFootDivider}; font-family: ${execFont}; background-color: #ffffff; ${bgStyle} border: 1.5px solid ${execBorderCol}; border-radius: 12px; display: flex; flex-direction: column; justify-content: flex-start; height: 320px; width: 500px; box-sizing: border-box; overflow: hidden; position: relative;">
+                <div class="id-card-horizontal visual-id-card-render theme-executive-navy" style="--vsa-navy:${navyColor}; --vsa-navy-ink:${execNavyInk}; --vsa-accent:${execAccent}; --vsa-ink:${valueColor}; --vsa-muted:${labelColor}; --vsa-line:${execLineColor}; --vsa-soft:${execSoftBg}; --vsa-icon-bg:${execIconBg}; --vsa-foot-divider:${execFootDivider}; --vsa-return-bg:${isBgDark ? 'rgba(15,23,42,0.78)' : 'rgba(255,255,255,0.90)'}; font-family: ${execFont}; background-color: #ffffff; ${bgStyle} border: 1.5px solid ${execBorderCol}; border-radius: 12px; display: flex; flex-direction: column; justify-content: flex-start; height: 320px; width: 500px; box-sizing: border-box; overflow: hidden; position: relative;">
                     <header class="id-portrait-header" style="height: ${execHdrH}px; flex: 0 0 ${execHdrH}px; display: flex; align-items: center; gap: 10px; padding: 6px 14px; background: ${navyColor}; color: ${headerTextColor}; z-index: 2;">
                         <div style="width: ${execBrandColW}px; height: 100%; flex: 0 0 ${execBrandColW}px; display: flex; align-items: center; justify-content: center; border-right: 1px solid ${execHeaderDivider}; padding-right: 8px;">
                             <div class="id-portrait-logo" style="width: ${execLogoDim}px; height: ${execLogoDim}px; display: flex; align-items: center; justify-content: center;">${logoHtml}</div>
@@ -4352,9 +4356,7 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                             ${barcodePosition === 'bottom-right' ? execBarcodeBlock : (barcodePosition === 'bottom-left' ? execSigBlock : '')}
                             <div class="vsa-exec-return">VSA property.<br>Return to: ${execEsc(execReturnShort)}</div>
                         </aside>
-                        <div aria-hidden="true" style="position: absolute; left: ${execLeftW + 8}px; right: ${execRightW + 10}px; bottom: 0; height: 52px; opacity: ${isBgDark ? '0.10' : '0.17'}; pointer-events: none; z-index: 0;">
-                            <svg viewBox="0 0 700 110" preserveAspectRatio="none" style="width: 100%; height: 100%; display: block;"><path d="M0 105 L90 44 132 72 205 14 268 76 340 4 405 75 470 32 525 78 590 20 700 105Z" fill="#8295aa"/><path d="M90 44L109 58 132 72 205 14 229 44 213 38 205 27 192 44 177 38 151 66 132 58 118 63Z M340 4L369 49 350 37 340 19 325 42 310 34 282 71 268 64Z M590 20L615 58 598 47 590 31 578 51 560 44 525 78 512 70Z" fill="#ffffff"/></svg>
-                        </div>
+                        ${execShowMtn ? `<img src="${execEsc(execMtnSrc)}" alt="" crossorigin="anonymous" style="position: absolute; right: 4px; bottom: 0; width: 392px; height: 58px; object-fit: contain; object-position: right bottom; opacity: ${execMtnOpacity}; pointer-events: none; z-index: 0;">` : ''}
                     </main>
                     <footer style="height: 36px; flex: 0 0 36px; z-index: 2; display: grid; grid-template-columns: 1.15fr 0.85fr 1.1fr; align-items: center; padding: 0 14px; border-top: 0.75px solid ${execLineColor}; background: ${execSoftBg};">
                         <div class="vsa-exec-footitem"><span class="vsa-exec-footicon"><svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><polyline points="20 6 9 17 4 12"/></svg></span><span style="min-width:0; overflow:hidden; text-overflow:ellipsis;">This card is the property of<br><b>${execEsc(execHeaderText)}</b></span></div>
@@ -5076,16 +5078,20 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
             const execSigBlock = showSignature ? `
                 <div style="width: 92px; text-align: center; color: var(--vsa-navy-ink);">
                     <div style="height: 22px; width: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden;">${sigHtml}</div>
-                    <div style="border-top: 0.75px solid ${isBgDark ? 'rgba(255,255,255,0.4)' : '#77879a'}; margin-top: 2px; padding-top: 2px; font-size: 4.8px; font-weight: 700; letter-spacing: 0.35px; text-transform: uppercase;">Authorised Signature</div>
+                    <div style="border-top: 0.75px solid ${isBgDark ? 'rgba(255,255,255,0.4)' : '#77879a'}; margin-top: 2px; padding: 1px 2px; background: var(--vsa-return-bg); border-radius: 0 0 2px 2px; font-size: 4.8px; font-weight: 700; letter-spacing: 0.35px; text-transform: uppercase;">Authorised Signature</div>
                 </div>` : '';
             const execBarcodeBlock = showBarcode ? `
                 <div style="display: flex; flex-direction: column; align-items: center;">
                     ${getBarcodeHtml('102px', '22px')}
-                    <div class="vsa-exec-barcode-label">${execEsc(emp.id || '')}</div>
+                    <div class="vsa-exec-barcode-label" style="background: var(--vsa-return-bg); padding: 0 4px; border-radius: 2px;">${execEsc(emp.id || '')}</div>
                 </div>` : '';
+            const execShowMtn = template.mountainVisible !== false;
+            const execMtnOpRaw = numVal(template.mountainOpacity, isBgDark ? 28 : 90);
+            const execMtnOpacity = Math.max(0, Math.min(1, execMtnOpRaw > 1 ? execMtnOpRaw / 100 : execMtnOpRaw));
+            const execMtnSrc = template.bgIllustration || '/img/kashmir-mountains-center.png';
             return `
             <div class="visual-id-card-render-wrapper" style="display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; align-items: center; width: 100%;">
-                <div class="id-card-portrait visual-id-card-render theme-executive-navy" style="--vsa-navy:${navyColor}; --vsa-navy-ink:${execNavyInk}; --vsa-accent:${execAccent}; --vsa-ink:${valueColor}; --vsa-muted:${labelColor}; --vsa-line:${execLineColor}; --vsa-soft:${execSoftBg}; --vsa-icon-bg:${execIconBg}; --vsa-foot-divider:${execFootDivider}; font-family: ${execFont}; background-color: #ffffff; ${bgStyle} border: 1.5px solid ${execBorderCol}; border-radius: 12px; display: flex; flex-direction: column; justify-content: flex-start; height: 500px; width: 320px; box-sizing: border-box; overflow: hidden; position: relative;">
+                <div class="id-card-portrait visual-id-card-render theme-executive-navy" style="--vsa-navy:${navyColor}; --vsa-navy-ink:${execNavyInk}; --vsa-accent:${execAccent}; --vsa-ink:${valueColor}; --vsa-muted:${labelColor}; --vsa-line:${execLineColor}; --vsa-soft:${execSoftBg}; --vsa-icon-bg:${execIconBg}; --vsa-foot-divider:${execFootDivider}; --vsa-return-bg:${isBgDark ? 'rgba(15,23,42,0.78)' : 'rgba(255,255,255,0.88)'}; font-family: ${execFont}; background-color: #ffffff; ${bgStyle} border: 1.5px solid ${execBorderCol}; border-radius: 12px; display: flex; flex-direction: column; justify-content: flex-start; height: 500px; width: 320px; box-sizing: border-box; overflow: hidden; position: relative;">
                     <header class="id-portrait-header" style="height: ${execHdrH}px; flex: 0 0 ${execHdrH}px; display: flex; align-items: center; gap: 7px; padding: 6px 10px; background: ${navyColor}; color: ${headerTextColor}; z-index: 2;">
                         <div style="width: ${Math.max(36, execLogoDim + 8)}px; height: 100%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-right: 1px solid ${execHeaderDivider}; padding-right: 6px;">
                             <div class="id-portrait-logo" style="width: ${execLogoDim}px; height: ${execLogoDim}px; display: flex; align-items: center; justify-content: center;">${logoHtml}</div>
@@ -5100,9 +5106,7 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                         </div>
                     </header>
                     <main style="flex: 1 1 auto; min-height: 0; position: relative; display: flex; flex-direction: column; align-items: center; padding: 8px 14px 5px; overflow: hidden;">
-                        <div aria-hidden="true" style="position: absolute; left: 0; right: 0; bottom: 0; height: 48px; opacity: ${isBgDark ? '0.09' : '0.14'}; pointer-events: none; z-index: 0;">
-                            <svg viewBox="0 0 700 110" preserveAspectRatio="none" style="width: 100%; height: 100%; display: block;"><path d="M0 105 L90 44 132 72 205 14 268 76 340 4 405 75 470 32 525 78 590 20 700 105Z" fill="#8295aa"/><path d="M90 44L109 58 132 72 205 14 229 44 213 38 205 27 192 44 177 38 151 66 132 58 118 63Z M340 4L369 49 350 37 340 19 325 42 310 34 282 71 268 64Z M590 20L615 58 598 47 590 31 578 51 560 44 525 78 512 70Z" fill="#ffffff"/></svg>
-                        </div>
+                        ${execShowMtn ? `<img src="${execEsc(execMtnSrc)}" alt="" crossorigin="anonymous" style="position: absolute; right: 0; bottom: 0; width: 100%; height: 58px; object-fit: contain; object-position: right bottom; opacity: ${execMtnOpacity}; pointer-events: none; z-index: 0;">` : ''}
                         ${showPhoto ? `<div class="id-portrait-photo-box" style="${execPhotoShapeStyle} z-index: 1;">${photoHtml}</div>` : ''}
                         <div style="text-align: center; width: 100%; z-index: 1; margin: 5px 0 3px; display: flex; flex-direction: column; align-items: center;">
                             ${nameBlockHtml}
@@ -5115,7 +5119,7 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                             </table>
                         </div>
                         <div style="width: 100%; z-index: 1; margin-top: auto; padding-top: 4px; display: flex; align-items: flex-end; justify-content: space-between; gap: 8px;">
-                            ${showQrCode ? `<div style="display: flex; flex-direction: column; align-items: center; flex-shrink: 0;">${getQrHtml(execQrDim)}<div class="vsa-exec-scan" style="margin-bottom: 0;">Scan to Verify</div></div>` : ''}
+                            ${showQrCode ? `<div style="display: flex; flex-direction: column; align-items: center; flex-shrink: 0;">${getQrHtml(execQrDim)}<div class="vsa-exec-scan" style="margin-bottom: 0; background: var(--vsa-return-bg); padding: 0 3px; border-radius: 2px;">Scan to Verify</div></div>` : ''}
                             ${barcodePosition === 'bottom-center' ? `<div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:3px;">${execSigBlock}${execBarcodeBlock}</div>` : `${execSigBlock}${execBarcodeBlock}`}
                         </div>
                     </main>
