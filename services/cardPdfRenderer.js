@@ -113,8 +113,9 @@ function computeElementPdfBox(el, dims, bleedPt = 0) {
 
   const x = bleedPt + Number(el.x || 0) * scaleX;
   const y = bleedPt + Number(el.y || 0) * scaleY;
-  const width = Math.max(2, Number(el.width || 40) * scaleX);
-  const height = Math.max(2, Number(el.height || 20) * scaleY);
+  const minDim = el.type === 'shape' ? 0.25 : 2;
+  const width = Math.max(minDim, Number(el.width || 40) * scaleX);
+  const height = Math.max(minDim, Number(el.height || 20) * scaleY);
 
   return {
     id: el.id || '',
@@ -659,6 +660,65 @@ async function renderCardFace(doc, {
         break;
       }
 
+      case 'vsa-red-wave-header': {
+        const cStart = parseHexColor(p.startColor, headerBgColor);
+        const cEnd = parseHexColor(p.endColor, '#b30000');
+        const cLeft = Number(p.curveLeft || 76) * box.scaleY;
+        const cRight = Number(p.curveRight || 54) * box.scaleY;
+        const ribbonOffset = 5 * box.scaleY;
+        // Soft pale-rose ribbon below curved header
+        doc.save();
+        doc.moveTo(box.x, box.y)
+          .lineTo(box.x + box.width, box.y)
+          .lineTo(box.x + box.width, box.y + cRight + ribbonOffset)
+          .bezierCurveTo(
+            box.x + box.width * 0.68, box.y + cRight - 4 * box.scaleY + ribbonOffset,
+            box.x + box.width * 0.30, box.y + cLeft - 14 * box.scaleY + ribbonOffset,
+            box.x, box.y + cLeft + ribbonOffset
+          )
+          .closePath().fillOpacity(0.8).fill('#ebc1c3');
+        // Thin white highlight separator wave
+        doc.moveTo(box.x, box.y)
+          .lineTo(box.x + box.width, box.y)
+          .lineTo(box.x + box.width, box.y + cRight + 1.5 * box.scaleY)
+          .bezierCurveTo(
+            box.x + box.width * 0.68, box.y + cRight - 5 * box.scaleY,
+            box.x + box.width * 0.30, box.y + cLeft - 15 * box.scaleY,
+            box.x, box.y + cLeft + 1.5 * box.scaleY
+          )
+          .closePath().fillOpacity(1).fill('#ffffff');
+        // Main deep crimson gradient wave
+        const hGrad = doc.linearGradient(box.x, box.y, box.x + box.width, box.y);
+        hGrad.stop(0, cStart).stop(0.5, cEnd).stop(1, cStart);
+        doc.moveTo(box.x, box.y)
+          .lineTo(box.x + box.width, box.y)
+          .lineTo(box.x + box.width, box.y + cRight)
+          .bezierCurveTo(
+            box.x + box.width * 0.68, box.y + cRight - 6.5 * box.scaleY,
+            box.x + box.width * 0.30, box.y + cLeft - 16.5 * box.scaleY,
+            box.x, box.y + cLeft
+          )
+          .closePath().fillOpacity(1).fill(hGrad);
+        doc.restore();
+        break;
+      }
+
+      case 'image-layer': {
+        const op = p.opacity !== undefined ? Number(p.opacity) : 1;
+        let imgBuf = null;
+        if (typeof p.src === 'string' && p.src.startsWith('data:image/')) {
+          imgBuf = await decodeImageCached(p.src, sharpFn, assetCache);
+        } else if (typeof p.src === 'string' && !p.src.includes('..')) {
+          imgBuf = loadLocalPublicImage(p.src);
+        }
+        if (imgBuf) {
+          try {
+            doc.save().fillOpacity(op).image(imgBuf, box.x, box.y, { fit: [box.width, box.height], align: 'right', valign: 'bottom' }).restore();
+          } catch (_) {}
+        }
+        break;
+      }
+
       case 'shape': {
         const fill = parseHexColor(p.fill, headerBgColor);
         const bw = Number(p.borderWidth || 0) * box.scaleFont;
@@ -780,7 +840,7 @@ async function renderCardFace(doc, {
 
       case 'employee-photo': {
         const shape = p.shape || 'rounded';
-        const rPt = shape === 'circle' ? Math.min(box.width, box.height) / 2 : (shape === 'rounded' ? 6 * box.scaleFont : 0);
+        const rPt = shape === 'circle' ? Math.min(box.width, box.height) / 2 : (shape === 'rounded' ? Number(p.borderRadius !== undefined ? p.borderRadius : 6) * box.scaleFont : 0);
         const bw = Number(p.borderWidth || 2.5) * box.scaleFont;
         const bc = parseHexColor(p.borderColor, '#ffffff');
 
@@ -820,7 +880,7 @@ async function renderCardFace(doc, {
       case 'employee-name': {
         const empName = String(emp.name || emp.fullName || 'EMPLOYEE NAME').toUpperCase();
         drawFittedText(doc, empName, box, {
-          font: 'Helvetica-Bold',
+          font: p.serif ? 'Times-Bold' : 'Helvetica-Bold',
           preferredPt: Number(p.fontSize || 16) * box.scaleFont,
           minPt: 7,
           color: p.color || '#0f172a',
@@ -832,7 +892,7 @@ async function renderCardFace(doc, {
       case 'designation': {
         const desig = String(emp.designation || 'SECURITY GUARD').toUpperCase();
         drawFittedText(doc, desig, box, {
-          font: 'Helvetica-Bold',
+          font: p.serif ? 'Times-Bold' : 'Helvetica-Bold',
           preferredPt: Number(p.fontSize || 11) * box.scaleFont,
           minPt: 6,
           color: p.color || accentColor,
@@ -847,7 +907,7 @@ async function renderCardFace(doc, {
           doc.save().roundedRect(box.x, box.y, box.width, box.height, 4).fill(parseHexColor(p.background, accentColor)).restore();
         }
         drawFittedText(doc, label, box, {
-          font: 'Helvetica-Bold',
+          font: p.serif ? 'Times-Bold' : 'Helvetica-Bold',
           preferredPt: Number(p.fontSize || 10) * box.scaleFont,
           minPt: 4.5,
           color: p.color || '#ffffff',
@@ -859,8 +919,9 @@ async function renderCardFace(doc, {
 
       case 'custom-text': {
         const txt = resolveCardTokens(p.text || '', emp, validityYears, issueDate);
+        const isBold = String(p.fontWeight || '') >= '600' || p.fontWeight === 'bold';
         drawFittedText(doc, txt, box, {
-          font: String(p.fontWeight || '') >= '600' || p.fontWeight === 'bold' ? 'Helvetica-Bold' : 'Helvetica',
+          font: p.serif ? (isBold ? 'Times-Bold' : 'Times-Roman') : (isBold ? 'Helvetica-Bold' : 'Helvetica'),
           preferredPt: Number(p.fontSize || 10) * box.scaleFont,
           minPt: 3.5,
           color: p.color || '#0f172a',
@@ -877,41 +938,82 @@ async function renderCardFace(doc, {
         const addrVal = String(emp.currentAddress || emp.permanentAddress || '-').trim() || '-';
         const rows = p.includeAddress
           ? [
-              tplFields.empid !== false && tplFields.employeeId !== false ? ['STAFF ID', emp.id || '-'] : null,
-              tplFields.father !== false && tplFields.fatherName !== false ? [emp.relationType || 'FATHER', emp.fatherName || emp.guardianName || '-'] : null,
-              tplFields.department !== false ? ['DEPT', emp.department || '-'] : null,
-              tplFields.address !== false ? ['ADDRESS', addrVal] : null,
-              tplFields.phone !== false ? ['CONTACT', emp.mobile || '-'] : null,
-              tplFields.blood === true ? ['BLOOD', emp.bloodGroup || '-'] : null,
-              tplFields.validity === true ? ['VALIDITY', expiryStr] : null,
-              tplFields.email === true ? ['EMAIL', emp.email || '-'] : null
+              tplFields.empid !== false && tplFields.employeeId !== false ? ['empid', 'STAFF ID', emp.id || '-'] : null,
+              tplFields.father !== false && tplFields.fatherName !== false ? ['father', emp.relationType || 'FATHER', emp.fatherName || emp.guardianName || '-'] : null,
+              tplFields.department !== false ? ['department', 'DEPT', emp.department || '-'] : null,
+              tplFields.address !== false ? ['address', 'ADDRESS', addrVal] : null,
+              tplFields.phone !== false ? ['phone', 'CONTACT', emp.mobile || '-'] : null,
+              tplFields.blood === true ? ['blood', 'BLOOD', emp.bloodGroup || '-'] : null,
+              tplFields.validity === true ? ['validity', 'VALIDITY', expiryStr] : null,
+              tplFields.email === true ? ['email', 'EMAIL', emp.email || '-'] : null
             ].filter(Boolean)
           : [
-              ['ID No.', emp.id || '-'],
-              [relPrefix, emp.fatherName || emp.guardianName || '-'],
-              ['Dept.', emp.department || '-'],
-              ['Phone', emp.mobile || '-'],
-              ['Blood', emp.bloodGroup || '-'],
-              ['Valid Upto', expiryStr]
+              ['empid', 'ID No.', emp.id || '-'],
+              ['father', relPrefix, emp.fatherName || emp.guardianName || '-'],
+              ['department', 'Dept.', emp.department || '-'],
+              ['phone', 'Phone', emp.mobile || '-'],
+              ['blood', 'Blood', emp.bloodGroup || '-'],
+              ['validity', 'Valid Upto', expiryStr]
             ];
-        const safeRows = rows.length > 0 ? rows : [['ID No.', emp.id || '-']];
-        const fontSize = Math.max(4.8, Number(p.fontSize || 9.5) * box.scaleFont);
-        const rowH = Math.min(fontSize * (p.includeAddress ? 2.15 : 1.45), box.height / safeRows.length);
-        const labelW = Math.min(box.width * 0.42, Number(p.labelWidth || 70) * box.scaleX);
+        const safeRows = rows.length > 0 ? rows : [['empid', 'ID No.', emp.id || '-']];
+        const fontSize = Math.max(4.4, Number(p.fontSize || 9.5) * box.scaleFont);
+        const rowH = Math.min(fontSize * (p.redIcons ? 2.55 : (p.includeAddress ? 2.15 : 1.45)), box.height / safeRows.length);
+        const iconColW = p.redIcons ? 18 * box.scaleX : 0;
+        const labelW = Math.min((box.width - iconColW) * 0.34, Number(p.labelWidth || 70) * box.scaleX);
         const labelColor = parseHexColor(p.labelColor, '#475569');
         const valueColor = parseHexColor(p.valueColor, '#0f172a');
+        const divColor = parseHexColor(p.dividerColor, '#d8dee6');
+        const iconBg = parseHexColor(p.iconBgColor, '#8f0b0e');
+        const iconFg = parseHexColor(p.iconColor, '#ffffff');
+        const tblFont = p.serif ? 'Times-Bold' : 'Helvetica-Bold';
+        const tblLabelFont = p.serif ? 'Times-Roman' : 'Helvetica-Bold';
 
-        safeRows.forEach(([k, v], idx) => {
+        safeRows.forEach(([key, k, v], idx) => {
           const ry = box.y + idx * rowH;
           if (p.includeAddress && idx < safeRows.length - 1) {
-            doc.save().lineWidth(0.35).strokeColor('#d8dee6')
-              .moveTo(box.x, ry + rowH - 2 * box.scaleY)
-              .lineTo(box.x + box.width, ry + rowH - 2 * box.scaleY).stroke().restore();
+            doc.save().lineWidth(0.35).strokeColor(divColor)
+              .moveTo(box.x, ry + rowH - 1 * box.scaleY)
+              .lineTo(box.x + box.width, ry + rowH - 1 * box.scaleY).stroke().restore();
           }
-          doc.save().font('Helvetica-Bold').fontSize(fontSize).fillColor(labelColor);
-          doc.text(`${k}:`, box.x, ry, { width: labelW, lineBreak: false, ellipsis: true });
-          doc.font('Helvetica-Bold').fillColor(valueColor);
-          doc.text(String(v), box.x + labelW + 2, ry, { width: Math.max(10, box.width - labelW - 2), lineBreak: false, ellipsis: true });
+          if (p.redIcons) {
+            const sz = Math.min(13.5 * box.scaleY, rowH * 0.72);
+            const ix = box.x;
+            const iy = ry + (rowH - sz) / 2;
+            doc.save().roundedRect(ix, iy, sz, sz, sz * 0.22).fill(iconBg);
+            doc.fillColor(iconFg).strokeColor(iconFg).lineWidth(0.45);
+            if (key === 'empid') {
+              doc.rect(ix + sz * 0.2, iy + sz * 0.28, sz * 0.6, sz * 0.44).stroke();
+              doc.moveTo(ix + sz * 0.3, iy + sz * 0.45).lineTo(ix + sz * 0.7, iy + sz * 0.45).stroke();
+            } else if (key === 'father') {
+              doc.circle(ix + sz * 0.5, iy + sz * 0.36, sz * 0.14).fill(iconFg);
+              doc.moveTo(ix + sz * 0.26, iy + sz * 0.74).quadraticCurveTo(ix + sz * 0.5, iy + sz * 0.5, ix + sz * 0.74, iy + sz * 0.74).fill(iconFg);
+            } else if (key === 'department') {
+              doc.moveTo(ix + sz * 0.5, iy + sz * 0.24).lineTo(ix + sz * 0.78, iy + sz * 0.4).lineTo(ix + sz * 0.5, iy + sz * 0.56).lineTo(ix + sz * 0.22, iy + sz * 0.4).closePath().fill(iconFg);
+              doc.moveTo(ix + sz * 0.24, iy + sz * 0.58).lineTo(ix + sz * 0.5, iy + sz * 0.72).lineTo(ix + sz * 0.76, iy + sz * 0.58).stroke();
+            } else if (key === 'address') {
+              doc.circle(ix + sz * 0.5, iy + sz * 0.38, sz * 0.16).fill(iconFg);
+              doc.moveTo(ix + sz * 0.35, iy + sz * 0.44).lineTo(ix + sz * 0.5, iy + sz * 0.76).lineTo(ix + sz * 0.65, iy + sz * 0.44).closePath().fill(iconFg);
+              doc.circle(ix + sz * 0.5, iy + sz * 0.38, sz * 0.06).fill(iconBg);
+            } else {
+              doc.moveTo(ix + sz * 0.3, iy + sz * 0.28).lineTo(ix + sz * 0.45, iy + sz * 0.28).lineTo(ix + sz * 0.48, iy + sz * 0.44).lineTo(ix + sz * 0.4, iy + sz * 0.5)
+                .quadraticCurveTo(ix + sz * 0.48, iy + sz * 0.62, ix + sz * 0.56, iy + sz * 0.62).lineTo(ix + sz * 0.63, iy + sz * 0.55)
+                .lineTo(ix + sz * 0.76, iy + sz * 0.62).lineTo(ix + sz * 0.72, iy + sz * 0.74).quadraticCurveTo(ix + sz * 0.4, iy + sz * 0.78, ix + sz * 0.26, iy + sz * 0.42).closePath().fill(iconFg);
+            }
+            doc.restore();
+          }
+          const textY = ry + Math.max(0, (rowH - fontSize) * 0.36);
+          const lx = box.x + iconColW;
+          doc.save().font(p.redIcons ? tblLabelFont : 'Helvetica-Bold').fontSize(fontSize).fillColor(labelColor);
+          doc.text(p.redIcons ? k : `${k}:`, lx, textY, { width: labelW, lineBreak: false, ellipsis: true });
+          if (p.redIcons) {
+            doc.font(tblFont).fillColor(labelColor).text(':', lx + labelW, textY, { width: 6 * box.scaleX, align: 'center', lineBreak: false });
+          }
+          const vx = lx + labelW + (p.redIcons ? 8 * box.scaleX : 2);
+          const vw = Math.max(10, box.width - (vx - box.x));
+          const valStr = String(v);
+          const valFs = (p.redIcons && valStr.length > 26) ? Math.max(4.0, fontSize * 0.84) : fontSize;
+          doc.font(tblFont).fontSize(valFs).fillColor(valueColor);
+          doc.text(valStr, vx, p.redIcons && valStr.length > 26 ? ry + 1.2 : textY, { width: vw, height: rowH - 1.5, lineBreak: Boolean(p.redIcons && valStr.length > 26), ellipsis: true });
           doc.restore();
         });
         break;
@@ -953,7 +1055,12 @@ async function renderCardFace(doc, {
             .stroke()
             .restore();
         }
-        drawFittedText(doc, label, { x: box.x, y: box.y + sigAreaH, width: box.width, height: 9 }, {
+        if (p.lineColor) {
+          doc.save().lineWidth(0.75).strokeColor(parseHexColor(p.lineColor, '#b91c1c'))
+            .moveTo(box.x, box.y + sigAreaH - 0.5)
+            .lineTo(box.x + box.width, box.y + sigAreaH - 0.5).stroke().restore();
+        }
+        drawFittedText(doc, label, { x: box.x, y: box.y + sigAreaH + 1, width: box.width, height: 8.5 }, {
           font: 'Helvetica-Bold',
           preferredPt: 4.4,
           minPt: 3.4,

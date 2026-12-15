@@ -3897,6 +3897,175 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
             </div>`;
         }
 
+        if (cardTheme === 'vsa-premium-red') {
+            const vprEsc = (s) => (typeof escapeHtml === 'function')
+                ? escapeHtml(String(s ?? ''))
+                : String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            const vprHdrStart = template.headerBgColor || '#7a0000';
+            const vprHdrEnd = template.headerGradEnd || '#b30000';
+            const vprAccent = template.accentColor || '#8f0b0e';
+            const vprBorder = template.borderColor || '#c90f12';
+            const vprBorderW = numVal(template.borderWidth, 2);
+            const vprRadius = numVal(template.borderRadius, 13);
+            const vprFont = template.font || "'Playfair Display', Georgia, 'Times New Roman', serif";
+            const vprNameCol = template.nameColor || (isBgDark ? '#ffffff' : '#0a1526');
+            const vprDesigCol = template.designationColor || vprAccent;
+            const vprLblCol = template.labelColor || (isBgDark ? '#cbd5e1' : '#1f2937');
+            const vprValCol = template.valueColor || (isBgDark ? '#ffffff' : '#0a1526');
+            const vprDivider = template.dividerColor || (isBgDark ? 'rgba(255,255,255,0.2)' : '#cbd5e1');
+            const vprIconBg = template.iconBgColor || vprAccent;
+            const vprIconCol = template.iconColor || '#ffffff';
+            const vprPhotoBorder = template.photoBorderColor || '#a81014';
+            const vprPhotoRadius = numVal(template.photoBorderRadius, 10);
+            const vprQrBorder = template.qrBorderColor || '#a81014';
+            const vprSigCol = template.sigColor || '#b91c1c';
+            const vprShowMtn = template.mountainVisible !== false;
+            const vprMtnOpRaw = numVal(template.mountainOpacity, 92);
+            const vprMtnOpacity = Math.max(0, Math.min(1, vprMtnOpRaw > 1 ? vprMtnOpRaw / 100 : vprMtnOpRaw));
+            const vprMtnSrc = template.bgIllustration || '/img/kashmir-mountains-front.png';
+            const vprHdrH = Math.max(52, Math.min(96, headerHeight || 68));
+            const vprCurveL = vprHdrH + 14;
+            const vprCurveR = Math.max(40, vprHdrH - 18);
+            const vprLogoW = Math.max(36, Math.min(logoSize || 66, 72));
+            const vprLogoH = Math.max(36, Math.min(logoSize || 58, vprHdrH - 8));
+            const vprLogoHtml = template.logo === 'preset-vsa-logo'
+                ? `<img src="/img/vsa-logo.png" alt="Company Logo" crossorigin="anonymous" style="max-width:100%;max-height:100%;object-fit:contain;display:block;">`
+                : logoHtml;
+            const vprPhotoW = Math.max(66, Math.min(photoWidth || 96, 114));
+            const vprPhotoH = Math.max(76, Math.min(photoHeight || 114, 130));
+            const vprQrDim = Math.max(44, Math.min(qrSize || 86, 96));
+            const vprQrCanvasDim = Math.max(24, vprQrDim - 13);
+            const vprQrHtml = showQrCode ? `
+                <div class="id-portrait-qr" style="width:${vprQrDim}px;height:${vprQrDim}px;">
+                    <canvas class="qr-canvas qr-canvas-rendered" data-qr-val="${verificationUrl}" data-qr-size="${vprQrCanvasDim}" data-qr-level="M" data-qr-center="1" style="width:${vprQrCanvasDim}px;height:${vprQrCanvasDim}px;display:block;"></canvas>
+                </div>` : '';
+            const vprHeaderText = template.headerText || 'VALLEY SECURITY AGENCY';
+            const vprSubText = template.subheaderText || 'SHAHIDGUNJ SRINAGAR  7889311608';
+            const vprEmpName = cleanTextVal(emp.name).toUpperCase();
+            let vprNameFs = nameFontSize || 20;
+            if (vprEmpName.length > 26) vprNameFs = Math.max(11, vprNameFs - 5);
+            else if (vprEmpName.length > 20) vprNameFs = Math.max(13, vprNameFs - 3);
+            else if (vprEmpName.length > 16) vprNameFs = Math.max(15, vprNameFs - 1.5);
+            const vprNameInner = nameStyle === 'banner'
+                ? `<div style="background:${vprAccent};color:#fff;padding:2px 12px;border-radius:9999px;display:inline-flex;max-width:100%;"><h2 class="id-portrait-name" style="margin:0;color:#fff;font-family:${vprFont};font-size:${vprNameFs}px;font-weight:800;line-height:1.08;letter-spacing:0.25px;text-transform:uppercase;">${vprEsc(vprEmpName)}</h2></div>`
+                : (nameStyle === 'boxed'
+                    ? `<div style="border:1.5px solid ${vprAccent};padding:2px 8px;border-radius:5px;display:inline-flex;max-width:100%;"><h2 class="id-portrait-name" style="margin:0;color:${vprNameCol};font-family:${vprFont};font-size:${vprNameFs}px;font-weight:800;line-height:1.08;letter-spacing:0.25px;text-transform:uppercase;">${vprEsc(vprEmpName)}</h2></div>`
+                    : `<h2 class="id-portrait-name" style="margin:0;color:${vprNameCol};font-family:${vprFont};font-size:${vprNameFs}px;font-weight:800;line-height:1.06;letter-spacing:0.25px;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${vprEsc(vprEmpName)}</h2>`);
+            const vprPhotoStyle = photoShape === 'circle'
+                ? `width:${Math.min(vprPhotoW, vprPhotoH)}px;height:${Math.min(vprPhotoW, vprPhotoH)}px;border-radius:50%;overflow:hidden;border:1.8px solid ${vprPhotoBorder};background:#f1f5f9;flex-shrink:0;margin-top:${Math.max(-8, Math.min(photoTopOffset, 16))}px;`
+                : `width:${vprPhotoW}px;height:${vprPhotoH}px;border-radius:${photoShape === 'standard' ? '4' : vprPhotoRadius}px;overflow:hidden;border:1.6px solid ${vprPhotoBorder};background:#f1f5f9;flex-shrink:0;margin-top:${Math.max(-8, Math.min(photoTopOffset, 16))}px;`;
+            const vprIconImg = (d, sz = 10) => `<img src="data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="${sz}" height="${sz}" viewBox="0 0 24 24"><path fill="${vprIconCol}" d="${d}"/></svg>`)}" width="${sz}" height="${sz}" alt="" style="display:block;width:100%;height:100%;">`;
+            const vprIconSvgs = {
+                empid: vprIconImg('M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zM9 9a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm4 8H5v-1c0-1.3 2.7-2 4-2s4 .7 4 2v1zm6-3h-4v-2h4v2zm0-4h-4V8h4v2z'),
+                father: vprIconImg('M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z'),
+                department: vprIconImg('M12 2L2 7l10 5 10-5-10-5zm0 7.2L5.6 6 12 2.8 18.4 6 12 9.2zm0 3.3L4 8.5l-2 1 10 5 10-5-2-1-8 4zm0 4L4 12.5l-2 1 10 5 10-5-2-1-8 4z'),
+                address: vprIconImg('M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z'),
+                phone: vprIconImg('M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z'),
+                blood: vprIconImg('M12 2s-6 7.1-6 11.5a6 6 0 0 0 12 0C18 9.1 12 2 12 2z'),
+                validity: vprIconImg('M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V9h14v11z'),
+                email: vprIconImg('M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z')
+            };
+            const vprLblW = typeof template.labelWidth === 'number' ? Math.max(10, Math.min(85, template.labelWidth)) : 28;
+            const vprSpacing = numVal(template.labelValueSpacing, 6);
+            const vprRowPad = numVal(template.rowPadding, 3.5);
+            const vprEntries = [];
+            finalOrder.forEach(key => {
+                if (key === 'empid' && showEmpId) vprEntries.push(['empid', 'STAFF ID', cleanTextVal(emp.id, false), true, false]);
+                else if (key === 'father' && showFather) vprEntries.push(['father', emp.relationType || 'FATHER', cleanTextVal(emp.fatherName || '-'), true, false]);
+                else if (key === 'department' && showDepartment) vprEntries.push(['department', 'DEPT', cleanTextVal(emp.department || '-'), true, true]);
+                else if (key === 'blood' && showBlood) vprEntries.push(['blood', 'BLOOD', cleanTextVal(emp.bloodGroup || '-'), true, false]);
+                else if (key === 'validity' && showValidity) vprEntries.push(['validity', 'VALIDITY', validityStr, false, false]);
+                else if (key === 'address' && showAddress) vprEntries.push(['address', 'ADDRESS', cleanTextVal(emp.currentAddress || emp.permanentAddress || '-'), true, true]);
+                else if (key === 'phone' && showPhone) vprEntries.push(['phone', 'CONTACT', cleanTextVal(emp.mobile || '-'), false, false]);
+                else if (key === 'email' && showEmail) vprEntries.push(['email', 'EMAIL', emp.email || '-', false, true]);
+            });
+            const vprActiveEntries = vprEntries.filter(([, , val]) => val && val !== '-');
+            const vprDense = vprActiveEntries.length >= 6;
+            const vprEffPad = vprDense ? Math.min(vprRowPad, 1.5) : vprRowPad;
+            const vprEffFs = vprDense ? Math.max(7.2, detailsFontSize - 0.9) : detailsFontSize;
+            const vprIconDim = vprDense ? 13.5 : 16;
+            const makeVprRow = (key, label, val, upper = true, wrap = false) => {
+                const textVal = upper ? String(val).toUpperCase() : String(val);
+                const valFs = wrap && textVal.length > 26 ? Math.max(6.0, vprEffFs - 1.0) : (textVal.length > 22 ? Math.max(6.4, vprEffFs - 0.6) : vprEffFs);
+                return `<tr>
+                    <td style="width:${vprDense ? 19 : 22}px;padding:${vprEffPad}px 0;vertical-align:middle;"><span class="vpr-icon-box" style="width:${vprIconDim}px;height:${vprIconDim}px;padding:${vprDense ? 2.2 : 3}px;">${vprIconSvgs[key] || vprIconSvgs.empid}</span></td>
+                    <td style="width:${vprLblW}%;font-family:${vprFont};font-size:${vprEffFs}px;font-weight:700;color:${vprLblCol};padding:${vprEffPad}px 0;white-space:nowrap;text-transform:uppercase;letter-spacing:0.2px;vertical-align:middle;line-height:1.12;">${vprEsc(label)}</td>
+                    <td style="width:7px;font-size:${vprEffFs}px;font-weight:700;color:${vprLblCol};text-align:center;padding:${vprEffPad}px 0;vertical-align:middle;">:</td>
+                    <td class="id-table-value" style="font-family:${vprFont};font-size:${valFs}px;font-weight:700;color:${vprValCol};padding:${vprEffPad}px 0 ${vprEffPad}px ${vprSpacing}px;text-align:left;vertical-align:middle;line-height:1.12;${wrap ? 'white-space:normal;overflow-wrap:anywhere;' : 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'}">${vprEsc(textVal)}</td>
+                </tr>`;
+            };
+            const vprRowsHtml = vprActiveEntries.map(([k, l, v, u, w]) => makeVprRow(k, l, v, u, w)).join('');
+            const vprSigBlock = showSignature ? `
+                <div style="width:92px;text-align:center;flex-shrink:0;position:relative;z-index:2;">
+                    <div class="vpr-sig-img" style="height:${vprDense ? 20 : 26}px;display:flex;align-items:center;justify-content:center;overflow:hidden;">${sigHtml}</div>
+                    <div style="border-top:1px solid ${vprSigCol};margin-top:1px;padding-top:1.5px;font-family:${vprFont};font-size:5.3px;font-weight:700;letter-spacing:0.2px;color:${isBgDark ? '#e2e8f0' : '#1e293b'};text-transform:uppercase;white-space:nowrap;">Authorised Signature</div>
+                </div>` : '';
+            const vprBarcodeBlock = showBarcode ? `
+                <div style="background:#ffffff;border:0.75px solid rgba(15,23,42,0.12);border-radius:4px;padding:2px 5px;display:inline-flex;flex-direction:column;align-items:center;flex-shrink:0;position:relative;z-index:2;">
+                    ${getBarcodeHtml('100px', vprDense ? '15px' : '19px')}
+                </div>` : '';
+            const vprSubBg = template.backgroundImage ? bgStyle : `background: linear-gradient(155deg, ${template.backgroundColor || '#fdfdfd'} 0%, ${template.backgroundColor || '#f7f8fa'} 100%);`;
+            return `
+            <div class="visual-id-card-render-wrapper" style="display:flex;gap:20px;flex-wrap:wrap;justify-content:center;align-items:center;width:100%;">
+                <div class="id-card-horizontal visual-id-card-render theme-vsa-premium-red" style="--vpr-icon-bg:${vprIconBg};--vpr-icon-color:${vprIconCol};--vpr-divider:${vprDivider};--vpr-qr-border:${vprQrBorder};--vpr-panel-border:${isBgDark ? 'rgba(255,255,255,0.2)' : 'rgba(15,23,42,0.14)'};font-family:${vprFont};${vprSubBg}border:${vprBorderW}px solid ${vprBorder};border-radius:${vprRadius}px;display:flex;flex-direction:column;justify-content:flex-start;height:320px;width:500px;box-sizing:border-box;overflow:hidden;position:relative;">
+                    <!-- Curved Crimson Gradient Wave Header -->
+                    <svg viewBox="0 0 500 ${vprHdrH + 20}" preserveAspectRatio="none" style="position:absolute;top:0;left:0;width:100%;height:${vprHdrH + 20}px;pointer-events:none;z-index:1;">
+                        <defs>
+                            <linearGradient id="vprRedHdrGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                                <stop offset="0%" stop-color="${vprHdrStart}"/>
+                                <stop offset="50%" stop-color="${vprHdrEnd}"/>
+                                <stop offset="100%" stop-color="${vprHdrStart}"/>
+                            </linearGradient>
+                        </defs>
+                        <path d="M0,0 L500,0 L500,${vprCurveR + 7} C340,${vprCurveR - 1} 145,${vprCurveL + 1} 0,${vprCurveL + 6} Z" fill="#ebc1c3" opacity="0.82"/>
+                        <path d="M0,0 L500,0 L500,${vprCurveR + 3.8} C340,${vprCurveR - 5} 145,${vprCurveL - 3} 0,${vprCurveL + 2.5} Z" fill="#ffffff"/>
+                        <path d="M0,0 L500,0 L500,${vprCurveR + 1.8} C340,${vprCurveR - 7} 145,${vprCurveL - 5} 0,${vprCurveL + 0.5} Z" fill="url(#vprRedHdrGrad)"/>
+                    </svg>
+                    <!-- Header Content -->
+                    <header class="id-portrait-header" style="height:${vprHdrH}px;flex:0 0 ${vprHdrH}px;position:relative;z-index:3;display:flex;align-items:flex-start;padding:0;">
+                        <div style="margin-left:22px;width:82px;height:${Math.max(54, vprHdrH + 1)}px;flex:0 0 82px;background:#ffffff;border-radius:0 0 11px 11px;box-shadow:0 2px 6px rgba(0,0,0,0.12);display:flex;align-items:center;justify-content:center;padding:4px;">
+                            <div class="id-portrait-logo" style="width:${vprLogoW}px;height:${vprLogoH}px;display:flex;align-items:center;justify-content:center;">${vprLogoHtml}</div>
+                        </div>
+                        <div style="flex:1;min-width:0;padding:8px 8px 0 10px;text-align:center;">
+                            <h1 class="id-portrait-title" style="margin:0;font-family:${vprFont};font-size:${headerFontSize || 18}px;font-weight:800;color:${headerTextColor};letter-spacing:0.3px;line-height:1.08;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:uppercase;">${vprEsc(vprHeaderText)}</h1>
+                            <p class="id-portrait-subtitle" style="margin:2px 0 0 0;font-family:${vprFont};font-size:${Math.max(6.8, Math.min(headerFontSize * 0.56, 10.2))}px;font-weight:600;color:${headerSubtextColor};letter-spacing:0.45px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:uppercase;">${vprEsc(vprSubText)}</p>
+                            <div style="height:0.6px;background:rgba(255,255,255,0.28);margin:4px 6px 0;"></div>
+                        </div>
+                        <div style="width:96px;flex:0 0 96px;margin-top:9px;padding:0 8px;border-left:0.9px solid rgba(255,255,255,0.68);text-align:center;color:${headerTextColor};font-family:${vprFont};font-size:13.5px;font-weight:800;line-height:1.12;letter-spacing:0.4px;text-transform:uppercase;">
+                            ${vprEsc(titleLine1)}${titleLine2 ? `<br>${vprEsc(titleLine2)}` : ''}
+                        </div>
+                    </header>
+                    <!-- Kashmir Snow-Capped Mountains & Pine Forest -->
+                    ${vprShowMtn ? `<img src="${vprEsc(vprMtnSrc)}" alt="" crossorigin="anonymous" style="position:absolute;right:0;bottom:0;width:262px;height:62px;object-fit:contain;object-position:right bottom;opacity:${vprMtnOpacity};pointer-events:none;z-index:0;">` : ''}
+                    <!-- Main Card Body -->
+                    <main style="flex:1 1 auto;min-height:0;position:relative;z-index:2;display:flex;gap:20px;padding:${vprDense ? '9px 24px 6px 28px' : '12px 26px 8px 30px'};overflow:hidden;">
+                        <!-- Left Column: Photo + Real QR Code -->
+                        <section style="width:${vprPhotoW}px;flex:0 0 ${vprPhotoW}px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;">
+                            ${showPhoto ? `<div class="id-portrait-photo-box" style="${vprPhotoStyle}">${photoHtml}</div>` : ''}
+                            ${showQrCode ? `<div style="margin-top:11px;">${vprQrHtml}</div>` : ''}
+                            ${barcodePosition === 'bottom-left' ? `<div style="margin-top:4px;">${vprBarcodeBlock}</div>` : ''}
+                        </section>
+                        <!-- Right Column: Name, Designation, Info Panel, Signature -->
+                        <section style="flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-start;">
+                            <div style="margin-bottom:${vprDense ? 4 : 6}px;">
+                                ${vprNameInner}
+                                ${showDesignation ? `<h3 class="id-portrait-designation" style="margin:2px 0 0 0;font-family:${vprFont};font-size:${designationFontSize || 10.5}px;font-weight:700;color:${vprDesigCol};letter-spacing:0.35px;text-transform:uppercase;line-height:1.15;">${vprEsc(cleanTextVal(emp.designation).toUpperCase())}</h3><div style="width:52%;height:1px;margin-top:2px;background:${vprDesigCol};opacity:0.75;"></div>` : ''}
+                            </div>
+                            <div class="vpr-info-panel" style="${vprDense ? 'padding:2px 8px;' : ''}${isBgDark ? 'background:rgba(15,23,42,0.55);' : ''}">
+                                <table class="id-portrait-table vpr-table">
+                                    ${vprRowsHtml}
+                                </table>
+                            </div>
+                            <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-top:auto;padding-top:${vprDense ? 2 : 4}px;">
+                                ${vprSigBlock}
+                                ${barcodePosition !== 'bottom-left' ? vprBarcodeBlock : ''}
+                            </div>
+                        </section>
+                    </main>
+                </div>
+            </div>`;
+        }
+
         if (cardTheme === 'executive-navy') {
             const execEsc = (s) => (typeof escapeHtml === 'function')
                 ? escapeHtml(String(s ?? ''))
@@ -4376,6 +4545,152 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
             </div>`;
         }
 
+        if (cardTheme === 'vsa-premium-red') {
+            const vprEsc = (s) => (typeof escapeHtml === 'function')
+                ? escapeHtml(String(s ?? ''))
+                : String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            const vprHdrStart = template.headerBgColor || '#7a0000';
+            const vprHdrEnd = template.headerGradEnd || '#b30000';
+            const vprAccent = template.accentColor || '#8f0b0e';
+            const vprBorder = template.borderColor || '#c90f12';
+            const vprBorderW = numVal(template.borderWidth, 2);
+            const vprRadius = numVal(template.borderRadius, 13);
+            const vprFont = template.font || "'Playfair Display', Georgia, 'Times New Roman', serif";
+            const vprNameCol = template.nameColor || (isBgDark ? '#ffffff' : '#0a1526');
+            const vprDesigCol = template.designationColor || vprAccent;
+            const vprLblCol = template.labelColor || (isBgDark ? '#cbd5e1' : '#1f2937');
+            const vprValCol = template.valueColor || (isBgDark ? '#ffffff' : '#0a1526');
+            const vprDivider = template.dividerColor || (isBgDark ? 'rgba(255,255,255,0.2)' : '#cbd5e1');
+            const vprIconBg = template.iconBgColor || vprAccent;
+            const vprIconCol = template.iconColor || '#ffffff';
+            const vprPhotoBorder = template.photoBorderColor || '#a81014';
+            const vprPhotoRadius = numVal(template.photoBorderRadius, 10);
+            const vprQrBorder = template.qrBorderColor || '#a81014';
+            const vprSigCol = template.sigColor || '#b91c1c';
+            const vprShowMtn = template.mountainVisible !== false;
+            const vprMtnOpRaw = numVal(template.mountainOpacity, 92);
+            const vprMtnOpacity = Math.max(0, Math.min(1, vprMtnOpRaw > 1 ? vprMtnOpRaw / 100 : vprMtnOpRaw));
+            const vprMtnSrc = template.bgIllustration || '/img/kashmir-mountains-front.png';
+            const vprHdrH = Math.max(58, Math.min(98, headerHeight || 74));
+            const vprCurveL = vprHdrH + 10;
+            const vprCurveR = Math.max(48, vprHdrH - 10);
+            const vprPhotoW = Math.max(70, Math.min(photoWidth || 104, 118));
+            const vprPhotoH = Math.max(82, Math.min(photoHeight || 118, 126));
+            const vprQrDim = Math.max(44, Math.min(qrSize || 72, 82));
+            const vprQrCanvasDim = Math.max(24, vprQrDim - 13);
+            const vprQrHtml = showQrCode ? `
+                <div class="id-portrait-qr" style="width:${vprQrDim}px;height:${vprQrDim}px;">
+                    <canvas class="qr-canvas qr-canvas-rendered" data-qr-val="${verificationUrl}" data-qr-size="${vprQrCanvasDim}" data-qr-level="M" data-qr-center="1" style="width:${vprQrCanvasDim}px;height:${vprQrCanvasDim}px;display:block;"></canvas>
+                </div>` : '';
+            const vprLogoHtml = template.logo === 'preset-vsa-logo'
+                ? `<img src="/img/vsa-logo.png" alt="Company Logo" crossorigin="anonymous" style="max-width:100%;max-height:100%;object-fit:contain;display:block;">`
+                : logoHtml;
+            const vprHeaderText = template.headerText || 'VALLEY SECURITY AGENCY';
+            const vprSubText = template.subheaderText || 'SHAHIDGUNJ SRINAGAR  7889311608';
+            const vprEmpName = cleanTextVal(emp.name).toUpperCase();
+            let vprNameFs = Math.min(nameFontSize || 17, 19);
+            if (vprEmpName.length > 24) vprNameFs = Math.max(10, vprNameFs - 4);
+            else if (vprEmpName.length > 18) vprNameFs = Math.max(12, vprNameFs - 2);
+            const vprPhotoStyle = photoShape === 'circle'
+                ? `width:${Math.min(vprPhotoW, vprPhotoH, 106)}px;height:${Math.min(vprPhotoW, vprPhotoH, 106)}px;border-radius:50%;overflow:hidden;border:1.8px solid ${vprPhotoBorder};background:#f1f5f9;flex-shrink:0;margin-top:${Math.max(-6, Math.min(photoTopOffset, 10))}px;`
+                : `width:${vprPhotoW}px;height:${vprPhotoH}px;border-radius:${photoShape === 'standard' ? '4' : vprPhotoRadius}px;overflow:hidden;border:1.6px solid ${vprPhotoBorder};background:#f1f5f9;flex-shrink:0;margin-top:${Math.max(-6, Math.min(photoTopOffset, 10))}px;`;
+            const vprIconImg = (d, sz = 9) => `<img src="data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="${sz}" height="${sz}" viewBox="0 0 24 24"><path fill="${vprIconCol}" d="${d}"/></svg>`)}" width="${sz}" height="${sz}" alt="" style="display:block;width:100%;height:100%;">`;
+            const vprIconSvgs = {
+                empid: vprIconImg('M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zM9 9a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm4 8H5v-1c0-1.3 2.7-2 4-2s4 .7 4 2v1zm6-3h-4v-2h4v2zm0-4h-4V8h4v2z'),
+                father: vprIconImg('M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z'),
+                department: vprIconImg('M12 2L2 7l10 5 10-5-10-5zm0 7.2L5.6 6 12 2.8 18.4 6 12 9.2zm0 3.3L4 8.5l-2 1 10 5 10-5-2-1-8 4zm0 4L4 12.5l-2 1 10 5 10-5-2-1-8 4z'),
+                address: vprIconImg('M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z'),
+                phone: vprIconImg('M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z'),
+                blood: vprIconImg('M12 2s-6 7.1-6 11.5a6 6 0 0 0 12 0C18 9.1 12 2 12 2z'),
+                validity: vprIconImg('M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V9h14v11z'),
+                email: vprIconImg('M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z')
+            };
+            const vprLblW = typeof template.labelWidth === 'number' ? Math.max(10, Math.min(85, template.labelWidth)) : 28;
+            const vprSpacing = numVal(template.labelValueSpacing, 5);
+            const vprRowPad = Math.min(numVal(template.rowPadding, 3), 3.5);
+            const makeVprRow = (key, label, val, upper = true, wrap = false) => {
+                if (!val || val === '-') return '';
+                const textVal = upper ? String(val).toUpperCase() : String(val);
+                const valFs = wrap && textVal.length > 22 ? Math.max(6.0, detailsFontSize - 1.1) : detailsFontSize;
+                return `<tr>
+                    <td style="width:20px;padding:${vprRowPad}px 0;vertical-align:middle;"><span class="vpr-icon-box" style="width:14.5px;height:14.5px;padding:2.5px;">${vprIconSvgs[key] || vprIconSvgs.empid}</span></td>
+                    <td style="width:${vprLblW}%;font-family:${vprFont};font-size:${detailsFontSize}px;font-weight:700;color:${vprLblCol};padding:${vprRowPad}px 0;white-space:nowrap;text-transform:uppercase;vertical-align:middle;line-height:1.12;">${vprEsc(label)}</td>
+                    <td style="width:6px;font-size:${detailsFontSize}px;font-weight:700;color:${vprLblCol};text-align:center;padding:${vprRowPad}px 0;vertical-align:middle;">:</td>
+                    <td class="id-table-value" style="font-family:${vprFont};font-size:${valFs}px;font-weight:700;color:${vprValCol};padding:${vprRowPad}px 0 ${vprRowPad}px ${vprSpacing}px;text-align:left;vertical-align:middle;line-height:1.12;${wrap ? 'white-space:normal;overflow-wrap:anywhere;' : 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'}">${vprEsc(textVal)}</td>
+                </tr>`;
+            };
+            let vprRowsHtml = '';
+            finalOrder.forEach(key => {
+                if (key === 'empid' && showEmpId) vprRowsHtml += makeVprRow('empid', 'STAFF ID', cleanTextVal(emp.id, false), true);
+                else if (key === 'father' && showFather) vprRowsHtml += makeVprRow('father', emp.relationType || 'FATHER', cleanTextVal(emp.fatherName || '-'), true);
+                else if (key === 'department' && showDepartment) vprRowsHtml += makeVprRow('department', 'DEPT', cleanTextVal(emp.department || '-'), true, true);
+                else if (key === 'blood' && showBlood) vprRowsHtml += makeVprRow('blood', 'BLOOD', cleanTextVal(emp.bloodGroup || '-'), true);
+                else if (key === 'validity' && showValidity) vprRowsHtml += makeVprRow('validity', 'VALIDITY', validityStr, false);
+                else if (key === 'address' && showAddress) vprRowsHtml += makeVprRow('address', 'ADDRESS', cleanTextVal(emp.currentAddress || emp.permanentAddress || '-'), true, true);
+                else if (key === 'phone' && showPhone) vprRowsHtml += makeVprRow('phone', 'CONTACT', cleanTextVal(emp.mobile || '-'), false);
+                else if (key === 'email' && showEmail) vprRowsHtml += makeVprRow('email', 'EMAIL', emp.email || '-', false, true);
+            });
+            const vprSigBlock = showSignature ? `
+                <div style="width:94px;text-align:center;flex-shrink:0;position:relative;z-index:2;">
+                    <div class="vpr-sig-img" style="height:24px;display:flex;align-items:center;justify-content:center;overflow:hidden;">${sigHtml}</div>
+                    <div style="border-top:1px solid ${vprSigCol};margin-top:1px;padding:1.5px 4px 1px;background:${isBgDark ? 'rgba(15,23,42,0.75)' : 'rgba(255,255,255,0.85)'};border-radius:0 0 3px 3px;font-family:${vprFont};font-size:5.2px;font-weight:700;letter-spacing:0.2px;color:${isBgDark ? '#e2e8f0' : '#0f172a'};text-transform:uppercase;white-space:nowrap;">Authorised Signature</div>
+                </div>` : '';
+            const vprBarcodeBlock = showBarcode ? `
+                <div style="background:#ffffff;border:0.75px solid rgba(15,23,42,0.12);border-radius:4px;padding:2px 5px;display:inline-flex;align-items:center;flex-shrink:0;position:relative;z-index:2;">
+                    ${getBarcodeHtml('94px', '18px')}
+                </div>` : '';
+            const vprSubBg = template.backgroundImage ? bgStyle : `background: linear-gradient(160deg, ${template.backgroundColor || '#fdfdfd'} 0%, ${template.backgroundColor || '#f7f8fa'} 100%);`;
+            return `
+            <div class="visual-id-card-render-wrapper" style="display:flex;gap:20px;flex-wrap:wrap;justify-content:center;align-items:center;width:100%;">
+                <div class="id-card-portrait visual-id-card-render theme-vsa-premium-red" style="--vpr-icon-bg:${vprIconBg};--vpr-icon-color:${vprIconCol};--vpr-divider:${vprDivider};--vpr-qr-border:${vprQrBorder};--vpr-panel-border:${isBgDark ? 'rgba(255,255,255,0.2)' : 'rgba(15,23,42,0.14)'};font-family:${vprFont};${vprSubBg}border:${vprBorderW}px solid ${vprBorder};border-radius:${vprRadius}px;display:flex;flex-direction:column;justify-content:flex-start;height:500px;width:320px;box-sizing:border-box;overflow:hidden;position:relative;">
+                    <svg viewBox="0 0 320 ${vprHdrH + 18}" preserveAspectRatio="none" style="position:absolute;top:0;left:0;width:100%;height:${vprHdrH + 18}px;pointer-events:none;z-index:1;">
+                        <defs>
+                            <linearGradient id="vprRedHdrGradV" x1="0%" y1="0%" x2="100%" y2="0%">
+                                <stop offset="0%" stop-color="${vprHdrStart}"/>
+                                <stop offset="50%" stop-color="${vprHdrEnd}"/>
+                                <stop offset="100%" stop-color="${vprHdrStart}"/>
+                            </linearGradient>
+                        </defs>
+                        <path d="M0,0 L320,0 L320,${vprCurveR + 5} C215,${vprCurveR + 1} 100,${vprCurveL - 8} 0,${vprCurveL + 5} Z" fill="#ebc1c3" opacity="0.82"/>
+                        <path d="M0,0 L320,0 L320,${vprCurveR + 1.8} C215,${vprCurveR - 4} 100,${vprCurveL - 12} 0,${vprCurveL + 1.8} Z" fill="#ffffff"/>
+                        <path d="M0,0 L320,0 L320,${vprCurveR} C215,${vprCurveR - 6} 100,${vprCurveL - 14} 0,${vprCurveL} Z" fill="url(#vprRedHdrGradV)"/>
+                    </svg>
+                    <header class="id-portrait-header" style="height:${vprHdrH}px;flex:0 0 ${vprHdrH}px;position:relative;z-index:3;display:flex;align-items:flex-start;">
+                        <div style="margin-left:12px;width:62px;height:${Math.max(54, vprHdrH - 4)}px;flex:0 0 62px;background:#ffffff;border-radius:0 0 9px 9px;box-shadow:0 2px 6px rgba(0,0,0,0.12);display:flex;align-items:center;justify-content:center;padding:3px;">
+                            <div class="id-portrait-logo" style="width:${Math.min(logoSize || 50, 52)}px;height:${Math.min(logoSize || 46, vprHdrH - 12)}px;display:flex;align-items:center;justify-content:center;">${vprLogoHtml}</div>
+                        </div>
+                        <div style="flex:1;min-width:0;padding:10px 6px 0 6px;text-align:center;">
+                            <h1 class="id-portrait-title" style="margin:0;font-family:${vprFont};font-size:${Math.min(headerFontSize || 12, 13)}px;font-weight:800;color:${headerTextColor};line-height:1.08;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:uppercase;">${vprEsc(vprHeaderText)}</h1>
+                            <p class="id-portrait-subtitle" style="margin:2px 0 0 0;font-family:${vprFont};font-size:6px;font-weight:600;color:${headerSubtextColor};line-height:1.18;white-space:normal;text-transform:uppercase;">${vprEsc(vprSubText)}</p>
+                        </div>
+                        <div style="width:52px;flex:0 0 52px;margin-top:12px;padding:0 4px;border-left:0.9px solid rgba(255,255,255,0.68);text-align:center;color:${headerTextColor};font-family:${vprFont};font-size:8.2px;font-weight:800;line-height:1.15;text-transform:uppercase;">
+                            ${vprEsc(titleLine1)}${titleLine2 ? `<br>${vprEsc(titleLine2)}` : ''}
+                        </div>
+                    </header>
+                    ${vprShowMtn ? `<img src="${vprEsc(vprMtnSrc)}" alt="" crossorigin="anonymous" style="position:absolute;right:0;bottom:0;width:100%;height:74px;object-fit:contain;object-position:right bottom;opacity:${vprMtnOpacity};pointer-events:none;z-index:0;">` : ''}
+                    <main style="flex:1 1 auto;min-height:0;position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;padding:10px 14px 10px;overflow:hidden;">
+                        ${showPhoto ? `<div class="id-portrait-photo-box" style="${vprPhotoStyle}">${photoHtml}</div>` : ''}
+                        <div style="text-align:center;width:100%;margin:7px 0 5px;display:flex;flex-direction:column;align-items:center;">
+                            <h2 class="id-portrait-name" style="margin:0;color:${vprNameCol};font-family:${vprFont};font-size:${vprNameFs}px;font-weight:800;line-height:1.08;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">${vprEsc(vprEmpName)}</h2>
+                            ${showDesignation ? `<h3 class="id-portrait-designation" style="margin:2px 0 0 0;font-family:${vprFont};font-size:${designationFontSize || 10}px;font-weight:700;color:${vprDesigCol};letter-spacing:0.35px;text-transform:uppercase;">${vprEsc(cleanTextVal(emp.designation).toUpperCase())}</h3><div style="width:128px;height:1px;margin-top:2px;background:${vprDesigCol};opacity:0.75;"></div>` : ''}
+                        </div>
+                        <div class="vpr-info-panel" style="width:100%;${isBgDark ? 'background:rgba(15,23,42,0.55);' : ''}">
+                            <table class="id-portrait-table vpr-table">
+                                ${vprRowsHtml}
+                            </table>
+                        </div>
+                        <div style="width:100%;margin-top:auto;padding-top:6px;display:flex;align-items:flex-end;justify-content:space-between;gap:8px;">
+                            ${vprQrHtml}
+                            <div style="display:flex;flex-direction:column;align-items:center;gap:4px;margin-left:auto;">
+                                ${vprBarcodeBlock}
+                                ${vprSigBlock}
+                            </div>
+                        </div>
+                    </main>
+                </div>
+            </div>`;
+        }
+
         if (cardTheme === 'executive-navy') {
             const execEsc = (s) => (typeof escapeHtml === 'function')
                 ? escapeHtml(String(s ?? ''))
@@ -4761,6 +5076,35 @@ function renderQrsInContainer(container) {
                 level: level,
                 padding: 0
             });
+            if (canvas.getAttribute('data-qr-center') === '1') {
+                const target = size * scale;
+                const ctx = canvas.getContext('2d');
+                const img = ctx.getImageData(0, 0, target, target).data;
+                let minX = target, minY = target, maxX = -1, maxY = -1;
+                for (let y = 0; y < target; y++) {
+                    for (let x = 0; x < target; x++) {
+                        const i = (y * target + x) * 4;
+                        if (img[i] < 245 || img[i + 1] < 245 || img[i + 2] < 245) {
+                            if (x < minX) minX = x;
+                            if (x > maxX) maxX = x;
+                            if (y < minY) minY = y;
+                            if (y > maxY) maxY = y;
+                        }
+                    }
+                }
+                if (maxX > minX && maxY > minY) {
+                    const cw = maxX - minX + 1;
+                    const ch = maxY - minY + 1;
+                    const off = document.createElement('canvas');
+                    off.width = cw;
+                    off.height = ch;
+                    off.getContext('2d').drawImage(canvas, minX, minY, cw, ch, 0, 0, cw, ch);
+                    ctx.fillStyle = bg;
+                    ctx.fillRect(0, 0, target, target);
+                    ctx.imageSmoothingEnabled = false;
+                    ctx.drawImage(off, Math.floor((target - cw) / 2), Math.floor((target - ch) / 2));
+                }
+            }
         } catch(e) {
             console.warn('QR render failed:', e);
         }
@@ -17900,6 +18244,31 @@ function loadTemplateInStudio(id) {
     document.getElementById('tpl-designation-font-size').value = designationFontSizeVal;
     document.getElementById('lbl-designation-font-size').textContent = designationFontSizeVal;
 
+    if (typeof VSA_FINE_STYLE_COLORS !== 'undefined') {
+        VSA_FINE_STYLE_COLORS.forEach(([id, prop, fallback]) => {
+            const inp = document.getElementById(id);
+            if (inp) {
+                inp.value = colorToHex(tpl[prop] || fallback);
+                inp.dataset.touched = tpl[prop] ? '1' : '';
+            }
+        });
+        VSA_FINE_STYLE_RANGES.forEach(([id, lblId, prop, fallback]) => {
+            const inp = document.getElementById(id);
+            const val = tpl[prop] !== undefined ? tpl[prop] : fallback;
+            if (inp) {
+                inp.value = val;
+                inp.dataset.touched = tpl[prop] !== undefined ? '1' : '';
+                const lbl = document.getElementById(lblId);
+                if (lbl) lbl.textContent = val;
+            }
+        });
+        const mtnCb = document.getElementById('tpl-mountain-visible');
+        if (mtnCb) mtnCb.checked = tpl.mountainVisible !== false;
+        VSA_STATE.customBgIllusBase64 = tpl.bgIllustration || null;
+        const mtnFn = document.getElementById('tpl-bg-illus-filename');
+        if (mtnFn) mtnFn.textContent = tpl.bgIllustration ? 'Custom illustration loaded' : '';
+    }
+
     // Active background pattern preset
     document.querySelectorAll('.btn-bg-preset').forEach(btn => {
         if (btn.getAttribute('data-bg') === (tpl.backgroundImage || '')) {
@@ -18115,6 +18484,29 @@ function getActiveTemplateFromForm() {
         fieldOrder: VSA_STATE.activeFieldOrder || [...DEFAULT_FIELD_ORDER],
         isVisualTemplate: true
     };
+
+    if (typeof VSA_FINE_STYLE_COLORS !== 'undefined') {
+        VSA_FINE_STYLE_COLORS.forEach(([cid, prop]) => {
+            const inp = document.getElementById(cid);
+            if (inp && (inp.dataset.touched === '1' || cardTheme === 'vsa-premium-red')) {
+                activeTplObj[prop] = inp.value;
+            }
+        });
+        VSA_FINE_STYLE_RANGES.forEach(([rid, , prop]) => {
+            const inp = document.getElementById(rid);
+            if (inp && (inp.dataset.touched === '1' || cardTheme === 'vsa-premium-red')) {
+                const parsed = parseFloat(inp.value);
+                if (Number.isFinite(parsed)) activeTplObj[prop] = parsed;
+            }
+        });
+        const mtnCb = document.getElementById('tpl-mountain-visible');
+        if (mtnCb && (cardTheme === 'vsa-premium-red' || !mtnCb.checked)) {
+            activeTplObj.mountainVisible = mtnCb.checked;
+        }
+        if (VSA_STATE.customBgIllusBase64) {
+            activeTplObj.bgIllustration = VSA_STATE.customBgIllusBase64;
+        }
+    }
 
     // Preserve existing visual layouts and sync current form updates into them
     const existing = (VSA_STATE.templates || []).find(t => t.id === id);
@@ -18443,6 +18835,23 @@ function resetTemplateForm() {
     if (document.getElementById('tpl-label-value-spacing')) {
         document.getElementById('tpl-label-value-spacing').value = 10;
         if (document.getElementById('lbl-label-value-spacing')) document.getElementById('lbl-label-value-spacing').textContent = 10;
+    }
+    if (typeof VSA_FINE_STYLE_COLORS !== 'undefined') {
+        VSA_FINE_STYLE_COLORS.forEach(([cid, , fallback]) => {
+            const inp = document.getElementById(cid);
+            if (inp) { inp.value = fallback; inp.dataset.touched = ''; }
+        });
+        VSA_FINE_STYLE_RANGES.forEach(([rid, lblId, , fallback]) => {
+            const inp = document.getElementById(rid);
+            if (inp) { inp.value = fallback; inp.dataset.touched = ''; }
+            const lbl = document.getElementById(lblId);
+            if (lbl) lbl.textContent = fallback;
+        });
+        const mtnCb = document.getElementById('tpl-mountain-visible');
+        if (mtnCb) mtnCb.checked = true;
+        VSA_STATE.customBgIllusBase64 = null;
+        const mtnFn = document.getElementById('tpl-bg-illus-filename');
+        if (mtnFn) mtnFn.textContent = '';
     }
     if (document.getElementById('tpl-label-color')) {
         document.getElementById('tpl-label-color').value = '#555555';
@@ -18827,8 +19236,92 @@ const MASTER_CLONE_PRESETS = {
             validity: false
         },
         fieldOrder: ['empid', 'father', 'department', 'address', 'phone', 'blood', 'validity', 'email']
+    },
+    'vsa-premium-red': {
+        name: 'VSA PREMIUM RED & WHITE',
+        cardTitle: 'SECURITY ID CARD',
+        layout: 'horizontal',
+        cardTheme: 'vsa-premium-red',
+        photoShape: 'squircle',
+        nameStyle: 'clean',
+        barcodePosition: 'bottom-right',
+        font: "'Playfair Display', serif",
+        backgroundColor: '#fdfdfd',
+        headerBgColor: '#7a0000',
+        headerGradEnd: '#b30000',
+        accentColor: '#8f0b0e',
+        borderColor: '#c90f12',
+        nameColor: '#0a1526',
+        designationColor: '#8f0b0e',
+        labelColor: '#1f2937',
+        valueColor: '#0a1526',
+        dividerColor: '#cbd5e1',
+        iconBgColor: '#8f0b0e',
+        iconColor: '#ffffff',
+        photoBorderColor: '#a81014',
+        qrBorderColor: '#a81014',
+        sigColor: '#b91c1c',
+        borderRadius: 13,
+        borderWidth: 2,
+        photoBorderRadius: 10,
+        mountainOpacity: 92,
+        mountainVisible: true,
+        headerText: 'VALLEY SECURITY AGENCY',
+        subheaderText: 'SHAHIDGUNJ SRINAGAR  7889311608',
+        logoSize: 64,
+        headerHeight: 68,
+        headerFontSize: 18,
+        photoWidth: 96,
+        photoHeight: 114,
+        photoTopOffset: 0,
+        qrSize: 86,
+        detailsFontSize: 9,
+        nameFontSize: 20,
+        designationFontSize: 11,
+        rowPadding: 3.5,
+        labelWidth: 28,
+        labelValueSpacing: 6,
+        logo: 'preset-vsa-logo',
+        signature: 'preset-vsa-sig',
+        fields: {
+            photo: true,
+            name: true,
+            designation: true,
+            department: true,
+            empid: true,
+            father: true,
+            phone: true,
+            email: false,
+            blood: false,
+            address: true,
+            signature: true,
+            qrcode: true,
+            barcode: false,
+            validity: false
+        },
+        fieldOrder: ['empid', 'father', 'department', 'address', 'phone', 'blood', 'validity', 'email']
     }
 };
+
+const VSA_FINE_STYLE_COLORS = [
+    ['tpl-header-grad-end', 'headerGradEnd', '#b30000'],
+    ['tpl-border-color', 'borderColor', '#c90f12'],
+    ['tpl-name-color', 'nameColor', '#0a1526'],
+    ['tpl-designation-color', 'designationColor', '#8f0b0e'],
+    ['tpl-divider-color', 'dividerColor', '#cbd5e1'],
+    ['tpl-sig-color', 'sigColor', '#b91c1c'],
+    ['tpl-icon-bg-color', 'iconBgColor', '#8f0b0e'],
+    ['tpl-icon-color', 'iconColor', '#ffffff'],
+    ['tpl-photo-border-color', 'photoBorderColor', '#a81014'],
+    ['tpl-qr-border-color', 'qrBorderColor', '#a81014']
+];
+
+const VSA_FINE_STYLE_RANGES = [
+    ['tpl-border-radius', 'lbl-border-radius', 'borderRadius', 13],
+    ['tpl-border-width', 'lbl-border-width', 'borderWidth', 2],
+    ['tpl-photo-radius', 'lbl-photo-radius', 'photoBorderRadius', 10],
+    ['tpl-mountain-opacity', 'lbl-mountain-opacity', 'mountainOpacity', 92]
+];
 
 function applyMasterClonePreset(cloneKey) {
     const preset = MASTER_CLONE_PRESETS[cloneKey];
@@ -18897,6 +19390,32 @@ function applyMasterClonePreset(cloneKey) {
 
     if (document.getElementById('tpl-label-color')) document.getElementById('tpl-label-color').value = preset.labelColor;
     if (document.getElementById('tpl-value-color')) document.getElementById('tpl-value-color').value = preset.valueColor;
+
+    // Fine-style overrides (colors, radii, border width, mountain opacity/visibility)
+    VSA_FINE_STYLE_COLORS.forEach(([id, prop, fallback]) => {
+        const inp = document.getElementById(id);
+        if (inp) {
+            inp.value = colorToHex(preset[prop] || fallback);
+            inp.dataset.touched = preset[prop] ? '1' : '';
+        }
+    });
+    VSA_FINE_STYLE_RANGES.forEach(([id, lblId, prop, fallback]) => {
+        const inp = document.getElementById(id);
+        const val = preset[prop] !== undefined ? preset[prop] : fallback;
+        if (inp) {
+            inp.value = val;
+            inp.dataset.touched = preset[prop] !== undefined ? '1' : '';
+            const lbl = document.getElementById(lblId);
+            if (lbl) lbl.textContent = val;
+        }
+    });
+    const mtnCb = document.getElementById('tpl-mountain-visible');
+    if (mtnCb) mtnCb.checked = preset.mountainVisible !== false;
+    VSA_STATE.customBgIllusBase64 = null;
+    const mtnUpload = document.getElementById('tpl-bg-illus-upload');
+    if (mtnUpload) mtnUpload.value = '';
+    const mtnFn = document.getElementById('tpl-bg-illus-filename');
+    if (mtnFn) mtnFn.textContent = '';
 
     // Preset buttons toggle
     document.querySelectorAll('.btn-logo-preset').forEach(btn => {
@@ -19102,6 +19621,59 @@ function setupTemplatesManager() {
                 updateLivePreview();
             };
             reader.readAsDataURL(file);
+        });
+    }
+
+    // Fine-style customization listeners (colors, radii, border width, mountain opacity/visibility, custom bg illustration)
+    VSA_FINE_STYLE_COLORS.forEach(([id]) => {
+        const inp = document.getElementById(id);
+        if (!inp) return;
+        const onChange = () => {
+            inp.dataset.touched = '1';
+            updateLivePreview();
+        };
+        inp.addEventListener('input', onChange);
+        inp.addEventListener('change', onChange);
+    });
+    VSA_FINE_STYLE_RANGES.forEach(([id, lblId]) => {
+        const inp = document.getElementById(id);
+        if (!inp) return;
+        const onRange = () => {
+            inp.dataset.touched = '1';
+            const lbl = document.getElementById(lblId);
+            if (lbl) lbl.textContent = inp.value;
+            updateLivePreview();
+        };
+        inp.addEventListener('input', onRange);
+        inp.addEventListener('change', onRange);
+    });
+    const mtnVisibleCb = document.getElementById('tpl-mountain-visible');
+    if (mtnVisibleCb) {
+        mtnVisibleCb.addEventListener('change', () => updateLivePreview());
+    }
+    const bgIllusUpload = document.getElementById('tpl-bg-illus-upload');
+    if (bgIllusUpload) {
+        bgIllusUpload.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (evt) => {
+                VSA_STATE.customBgIllusBase64 = evt.target.result;
+                const fn = document.getElementById('tpl-bg-illus-filename');
+                if (fn) fn.textContent = file.name;
+                updateLivePreview();
+            };
+            reader.readAsDataURL(file);
+        });
+    }
+    const btnBgIllusReset = document.getElementById('btn-tpl-bg-illus-reset');
+    if (btnBgIllusReset) {
+        btnBgIllusReset.addEventListener('click', () => {
+            VSA_STATE.customBgIllusBase64 = null;
+            if (bgIllusUpload) bgIllusUpload.value = '';
+            const fn = document.getElementById('tpl-bg-illus-filename');
+            if (fn) fn.textContent = '';
+            updateLivePreview();
         });
     }
 

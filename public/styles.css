@@ -4773,13 +4773,15 @@ input[type="checkbox"].directory-select-item:checked::after {
 .visual-id-card-render.theme-geometric-tech,
 .visual-id-card-render.theme-modern-pill,
 .visual-id-card-render.theme-creative-social,
-.visual-id-card-render.theme-executive-navy {
+.visual-id-card-render.theme-executive-navy,
+.visual-id-card-render.theme-vsa-premium-red {
     padding: 0 !important;
 }
 
 .visual-id-card-render.theme-organic-wave .id-portrait-header,
 .visual-id-card-render.theme-modern-pill .id-portrait-header,
-.visual-id-card-render.theme-executive-navy .id-portrait-header {
+.visual-id-card-render.theme-executive-navy .id-portrait-header,
+.visual-id-card-render.theme-vsa-premium-red .id-portrait-header {
     border-bottom: none !important;
     margin-bottom: 0 !important;
 }
@@ -4787,6 +4789,79 @@ input[type="checkbox"].directory-select-item:checked::after {
 .visual-id-card-render.theme-geometric-tech .id-portrait-header,
 .visual-id-card-render.theme-creative-social .id-portrait-header {
     margin-bottom: 0 !important;
+}
+
+/* VSA Premium Red & White Reference Theme (scoped; zero bleed) */
+.theme-vsa-premium-red {
+    font-variant-numeric: lining-nums tabular-nums;
+}
+.theme-vsa-premium-red,
+.theme-vsa-premium-red *,
+.theme-vsa-premium-red *::before,
+.theme-vsa-premium-red *::after {
+    box-sizing: border-box;
+}
+.theme-vsa-premium-red .id-portrait-qr {
+    margin-top: 0 !important;
+    padding: 5px !important;
+    border: 1.5px solid var(--vpr-qr-border, #a81014) !important;
+    border-radius: 8px !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    box-sizing: border-box !important;
+    flex-shrink: 0 !important;
+}
+.theme-vsa-premium-red .qr-canvas {
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    display: block !important;
+}
+.theme-vsa-premium-red .vpr-info-panel {
+    border: 0.75px solid var(--vpr-panel-border, rgba(15, 23, 42, 0.14));
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.90);
+    padding: 3px 9px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+.theme-vsa-premium-red .id-portrait-table.vpr-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    margin: 0 !important;
+}
+.theme-vsa-premium-red .id-portrait-table.vpr-table tr {
+    border-bottom: 0.75px solid var(--vpr-divider, #cbd5e1) !important;
+}
+.theme-vsa-premium-red .id-portrait-table.vpr-table tr:last-child {
+    border-bottom: none !important;
+}
+.theme-vsa-premium-red .id-portrait-table.vpr-table td.id-table-value {
+    width: auto !important;
+}
+.theme-vsa-premium-red .vpr-icon-box {
+    width: 16px;
+    height: 16px;
+    padding: 3px;
+    line-height: 0;
+    border-radius: 3.5px;
+    background: var(--vpr-icon-bg, #8f0b0e);
+    color: var(--vpr-icon-color, #ffffff);
+    display: block;
+    box-sizing: border-box;
+    flex-shrink: 0;
+}
+.theme-vsa-premium-red .vpr-icon-box img {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+.theme-vsa-premium-red .vpr-sig-img img {
+    mix-blend-mode: multiply;
 }
 
 /* Executive Navy Split Theme (scoped; zero bleed into other themes) */

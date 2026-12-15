@@ -324,6 +324,151 @@ it('executes generateIdCardHtml for Vertical Executive Navy Split without distor
     assert(!html.includes('Authorised Signature'), 'Hidden signature toggle not honored');
 });
 
+it('index.html contains vsa-premium-red theme option, clone preset, and fine-style controls', () => {
+    assert(indexHtml.includes('value="vsa-premium-red"'), 'Missing vsa-premium-red option');
+    assert(indexHtml.includes('data-clone="vsa-premium-red"'), 'Missing vsa-premium-red clone preset button');
+    assert(indexHtml.includes('id="tpl-fine-style-details"'), 'Missing #tpl-fine-style-details panel');
+    assert(indexHtml.includes('id="tpl-header-grad-end"'), 'Missing #tpl-header-grad-end input');
+    assert(indexHtml.includes('id="tpl-border-color"'), 'Missing #tpl-border-color input');
+    assert(indexHtml.includes('id="tpl-icon-bg-color"'), 'Missing #tpl-icon-bg-color input');
+    assert(indexHtml.includes('id="tpl-mountain-opacity"'), 'Missing #tpl-mountain-opacity slider');
+    assert(indexHtml.includes('id="tpl-mountain-visible"'), 'Missing #tpl-mountain-visible checkbox');
+    assert(indexHtml.includes('id="tpl-bg-illus-upload"'), 'Missing #tpl-bg-illus-upload input');
+});
+
+it('executes generateIdCardHtml for Horizontal VSA Premium Red & White with reference details & fine customization', () => {
+    const refEmp = {
+        ...mockEmp,
+        id: 'VSA-1180',
+        name: 'OMAR HUSSAIN DAR',
+        designation: 'SECURITY GUARD',
+        fatherName: 'GH. HUSSAIN DAR',
+        department: 'ISLAMIC UNIVERSITY OF SCIENCE AND TECHNOLOGY',
+        currentAddress: 'SHAHABAD BALA TRAL PULWAMA',
+        mobile: '9596400425',
+        secureToken: 'tok-vsa-1180'
+    };
+    const tpl = {
+        ...baseTemplate,
+        layout: 'horizontal',
+        cardTheme: 'vsa-premium-red',
+        cardTitle: 'SECURITY ID CARD',
+        headerText: 'VALLEY SECURITY AGENCY',
+        subheaderText: 'SHAHIDGUNJ SRINAGAR  7889311608',
+        font: "'Playfair Display', serif",
+        headerBgColor: '#7a0000',
+        headerGradEnd: '#b30000',
+        accentColor: '#8f0b0e',
+        borderColor: '#c90f12',
+        nameColor: '#0a1526',
+        designationColor: '#8f0b0e',
+        labelColor: '#1f2937',
+        valueColor: '#0a1526',
+        dividerColor: '#cbd5e1',
+        iconBgColor: '#8f0b0e',
+        iconColor: '#ffffff',
+        photoBorderColor: '#a81014',
+        qrBorderColor: '#a81014',
+        sigColor: '#b91c1c',
+        borderRadius: 13,
+        borderWidth: 2,
+        photoBorderRadius: 10,
+        mountainOpacity: 92,
+        mountainVisible: true,
+        headerHeight: 68,
+        photoWidth: 96,
+        photoHeight: 114,
+        qrSize: 86,
+        detailsFontSize: 9,
+        rowPadding: 0,
+        labelWidth: 28,
+        labelValueSpacing: 6,
+        fields: {
+            photo: true, name: true, designation: true, department: true, empid: true,
+            father: true, phone: true, email: false, blood: false, address: true,
+            signature: true, qrcode: true, barcode: false, validity: false
+        },
+        fieldOrder: ['empid', 'father', 'department', 'address', 'phone', 'blood', 'validity', 'email']
+    };
+    const html = generateIdCardHtml(refEmp, tpl);
+    assert(html.includes('theme-vsa-premium-red'), 'Missing theme-vsa-premium-red class');
+    assert(html.includes('width:500px'), 'Horizontal width must be 500px');
+    assert(html.includes('height:320px'), 'Horizontal height must be 320px');
+    assert(html.includes('OMAR HUSSAIN DAR'), 'Missing employee name');
+    assert(html.includes('SECURITY GUARD'), 'Missing designation');
+    assert(html.includes('VSA-1180'), 'Missing staff ID');
+    assert(html.includes('GH. HUSSAIN DAR'), 'Missing father name');
+    assert(html.includes('ISLAMIC UNIVERSITY OF SCIENCE AND TECHNOLOGY'), 'Missing department');
+    assert(html.includes('SHAHABAD BALA TRAL PULWAMA'), 'Missing address');
+    assert(html.includes('9596400425'), 'Missing phone');
+    assert(html.includes('kashmir-mountains-front.png'), 'Missing Kashmir mountains asset');
+    assert(html.includes('verification.html?id=VSA-1180&token=tok-vsa-1180'), 'Real QR verification URL missing');
+    assert(html.includes('qr-canvas-rendered'), 'Missing real QR canvas');
+    assert(!html.includes('barcode-canvas-rendered'), 'Front barcode should be off when fields.barcode=false');
+    assert(html.includes('Authorised Signature'), 'Missing Authorised Signature label');
+    assert(html.includes('padding:0px 0;'), '0px rowPadding not preserved');
+    assert(html.includes('border:2px solid #c90f12'), 'Custom outer border not applied');
+    assert(html.includes('border-radius:13px'), 'Custom outer border radius not applied');
+    assert(html.includes('stop-color="#b30000"'), 'Custom header gradient end not applied');
+    assert(html.includes('--vpr-icon-bg:#8f0b0e'), 'Custom icon bg color CSS var missing');
+});
+
+it('executes generateIdCardHtml for VSA Premium Red custom toggles (barcode ON, mountain OFF, custom bg illus, vertical)', () => {
+    const hBarcode = generateIdCardHtml(mockEmp, {
+        ...baseTemplate,
+        layout: 'horizontal',
+        cardTheme: 'vsa-premium-red',
+        mountainVisible: false,
+        fields: { ...baseTemplate.fields, barcode: true, qrcode: true }
+    });
+    assert(!hBarcode.includes('kashmir-mountains-front.png'), 'Mountain layer should hide when mountainVisible=false');
+    assert(hBarcode.includes('barcode-canvas-rendered'), 'Barcode should render when fields.barcode=true');
+    assert(hBarcode.includes('data-barcode-type="CODE128"'), 'Barcode must use CODE128');
+
+    const customBg = 'data:image/png;base64,iVBORw0KGgo=';
+    const vCustom = generateIdCardHtml(mockEmp, {
+        ...baseTemplate,
+        layout: 'vertical',
+        cardTheme: 'vsa-premium-red',
+        backgroundColor: '#111827',
+        bgIllustration: customBg,
+        mountainOpacity: 55,
+        headerBgColor: '#500724',
+        borderColor: '#fb7185',
+        fields: { ...baseTemplate.fields, signature: false, email: false }
+    });
+    assert(vCustom.includes('id-card-portrait'), 'Vertical class missing');
+    assert(vCustom.includes('width:320px'), 'Vertical width must be 320px');
+    assert(vCustom.includes('height:500px'), 'Vertical height must be 500px');
+    assert(vCustom.includes(customBg), 'Custom background illustration data URL not rendered');
+    assert(vCustom.includes('opacity:0.55'), 'Custom mountain opacity not applied');
+    assert(vCustom.includes('color:#ffffff'), 'Dark background contrast enforcement failed');
+    assert(!vCustom.includes('Authorised Signature'), 'Hidden signature toggle not honored');
+});
+
+it('lib/templates.js builds vsa-premium-red horizontal and vertical blueprints with safe PDF primitives', () => {
+    const templatesLib = require('./lib/templates');
+    const bp = templatesLib.buildDefaultUnifiedLayouts({
+        id: 'tpl-vsa-premium-red-white',
+        name: 'VSA PREMIUM RED & WHITE',
+        cardTheme: 'vsa-premium-red',
+        headerBgColor: '#7a0000',
+        headerGradEnd: '#b30000',
+        borderColor: '#c90f12',
+        valueColor: '#0a1526',
+        mountainVisible: true,
+        mountainOpacity: 88,
+        fields: { photo: true, qrcode: true, barcode: false, signature: true }
+    });
+    assert(bp.horizontal.elements.some(e => e.type === 'vsa-red-wave-header'), 'Missing horizontal wave header');
+    assert(bp.horizontal.elements.some(e => e.type === 'image-layer' && e.properties.src === 'kashmir-mountains-front.png'), 'Missing horizontal mountains layer');
+    assert(bp.horizontal.elements.some(e => e.type === 'qr-code'), 'Missing horizontal real qr-code');
+    assert(!bp.horizontal.elements.some(e => e.type === 'barcode'), 'Front barcode should be omitted when false');
+    assert(bp.vertical.elements.some(e => e.type === 'vsa-red-wave-header'), 'Missing vertical wave header');
+    assert(bp.vertical.elements.some(e => e.type === 'image-layer'), 'Missing vertical mountains layer');
+    assert(bp.horizontal.backElements.some(e => e.type === 'barcode'), 'Back side must preserve real barcode');
+});
+
 console.log('\n======================================================');
 console.log(`TEST RESULTS: ${passCount} passed, ${failCount} failed`);
 console.log('======================================================');

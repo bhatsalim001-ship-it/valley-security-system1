@@ -72,7 +72,7 @@
     <!-- Google Fonts: Precision Enterprise Typography (Tender Radar Standard) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
     <!-- Lucide Icons CDN -->
     <script src="https://cdn.jsdelivr.net/npm/lucide@0.321.0/dist/umd/lucide.min.js" integrity="sha384-aJfHqBavS1aacXcEyVdrpsQFv5tPDRMgKADGce8H4sxm+Z+fgvJu/+WvZOHoR98/" crossorigin="anonymous"></script>
     <!-- QRious QR Code Generator -->
@@ -90,7 +90,7 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.js" integrity="sha384-jzwsV9ieM/KUDMeo+d8dc+jm0GEl7ywPNwg10alB5BodVuC/Kx9RpEnyrl2Om9zH" crossorigin="anonymous"></script>
     <!-- Google MediaPipe Selfie Segmentation for background removal -->
     <script src="lib/selfie_segmentation/selfie_segmentation.js"></script>
-    <link rel="stylesheet" href="styles.css?v=17.0">
+    <link rel="stylesheet" href="styles.css?v=18.0">
 </head>
 <body>
     <!-- Accessibility Skip Link (WCAG 2.1 AA 2.4.1) -->
@@ -2546,6 +2546,10 @@
                                                 <span style="width: 10px; height: 10px; border-radius: 50%; background: #10243b; border: 1.5px solid #c9282d; display: inline-block; flex-shrink: 0; box-shadow: 0 0 6px #10243b;"></span>
                                                 <span><strong>Executive Navy</strong><br><small style="color: #94a3b8;">Corporate Split</small></span>
                                             </button>
+                                            <button type="button" class="btn btn-outline btn-clone-preset" data-clone="vsa-premium-red" style="display: flex; align-items: center; gap: 6px; font-size: 11px; padding: 8px 10px; border-color: rgba(185, 28, 28, 0.7); text-align: left; justify-content: flex-start; background: rgba(143, 11, 14, 0.22); color: #fecaca;">
+                                                <span style="width: 10px; height: 10px; border-radius: 50%; background: #8f0b0e; border: 1.5px solid #ffffff; display: inline-block; flex-shrink: 0; box-shadow: 0 0 6px #b91c1c;"></span>
+                                                <span><strong>VSA Red &amp; White</strong><br><small style="color: #cbd5e1;">Exact Reference</small></span>
+                                            </button>
                                         </div>
                                     </div>
 
@@ -2580,6 +2584,7 @@
                                                     <option value="modern-pill">Modern Pill & Floating Badges</option>
                                                     <option value="creative-social">Creative Modern (Pattern Waves & Framed)</option>
                                                     <option value="executive-navy">Executive Navy Split (Corporate)</option>
+                                                    <option value="vsa-premium-red">VSA Premium Red &amp; White (Reference)</option>
                                                 </select>
                                             </div>
                                             <div class="form-group">
@@ -2776,6 +2781,44 @@
                                                 <input type="color" id="tpl-value-color" value="#111111" class="studio-color-input">
                                             </div>
                                         </div>
+
+                                        <details id="tpl-fine-style-details" class="studio-section-group" style="margin: 8px 0 12px; padding: 8px 10px; border: 1px solid rgba(148,163,184,0.22); border-radius: 8px; background: rgba(15,23,42,0.18);">
+                                            <summary style="cursor: pointer; font-size: 11px; font-weight: 700; color: #e2e8f0; list-style: none; display: flex; align-items: center; justify-content: space-between; min-height: 28px;">
+                                                <span>Advanced Colors, Borders &amp; Background Illustration</span>
+                                                <span style="font-size: 10px; color: #94a3b8;">Optional</span>
+                                            </summary>
+                                            <div style="margin-top: 10px; display: flex; flex-direction: column; gap: 8px;">
+                                                <div class="form-row col-3" style="gap: 8px;">
+                                                    <div class="form-group"><label for="tpl-header-grad-end" style="font-size: 10px;">Header Grad End</label><input type="color" id="tpl-header-grad-end" value="#b30000" class="studio-color-input" data-optional-color="1"></div>
+                                                    <div class="form-group"><label for="tpl-border-color" style="font-size: 10px;">Outer Border</label><input type="color" id="tpl-border-color" value="#c90f12" class="studio-color-input" data-optional-color="1"></div>
+                                                    <div class="form-group"><label for="tpl-name-color" style="font-size: 10px;">Name Color</label><input type="color" id="tpl-name-color" value="#0a1526" class="studio-color-input" data-optional-color="1"></div>
+                                                </div>
+                                                <div class="form-row col-3" style="gap: 8px;">
+                                                    <div class="form-group"><label for="tpl-designation-color" style="font-size: 10px;">Designation</label><input type="color" id="tpl-designation-color" value="#8f0b0e" class="studio-color-input" data-optional-color="1"></div>
+                                                    <div class="form-group"><label for="tpl-divider-color" style="font-size: 10px;">Row Dividers</label><input type="color" id="tpl-divider-color" value="#cbd5e1" class="studio-color-input" data-optional-color="1"></div>
+                                                    <div class="form-group"><label for="tpl-sig-color" style="font-size: 10px;">Signature Line</label><input type="color" id="tpl-sig-color" value="#b91c1c" class="studio-color-input" data-optional-color="1"></div>
+                                                </div>
+                                                <div class="form-row col-4" style="gap: 8px;">
+                                                    <div class="form-group"><label for="tpl-icon-bg-color" style="font-size: 10px;">Icon Box</label><input type="color" id="tpl-icon-bg-color" value="#8f0b0e" class="studio-color-input" data-optional-color="1"></div>
+                                                    <div class="form-group"><label for="tpl-icon-color" style="font-size: 10px;">Icon Glyph</label><input type="color" id="tpl-icon-color" value="#ffffff" class="studio-color-input" data-optional-color="1"></div>
+                                                    <div class="form-group"><label for="tpl-photo-border-color" style="font-size: 10px;">Photo Border</label><input type="color" id="tpl-photo-border-color" value="#a81014" class="studio-color-input" data-optional-color="1"></div>
+                                                    <div class="form-group"><label for="tpl-qr-border-color" style="font-size: 10px;">QR Border</label><input type="color" id="tpl-qr-border-color" value="#a81014" class="studio-color-input" data-optional-color="1"></div>
+                                                </div>
+                                                <div class="form-row col-4" style="gap: 8px;">
+                                                    <div class="form-group studio-slider-group"><div class="studio-slider-header"><label for="tpl-border-radius" style="font-size: 10px;">Card Radius</label><span class="studio-val-badge"><span id="lbl-border-radius">13</span>px</span></div><input type="range" id="tpl-border-radius" min="0" max="24" value="13" class="studio-range-input"></div>
+                                                    <div class="form-group studio-slider-group"><div class="studio-slider-header"><label for="tpl-border-width" style="font-size: 10px;">Border</label><span class="studio-val-badge"><span id="lbl-border-width">2</span>px</span></div><input type="range" id="tpl-border-width" min="0" max="5" step="0.5" value="2" class="studio-range-input"></div>
+                                                    <div class="form-group studio-slider-group"><div class="studio-slider-header"><label for="tpl-photo-radius" style="font-size: 10px;">Photo Radius</label><span class="studio-val-badge"><span id="lbl-photo-radius">10</span>px</span></div><input type="range" id="tpl-photo-radius" min="0" max="24" value="10" class="studio-range-input"></div>
+                                                    <div class="form-group studio-slider-group"><div class="studio-slider-header"><label for="tpl-mountain-opacity" style="font-size: 10px;">Bg Opacity</label><span class="studio-val-badge"><span id="lbl-mountain-opacity">92</span>%</span></div><input type="range" id="tpl-mountain-opacity" min="0" max="100" value="92" class="studio-range-input"></div>
+                                                </div>
+                                                <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 10px;">
+                                                    <label class="studio-toggle-item" style="margin: 0;"><input type="checkbox" id="tpl-mountain-visible" checked> <span>Mountain Illustration</span></label>
+                                                    <input type="file" id="tpl-bg-illus-upload" accept="image/*" style="display: none;">
+                                                    <button type="button" class="btn btn-outline" style="font-size: 10px; padding: 4px 8px; min-height: 30px;" onclick="document.getElementById('tpl-bg-illus-upload').click();">Replace Illustration</button>
+                                                    <button type="button" class="btn btn-outline" id="btn-tpl-bg-illus-reset" style="font-size: 10px; padding: 4px 8px; min-height: 30px;">Reset Default</button>
+                                                    <span id="tpl-bg-illus-filename" class="studio-filename-chip"></span>
+                                                </div>
+                                            </div>
+                                        </details>
 
                                         <div class="form-row col-3 studio-slider-row">
                                             <div class="form-group studio-slider-group">
@@ -4889,6 +4932,6 @@
     <div id="printable-id-bulk" class="hidden"></div>
 
     <!-- Script Entrypoint -->
-    <script src="app.js?v=22.0"></script>
+    <script src="app.js?v=23.0"></script>
 </body>
 </html>
