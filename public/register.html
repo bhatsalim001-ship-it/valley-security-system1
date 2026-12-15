@@ -1353,7 +1353,12 @@
 
                 <!-- Designation -->
                 <div class="form-group">
-                    <label for="guard-designation">Designation *</label>
+                    <label for="guard-designation">
+                        Designation *
+                        <span id="designation-lock-badge" class="lock-badge" style="display: none;">
+                            <i data-lucide="lock" style="width: 10px; height: 10px;"></i> Project Specific
+                        </span>
+                    </label>
                     <select id="guard-designation" required>
                         <option value="Security Guard">Security Guard</option>
                         <option value="Supervisor">Supervisor</option>
@@ -2319,22 +2324,46 @@
                     }
                 }
 
-                // Pre-set designation if specified
-                if (project.designation) {
-                    const desSelect = document.getElementById('guard-designation');
-                    if (desSelect) {
-                        let opt = Array.from(desSelect.options).find(o => o.value.toLowerCase() === project.designation.toLowerCase());
-                        if (!opt) {
-                            opt = document.createElement('option');
-                            opt.value = project.designation;
-                            opt.textContent = project.designation;
-                            desSelect.insertBefore(opt, desSelect.firstChild);
-                        }
-                        opt.selected = true;
-                    }
-                }
+                // Restrict/pre-set designations when project specifies allowedDesignations or default designation
+                applyProjectDesignations(project);
             } catch (err) {
                 console.warn('Could not load deployment project info:', err);
+            }
+        }
+
+        function applyProjectDesignations(project) {
+            if (!project) return;
+            const desSelect = document.getElementById('guard-designation');
+            if (!desSelect) return;
+            const desLockBadge = document.getElementById('designation-lock-badge');
+
+            const allowed = Array.isArray(project.allowedDesignations)
+                ? project.allowedDesignations.map(d => String(d || '').trim()).filter(Boolean)
+                : [];
+
+            if (allowed.length > 0) {
+                desSelect.innerHTML = '';
+                allowed.forEach((des, idx) => {
+                    const opt = document.createElement('option');
+                    opt.value = des;
+                    opt.textContent = des;
+                    if (idx === 0) opt.selected = true;
+                    desSelect.appendChild(opt);
+                });
+                if (desLockBadge) desLockBadge.style.display = 'inline-flex';
+                return;
+            }
+
+            if (desLockBadge) desLockBadge.style.display = 'none';
+            if (project.designation) {
+                let opt = Array.from(desSelect.options).find(o => o.value.toLowerCase() === project.designation.toLowerCase());
+                if (!opt) {
+                    opt = document.createElement('option');
+                    opt.value = project.designation;
+                    opt.textContent = project.designation;
+                    desSelect.insertBefore(opt, desSelect.firstChild);
+                }
+                opt.selected = true;
             }
         }
 
@@ -2464,13 +2493,7 @@
                         if (opt) opt.selected = true;
                     }
                 }
-                if (activeDeploymentProject.designation) {
-                    const desSelect = document.getElementById('guard-designation');
-                    if (desSelect) {
-                        let opt = Array.from(desSelect.options).find(o => o.value.toLowerCase() === activeDeploymentProject.designation.toLowerCase());
-                        if (opt) opt.selected = true;
-                    }
-                }
+                applyProjectDesignations(activeDeploymentProject);
             }
 
             const btnSubmit = document.getElementById('btn-submit-form');
@@ -2500,7 +2523,12 @@
                     });
                 }
                 
-                if (data.designations && data.designations.length > 0) {
+                const hasProjectDesignationLock = Boolean(
+                    activeDeploymentProject &&
+                    Array.isArray(activeDeploymentProject.allowedDesignations) &&
+                    activeDeploymentProject.allowedDesignations.length > 0
+                );
+                if (!hasProjectDesignationLock && data.designations && data.designations.length > 0) {
                     const desSelect = document.getElementById('guard-designation');
                     desSelect.innerHTML = '';
                     data.designations.forEach(des => {
@@ -2514,7 +2542,7 @@
                     });
                 }
 
-                // If project specifies department, re-apply after classifications load
+                // If project specifies department or designation restrictions, re-apply after classifications load
                 if (activeDeploymentProject) {
                     if (activeDeploymentProject.department) {
                         const deptSelect = document.getElementById('guard-department');
@@ -2529,16 +2557,15 @@
                             opt.selected = true;
                         }
                     }
+                    applyProjectDesignations(activeDeploymentProject);
                 }
             } catch (err) {
                 console.warn("Could not load dynamic classifications. Using defaults.", err);
             }
         }
         
-        // Initialize classifications and deployment project context
-        fetchClassifications().then(() => {
-            loadDeploymentProjectContext();
-        });
+        // Initialize classifications and deployment project context concurrently
+        Promise.allSettled([fetchClassifications(), loadDeploymentProjectContext()]);
 
         // Set max DOB date constraint to today's date
         const dobField = document.getElementById('guard-dob');

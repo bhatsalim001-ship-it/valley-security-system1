@@ -363,6 +363,56 @@ async function getDeploymentProject(identifier) {
   return null;
 }
 
+function parseAllowedDesignationsInput(raw) {
+  const list = Array.isArray(raw)
+    ? raw
+    : (typeof raw === 'string' ? raw.split(/[,;\n]+/) : []);
+  const seen = new Set();
+  const cleaned = [];
+  for (const item of list) {
+    const val = String(item || '').trim();
+    if (!val) continue;
+    const key = val.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cleaned.push(val);
+  }
+  return cleaned;
+}
+
+function isKashmirUniversityProject(project) {
+  if (!project) return false;
+  const data = project.data || project;
+  const combined = [
+    project.name,
+    project.slug,
+    data.clientName,
+    data.department
+  ].filter(Boolean).join(' ').toLowerCase();
+  return /kashmir[\s_-]*uni/.test(combined) ||
+    /university[\s_-]*of[\s_-]*kashmir/.test(combined) ||
+    /(?:^|[\s_-])ku[\s_-]*(campus|sanitation|housekeeping|security|tender|deployment|helper|worker|20\d{2})\b/.test(combined);
+}
+
+function resolveProjectAllowedDesignations(project) {
+  if (!project) return [];
+  const data = project.data || project;
+  if (data.allowedDesignationsExplicit === true) {
+    return parseAllowedDesignationsInput(data.allowedDesignations);
+  }
+  const explicitList = parseAllowedDesignationsInput(data.allowedDesignations);
+  if (explicitList.length > 0) {
+    return explicitList;
+  }
+  if (typeof data.designation === 'string' && /[,;\n]/.test(data.designation)) {
+    return parseAllowedDesignationsInput(data.designation);
+  }
+  if (isKashmirUniversityProject(project)) {
+    return ['Sanitation Worker', 'Helper'];
+  }
+  return [];
+}
+
 // Live stats calculator for a deployment project
 async function getProjectWithStats(project) {
   const stats = {
@@ -2014,8 +2064,24 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
     matchedProject = await getDeploymentProject(String(targetProjectIdent));
   }
 
+  const allowedProjectDesignations = matchedProject ? resolveProjectAllowedDesignations(matchedProject) : [];
+  let validDesig = designation || (matchedProject && matchedProject.data?.designation) || 'Security Guard';
+  if (allowedProjectDesignations.length > 0) {
+    const requestedDesig = String(designation || '').trim();
+    if (!requestedDesig) {
+      validDesig = allowedProjectDesignations[0];
+    } else {
+      const matchedDesig = allowedProjectDesignations.find(d => d.toLowerCase() === requestedDesig.toLowerCase());
+      if (!matchedDesig) {
+        return res.status(400).json({
+          error: `Invalid designation for this project. Allowed options: ${allowedProjectDesignations.join(', ')}.`
+        });
+      }
+      validDesig = matchedDesig;
+    }
+  }
+
   const validDept = department || (matchedProject && matchedProject.data?.department) || (matchedProject && matchedProject.name) || 'Islamic University of Science and Technology';
-  const validDesig = designation || (matchedProject && matchedProject.data?.designation) || 'Security Guard';
   const validGender = gender || 'Male';
   const validBlood = bloodGroup || 'O+';
 
@@ -7006,6 +7072,7 @@ app.get('/api/public/project-info/:slug', apiLimiter, async (req, res) => {
       return res.status(404).json({ error: 'Deployment project not found or inactive.' });
     }
 
+    const allowedDesignations = resolveProjectAllowedDesignations(project);
     return res.json({
       id: project.id,
       name: project.name,
@@ -7013,7 +7080,8 @@ app.get('/api/public/project-info/:slug', apiLimiter, async (req, res) => {
       clientName: project.data?.clientName || '',
       location: project.data?.location || '',
       department: project.data?.department || project.name,
-      designation: project.data?.designation || 'Security Guard',
+      designation: allowedDesignations[0] || project.data?.designation || 'Security Guard',
+      allowedDesignations,
       instructions: project.data?.instructions || '',
       targetGuards: Number(project.data?.targetGuards) || 0
     });
@@ -7057,6 +7125,7 @@ app.get('/api/deployment-projects', authenticateToken, security.requirePermissio
           const rejectedCount = parseInt(row.rejected_count, 10) || 0;
           const progressPercent = targetGuards > 0 ? Math.min(100, Math.round((totalRegistered / targetGuards) * 100)) : 0;
 
+          const allowedDesignations = resolveProjectAllowedDesignations({ id: row.id, name: row.name, slug: row.slug, data });
           return {
             id: row.id,
             name: row.name,
@@ -7064,7 +7133,8 @@ app.get('/api/deployment-projects', authenticateToken, security.requirePermissio
             clientName: data.clientName || '',
             location: data.location || '',
             department: data.department || row.name,
-            designation: data.designation || 'Security Guard',
+            designation: allowedDesignations[0] || data.designation || 'Security Guard',
+            allowedDesignations,
             targetGuards,
             deadline: data.deadline || '',
             status: data.status || 'Active',
@@ -7103,6 +7173,7 @@ app.get('/api/deployment-projects', authenticateToken, security.requirePermissio
         const rejectedCount = projectEmps.filter(e => e.status === 'Rejected').length;
         const progressPercent = targetGuards > 0 ? Math.min(100, Math.round((totalRegistered / targetGuards) * 100)) : 0;
 
+        const allowedDesignations = resolveProjectAllowedDesignations({ id: p.id, name: p.name, slug: p.slug, data: pData });
         return {
           id: p.id,
           name: p.name,
@@ -7110,7 +7181,8 @@ app.get('/api/deployment-projects', authenticateToken, security.requirePermissio
           clientName: pData.clientName || '',
           location: pData.location || '',
           department: pData.department || p.name,
-          designation: pData.designation || 'Security Guard',
+          designation: allowedDesignations[0] || pData.designation || 'Security Guard',
+          allowedDesignations,
           targetGuards,
           deadline: pData.deadline || '',
           status: pData.status || 'Active',
@@ -7141,7 +7213,7 @@ app.get('/api/deployment-projects', authenticateToken, security.requirePermissio
 // Protected: Create new deployment project
 app.post('/api/deployment-projects', authenticateToken, security.requirePermission('deployments:write'), async (req, res) => {
   try {
-    const { name, clientName, location, targetGuards, department, designation, deadline, notes, instructions } = req.body || {};
+    const { name, clientName, location, targetGuards, department, designation, allowedDesignations, deadline, notes, instructions } = req.body || {};
     if (!name || typeof name !== 'string' || !name.trim()) {
       return res.status(400).json({ error: 'Project name is required.' });
     }
@@ -7150,12 +7222,17 @@ app.post('/api/deployment-projects', authenticateToken, security.requirePermissi
     let baseSlug = slugify(cleanName) || 'deployment';
     let slug = baseSlug;
 
+    const parsedAllowed = parseAllowedDesignationsInput(allowedDesignations).length > 0
+      ? parseAllowedDesignationsInput(allowedDesignations)
+      : ((typeof designation === 'string' && /[,;\n]/.test(designation)) ? parseAllowedDesignationsInput(designation) : []);
+
     const id = `proj_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
     const projectData = {
       clientName: (clientName || '').trim(),
       location: (location || '').trim(),
       department: (department || cleanName).trim(),
-      designation: (designation || 'Security Guard').trim(),
+      designation: parsedAllowed[0] || (designation || 'Security Guard').trim(),
+      ...(parsedAllowed.length > 0 ? { allowedDesignations: parsedAllowed, allowedDesignationsExplicit: true } : {}),
       targetGuards: Math.max(0, parseInt(targetGuards, 10) || 0),
       deadline: (deadline || '').trim(),
       status: 'Active',
@@ -7206,6 +7283,12 @@ app.post('/api/deployment-projects', authenticateToken, security.requirePermissi
       req
     });
 
+    const resolvedCreatedDesignations = resolveProjectAllowedDesignations({
+      id,
+      name: cleanName,
+      slug,
+      data: projectData
+    });
     return res.status(201).json({
       success: true,
       project: {
@@ -7213,6 +7296,8 @@ app.post('/api/deployment-projects', authenticateToken, security.requirePermissi
         name: cleanName,
         slug,
         ...projectData,
+        designation: resolvedCreatedDesignations[0] || projectData.designation,
+        allowedDesignations: resolvedCreatedDesignations,
         inviteUrl: `/register.html?project=${encodeURIComponent(slug)}`
       }
     });
@@ -7256,12 +7341,15 @@ app.get('/api/deployment-projects/:id', authenticateToken, security.requirePermi
       return security.maskEmployeeRecord(copy, req.user?.canonicalRole, { includeFullSensitive: false });
     });
 
+    const allowedDesignations = resolveProjectAllowedDesignations(project);
     return res.json({
       project: {
         id: project.id,
         name: project.name,
         slug: project.slug,
         ...project.data,
+        designation: allowedDesignations[0] || project.data?.designation || 'Security Guard',
+        allowedDesignations,
         createdAt: project.created_at,
         updatedAt: project.updated_at,
         inviteUrl: `/register.html?project=${encodeURIComponent(project.slug)}`
@@ -7283,14 +7371,23 @@ app.put('/api/deployment-projects/:id', authenticateToken, security.requirePermi
       return res.status(404).json({ error: 'Deployment project not found.' });
     }
 
-    const { name, clientName, location, targetGuards, department, designation, deadline, status, notes, instructions } = req.body || {};
+    const { name, clientName, location, targetGuards, department, designation, allowedDesignations, deadline, status, notes, instructions } = req.body || {};
     const updatedName = name && typeof name === 'string' && name.trim() ? name.trim() : project.name;
+    const hasAllowedUpdate = allowedDesignations !== undefined || (typeof designation === 'string' && /[,;\n]/.test(designation));
+    const nextAllowed = allowedDesignations !== undefined
+      ? parseAllowedDesignationsInput(allowedDesignations)
+      : ((typeof designation === 'string' && /[,;\n]/.test(designation))
+        ? parseAllowedDesignationsInput(designation)
+        : project.data.allowedDesignations);
     const updatedData = {
       ...project.data,
       clientName: clientName !== undefined ? String(clientName).trim() : project.data.clientName,
       location: location !== undefined ? String(location).trim() : project.data.location,
       department: department !== undefined ? String(department).trim() : project.data.department,
-      designation: designation !== undefined ? String(designation).trim() : project.data.designation,
+      designation: (Array.isArray(nextAllowed) && nextAllowed.length > 0)
+        ? nextAllowed[0]
+        : (designation !== undefined ? String(designation).trim() : project.data.designation),
+      ...(hasAllowedUpdate ? { allowedDesignations: nextAllowed, allowedDesignationsExplicit: true } : {}),
       targetGuards: targetGuards !== undefined ? Math.max(0, parseInt(targetGuards, 10) || 0) : project.data.targetGuards,
       deadline: deadline !== undefined ? String(deadline).trim() : project.data.deadline,
       status: ['Active', 'Completed', 'Archived'].includes(status) ? status : project.data.status || 'Active',
@@ -7324,13 +7421,20 @@ app.put('/api/deployment-projects/:id', authenticateToken, security.requirePermi
       req
     });
 
+    const resolvedUpdatedDesignations = resolveProjectAllowedDesignations({
+      id: project.id,
+      name: updatedName,
+      slug: project.slug,
+      data: updatedData
+    });
     return res.json({
       success: true,
       project: {
         id: project.id,
         name: updatedName,
         slug: project.slug,
-        ...updatedData
+        ...updatedData,
+        allowedDesignations: resolvedUpdatedDesignations
       }
     });
   } catch (err) {

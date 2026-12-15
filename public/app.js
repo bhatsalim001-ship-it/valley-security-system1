@@ -22547,6 +22547,8 @@ function openCreateProjectModal() {
     if (form) form.reset();
     document.getElementById('dep-project-id').value = '';
     document.getElementById('dep-project-designation').value = 'Security Guard';
+    const allowedInput = document.getElementById('dep-project-allowed-designations');
+    if (allowedInput) allowedInput.value = '';
     document.getElementById('dep-project-status-group').style.display = 'none';
     document.getElementById('deployment-project-modal-title').innerHTML = `
         <i data-lucide="building-2" style="width: 20px; height: 20px; color: #818cf8;"></i>
@@ -22572,6 +22574,10 @@ function openEditProjectModal(projectId) {
     document.getElementById('dep-project-deadline').value = project.deadline || '';
     document.getElementById('dep-project-department').value = project.department || '';
     document.getElementById('dep-project-designation').value = project.designation || 'Security Guard';
+    const allowedInput = document.getElementById('dep-project-allowed-designations');
+    if (allowedInput) {
+        allowedInput.value = Array.isArray(project.allowedDesignations) ? project.allowedDesignations.join(', ') : '';
+    }
     document.getElementById('dep-project-status').value = project.status || 'Active';
     document.getElementById('dep-project-instructions').value = project.instructions || '';
     document.getElementById('dep-project-notes').value = project.notes || '';
@@ -22604,6 +22610,8 @@ async function handleDeploymentProjectSubmit(event) {
     const deadline = document.getElementById('dep-project-deadline').value.trim();
     const department = document.getElementById('dep-project-department').value.trim();
     const designation = document.getElementById('dep-project-designation').value.trim();
+    const allowedRaw = document.getElementById('dep-project-allowed-designations')?.value || '';
+    const allowedDesignations = allowedRaw.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
     const status = document.getElementById('dep-project-status').value;
     const instructions = document.getElementById('dep-project-instructions').value.trim();
     const notes = document.getElementById('dep-project-notes').value.trim();
@@ -22621,6 +22629,7 @@ async function handleDeploymentProjectSubmit(event) {
         deadline,
         department,
         designation,
+        allowedDesignations,
         status,
         instructions,
         notes

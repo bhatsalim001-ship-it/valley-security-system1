@@ -3711,6 +3711,10 @@
                             <label for="dep-project-designation">Primary Designation</label>
                             <input type="text" id="dep-project-designation" value="Security Guard" placeholder="e.g. Security Guard">
                         </div>
+                        <div class="form-group" style="grid-column: 1 / -1;">
+                            <label for="dep-project-allowed-designations">Allowed Designations on Registration Link (Comma-separated, optional)</label>
+                            <input type="text" id="dep-project-allowed-designations" placeholder="Leave blank for all agency roles, or e.g. Sanitation Worker, Helper" style="min-height: 44px;">
+                        </div>
                         <div class="form-group" id="dep-project-status-group" style="display:none;">
                             <label for="dep-project-status">Project Status</label>
                             <select id="dep-project-status">
@@ -4940,6 +4944,6 @@
     <div id="printable-id-bulk" class="hidden"></div>
 
     <!-- Script Entrypoint -->
-    <script src="app.js?v=27.0"></script>
+    <script src="app.js?v=27.1"></script>
 </body>
 </html>
