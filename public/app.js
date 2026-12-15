@@ -4271,15 +4271,16 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
             const execPhotoShapeStyle = photoShape === 'circle'
                 ? photoContainerStyle
                 : `width: ${Math.min(photoWidth || 105, execLeftW)}px; height: ${Math.min(photoHeight || 134, 152)}px; border-radius: ${photoShape === 'squircle' ? '10px' : '4px'}; overflow: hidden; border: 1.5px solid #aeb9c6; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #e9edf1; margin-top: ${photoTopOffset}px;`;
+            const execIconImg = (inner, sz = 9) => `<img src="data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="${execNavyInk}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`)}" width="${sz}" height="${sz}" alt="" style="display:block;width:100%;height:100%;">`;
             const execIconSvgs = {
-                empid: '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="7" y1="10" x2="17" y2="10"/><line x1="7" y1="14" x2="13" y2="14"/></svg>',
-                father: '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="8" r="4"/><path d="M5 20c0-4 3.2-6 7-6s7 2 7 6"/></svg>',
-                department: '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="4" y="3" width="16" height="18" rx="1.5"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/></svg>',
-                blood: '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2.5C12 2.5 6 9.5 6 14a6 6 0 0 0 12 0c0-4.5-6-11.5-6-11.5z"/></svg>',
-                validity: '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="5" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/></svg>',
-                address: '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg>',
-                phone: '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2A19.79 19.79 0 0 1 3.09 5.18 2 2 0 0 1 5.11 3h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L9.1 10.9a16 16 0 0 0 4 4l1.26-1.26a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>',
-                email: '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="5" width="18" height="14" rx="2"/><polyline points="3,7 12,13 21,7"/></svg>'
+                empid: execIconImg('<rect x="3" y="5" width="18" height="14" rx="2"/><line x1="7" y1="10" x2="17" y2="10"/><line x1="7" y1="14" x2="13" y2="14"/>'),
+                father: execIconImg('<circle cx="12" cy="8" r="4"/><path d="M5 20c0-4 3.2-6 7-6s7 2 7 6"/>'),
+                department: execIconImg('<rect x="4" y="3" width="16" height="18" rx="1.5"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/>'),
+                blood: execIconImg('<path d="M12 2.5C12 2.5 6 9.5 6 14a6 6 0 0 0 12 0c0-4.5-6-11.5-6-11.5z"/>'),
+                validity: execIconImg('<rect x="3" y="5" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/>'),
+                address: execIconImg('<path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>'),
+                phone: execIconImg('<path d="M22 16.92v3a2 2 0 0 1-2.18 2A19.79 19.79 0 0 1 3.09 5.18 2 2 0 0 1 5.11 3h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L9.1 10.9a16 16 0 0 0 4 4l1.26-1.26a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>'),
+                email: execIconImg('<rect x="3" y="5" width="18" height="14" rx="2"/><polyline points="3,7 12,13 21,7"/>')
             };
             const execLblW = typeof template.labelWidth === 'number' ? Math.max(10, Math.min(85, template.labelWidth)) : 32;
             const execSpacing = numVal(template.labelValueSpacing, 5);
@@ -4322,7 +4323,7 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
             return `
             <div class="visual-id-card-render-wrapper" style="display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; align-items: center; width: 100%;">
                 <div class="id-card-horizontal visual-id-card-render theme-executive-navy" style="--vsa-navy:${navyColor}; --vsa-navy-ink:${execNavyInk}; --vsa-accent:${execAccent}; --vsa-ink:${valueColor}; --vsa-muted:${labelColor}; --vsa-line:${execLineColor}; --vsa-soft:${execSoftBg}; --vsa-icon-bg:${execIconBg}; --vsa-foot-divider:${execFootDivider}; --vsa-return-bg:${isBgDark ? 'rgba(15,23,42,0.78)' : 'rgba(255,255,255,0.90)'}; font-family: ${execFont}; background-color: #ffffff; ${bgStyle} border: 1.5px solid ${execBorderCol}; border-radius: 12px; display: flex; flex-direction: column; justify-content: flex-start; height: 320px; width: 500px; box-sizing: border-box; overflow: hidden; position: relative;">
-                    <header class="id-portrait-header" style="height: ${execHdrH}px; flex: 0 0 ${execHdrH}px; display: flex; align-items: center; gap: 10px; padding: 6px 14px; background: ${navyColor}; color: ${headerTextColor}; z-index: 2;">
+                    <header class="id-portrait-header" style="height: ${execHdrH}px; flex: 0 0 ${execHdrH}px; display: flex; align-items: center; gap: 10px; padding: 6px 14px; background: ${navyColor}; color: ${headerTextColor}; position: relative; z-index: 2;">
                         <div style="width: ${execBrandColW}px; height: 100%; flex: 0 0 ${execBrandColW}px; display: flex; align-items: center; justify-content: center; border-right: 1px solid ${execHeaderDivider}; padding-right: 8px;">
                             <div class="id-portrait-logo" style="width: ${execLogoDim}px; height: ${execLogoDim}px; display: flex; align-items: center; justify-content: center;">${logoHtml}</div>
                         </div>
@@ -4335,12 +4336,13 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                             ${execEsc(titleLine1)}${titleLine2 ? `<br>${execEsc(titleLine2)}` : ''}
                         </div>
                     </header>
-                    <main style="flex: 1 1 auto; min-height: 0; position: relative; display: grid; grid-template-columns: ${execLeftW}px minmax(0, 1fr) ${execRightW}px; gap: 11px; padding: 10px 14px 4px; overflow: hidden;">
-                        <section style="z-index: 1; display: flex; flex-direction: column; align-items: center; min-width: 0;">
+                    ${execShowMtn ? `<img src="${execEsc(execMtnSrc)}" alt="" crossorigin="anonymous" style="position: absolute; right: 4px; bottom: 36px; width: 392px; height: 58px; object-fit: contain; object-position: right bottom; opacity: ${execMtnOpacity}; pointer-events: none; z-index: 0;">` : ''}
+                    <main style="flex: 1 1 auto; min-height: 0; position: relative; z-index: 2; display: grid; grid-template-columns: ${execLeftW}px minmax(0, 1fr) ${execRightW}px; gap: 11px; padding: 10px 14px 4px; overflow: hidden;">
+                        <section style="position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; min-width: 0;">
                             ${showPhoto ? `<div class="id-portrait-photo-box" style="${execPhotoShapeStyle}">${photoHtml}</div>` : ''}
                             ${barcodePosition === 'bottom-left' ? execBarcodeBlock : execSigBlock}
                         </section>
-                        <section style="z-index: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-start;">
+                        <section style="position: relative; z-index: 2; min-width: 0; display: flex; flex-direction: column; justify-content: flex-start;">
                             <div style="margin-bottom: 5px;">
                                 ${nameBlockHtml}
                                 ${showDesignation ? `<h3 class="id-portrait-designation" style="margin: 2px 0 0 0; color: ${execNavyInk}; font-size: ${designationFontSize}px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase;">${cleanTextVal(emp.designation)}</h3>` : ''}
@@ -4351,12 +4353,11 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                             </table>
                             ${barcodePosition === 'bottom-center' && showBarcode ? `<div style="width: 100%; display: flex; flex-direction: column; align-items: center; margin-top: auto; padding-top: 2px;">${getBarcodeHtml('140px', '18px')}<div class="vsa-exec-barcode-label">${execEsc(emp.id || '')}</div></div>` : ''}
                         </section>
-                        <aside style="z-index: 1; display: flex; flex-direction: column; align-items: center; padding-left: 9px; border-left: 0.75px solid ${isBgDark ? 'rgba(255,255,255,0.22)' : '#b8c2ce'}; min-width: 0;">
+                        <aside style="position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; padding-left: 9px; border-left: 0.75px solid ${isBgDark ? 'rgba(255,255,255,0.22)' : '#b8c2ce'}; min-width: 0;">
                             ${showQrCode ? `${getQrHtml(execQrDim)}<div class="vsa-exec-scan">Scan to Verify</div>` : ''}
                             ${barcodePosition === 'bottom-right' ? execBarcodeBlock : (barcodePosition === 'bottom-left' ? execSigBlock : '')}
                             <div class="vsa-exec-return">VSA property.<br>Return to: ${execEsc(execReturnShort)}</div>
                         </aside>
-                        ${execShowMtn ? `<img src="${execEsc(execMtnSrc)}" alt="" crossorigin="anonymous" style="position: absolute; right: 4px; bottom: 0; width: 392px; height: 58px; object-fit: contain; object-position: right bottom; opacity: ${execMtnOpacity}; pointer-events: none; z-index: 0;">` : ''}
                     </main>
                     <footer style="height: 36px; flex: 0 0 36px; z-index: 2; display: grid; grid-template-columns: 1.15fr 0.85fr 1.1fr; align-items: center; padding: 0 14px; border-top: 0.75px solid ${execLineColor}; background: ${execSoftBg};">
                         <div class="vsa-exec-footitem"><span class="vsa-exec-footicon"><svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><polyline points="20 6 9 17 4 12"/></svg></span><span style="min-width:0; overflow:hidden; text-overflow:ellipsis;">This card is the property of<br><b>${execEsc(execHeaderText)}</b></span></div>
@@ -5041,15 +5042,16 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
             const execPhotoShapeStyle = photoShape === 'circle'
                 ? `width: ${Math.min(photoWidth || 96, 98)}px; height: ${Math.min(photoHeight || 96, 98)}px; border-radius: 50%; overflow: hidden; border: 3px solid #ffffff; outline: 2.5px solid ${execAccent}; box-shadow: 0 3px 10px rgba(0,0,0,0.2); flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #e9edf1; margin-top: ${Math.max(-6, Math.min(photoTopOffset, 10))}px;`
                 : `width: ${Math.min(photoWidth || 96, 108)}px; height: ${Math.min(photoHeight || 108, 108)}px; border-radius: ${photoShape === 'squircle' ? '10px' : '4px'}; overflow: hidden; border: 1.5px solid #aeb9c6; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #e9edf1; margin-top: ${Math.max(-6, Math.min(photoTopOffset, 10))}px;`;
+            const execIconImg = (inner, sz = 8.5) => `<img src="data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="${execNavyInk}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`)}" width="${sz}" height="${sz}" alt="" style="display:block;width:100%;height:100%;">`;
             const execIconSvgs = {
-                empid: '<svg width="8.5" height="8.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="7" y1="10" x2="17" y2="10"/><line x1="7" y1="14" x2="13" y2="14"/></svg>',
-                father: '<svg width="8.5" height="8.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="8" r="4"/><path d="M5 20c0-4 3.2-6 7-6s7 2 7 6"/></svg>',
-                department: '<svg width="8.5" height="8.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="4" y="3" width="16" height="18" rx="1.5"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/></svg>',
-                blood: '<svg width="8.5" height="8.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2.5C12 2.5 6 9.5 6 14a6 6 0 0 0 12 0c0-4.5-6-11.5-6-11.5z"/></svg>',
-                validity: '<svg width="8.5" height="8.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="5" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/></svg>',
-                address: '<svg width="8.5" height="8.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg>',
-                phone: '<svg width="8.5" height="8.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2A19.79 19.79 0 0 1 3.09 5.18 2 2 0 0 1 5.11 3h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L9.1 10.9a16 16 0 0 0 4 4l1.26-1.26a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>',
-                email: '<svg width="8.5" height="8.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="5" width="18" height="14" rx="2"/><polyline points="3,7 12,13 21,7"/></svg>'
+                empid: execIconImg('<rect x="3" y="5" width="18" height="14" rx="2"/><line x1="7" y1="10" x2="17" y2="10"/><line x1="7" y1="14" x2="13" y2="14"/>'),
+                father: execIconImg('<circle cx="12" cy="8" r="4"/><path d="M5 20c0-4 3.2-6 7-6s7 2 7 6"/>'),
+                department: execIconImg('<rect x="4" y="3" width="16" height="18" rx="1.5"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/>'),
+                blood: execIconImg('<path d="M12 2.5C12 2.5 6 9.5 6 14a6 6 0 0 0 12 0c0-4.5-6-11.5-6-11.5z"/>'),
+                validity: execIconImg('<rect x="3" y="5" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/>'),
+                address: execIconImg('<path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/>'),
+                phone: execIconImg('<path d="M22 16.92v3a2 2 0 0 1-2.18 2A19.79 19.79 0 0 1 3.09 5.18 2 2 0 0 1 5.11 3h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L9.1 10.9a16 16 0 0 0 4 4l1.26-1.26a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>'),
+                email: execIconImg('<rect x="3" y="5" width="18" height="14" rx="2"/><polyline points="3,7 12,13 21,7"/>')
             };
             const execLblW = typeof template.labelWidth === 'number' ? Math.max(10, Math.min(85, template.labelWidth)) : 30;
             const execSpacing = numVal(template.labelValueSpacing, 5);
@@ -5058,7 +5060,7 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                 if (!value || value === '-') return '';
                 const valFs = wrap ? Math.max(6.2, detailsFontSize - 0.5) : detailsFontSize;
                 return `<tr>
-                    <td style="width: 19px; padding: ${execRowPad}px 0; vertical-align: middle;"><span class="vsa-exec-icon" style="width:14px;height:14px;">${execIconSvgs[key] || execIconSvgs.empid}</span></td>
+                    <td style="width: 19px; padding: ${execRowPad}px 0; vertical-align: middle;"><span class="vsa-exec-icon" style="width:14px;height:14px;padding:2.75px;">${execIconSvgs[key] || execIconSvgs.empid}</span></td>
                     <td style="width: ${execLblW}%; font-size: ${detailsFontSize}px; font-weight: 700; color: ${labelColor}; padding: ${execRowPad}px 0; white-space: nowrap; text-transform: uppercase; letter-spacing: 0.15px; vertical-align: middle; line-height: 1.12;">${execEsc(label)}</td>
                     <td style="width: 6px; font-size: ${detailsFontSize}px; font-weight: 700; color: ${labelColor}; text-align: center; padding: ${execRowPad}px 0; vertical-align: middle;">:</td>
                     <td class="id-table-value" style="font-size: ${valFs}px; font-weight: 700; color: ${valueColor}; padding: ${execRowPad}px 0 ${execRowPad}px ${execSpacing}px; text-align: left; vertical-align: middle; line-height: 1.12; ${wrap ? 'white-space: normal; overflow-wrap: anywhere;' : 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'}">${execEsc(value)}</td>
@@ -5092,7 +5094,7 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
             return `
             <div class="visual-id-card-render-wrapper" style="display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; align-items: center; width: 100%;">
                 <div class="id-card-portrait visual-id-card-render theme-executive-navy" style="--vsa-navy:${navyColor}; --vsa-navy-ink:${execNavyInk}; --vsa-accent:${execAccent}; --vsa-ink:${valueColor}; --vsa-muted:${labelColor}; --vsa-line:${execLineColor}; --vsa-soft:${execSoftBg}; --vsa-icon-bg:${execIconBg}; --vsa-foot-divider:${execFootDivider}; --vsa-return-bg:${isBgDark ? 'rgba(15,23,42,0.78)' : 'rgba(255,255,255,0.88)'}; font-family: ${execFont}; background-color: #ffffff; ${bgStyle} border: 1.5px solid ${execBorderCol}; border-radius: 12px; display: flex; flex-direction: column; justify-content: flex-start; height: 500px; width: 320px; box-sizing: border-box; overflow: hidden; position: relative;">
-                    <header class="id-portrait-header" style="height: ${execHdrH}px; flex: 0 0 ${execHdrH}px; display: flex; align-items: center; gap: 7px; padding: 6px 10px; background: ${navyColor}; color: ${headerTextColor}; z-index: 2;">
+                    <header class="id-portrait-header" style="height: ${execHdrH}px; flex: 0 0 ${execHdrH}px; display: flex; align-items: center; gap: 7px; padding: 6px 10px; background: ${navyColor}; color: ${headerTextColor}; position: relative; z-index: 2;">
                         <div style="width: ${Math.max(36, execLogoDim + 8)}px; height: 100%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-right: 1px solid ${execHeaderDivider}; padding-right: 6px;">
                             <div class="id-portrait-logo" style="width: ${execLogoDim}px; height: ${execLogoDim}px; display: flex; align-items: center; justify-content: center;">${logoHtml}</div>
                         </div>
@@ -5105,8 +5107,8 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                             ${execEsc(titleLine1)}${titleLine2 ? `<br>${execEsc(titleLine2)}` : ''}
                         </div>
                     </header>
-                    <main style="flex: 1 1 auto; min-height: 0; position: relative; display: flex; flex-direction: column; align-items: center; padding: 8px 14px 5px; overflow: hidden;">
-                        ${execShowMtn ? `<img src="${execEsc(execMtnSrc)}" alt="" crossorigin="anonymous" style="position: absolute; right: 0; bottom: 0; width: 100%; height: 58px; object-fit: contain; object-position: right bottom; opacity: ${execMtnOpacity}; pointer-events: none; z-index: 0;">` : ''}
+                    ${execShowMtn ? `<img src="${execEsc(execMtnSrc)}" alt="" crossorigin="anonymous" style="position: absolute; right: 0; bottom: 38px; width: 100%; height: 58px; object-fit: contain; object-position: right bottom; opacity: ${execMtnOpacity}; pointer-events: none; z-index: 0;">` : ''}
+                    <main style="flex: 1 1 auto; min-height: 0; position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; padding: 8px 14px 5px; overflow: hidden;">
                         ${showPhoto ? `<div class="id-portrait-photo-box" style="${execPhotoShapeStyle} z-index: 1;">${photoHtml}</div>` : ''}
                         <div style="text-align: center; width: 100%; z-index: 1; margin: 5px 0 3px; display: flex; flex-direction: column; align-items: center;">
                             ${nameBlockHtml}

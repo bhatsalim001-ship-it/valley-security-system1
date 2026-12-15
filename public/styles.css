@@ -4934,13 +4934,18 @@ input[type="checkbox"].directory-select-item:checked::after {
 .theme-executive-navy .vsa-exec-icon {
     width: 15px;
     height: 15px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
+    display: block;
+    padding: 3px;
+    box-sizing: border-box;
     border-radius: 4px;
     background: var(--vsa-icon-bg, #e9eef3);
     color: var(--vsa-navy, #10243b);
     flex-shrink: 0;
+}
+.theme-executive-navy .vsa-exec-icon img {
+    display: block;
+    width: 100%;
+    height: 100%;
 }
 .theme-executive-navy .vsa-exec-footitem {
     min-height: 20px;
