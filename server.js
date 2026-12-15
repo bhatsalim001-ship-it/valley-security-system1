@@ -4130,7 +4130,7 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
     const isPaginated = pageParam !== null || limitParam !== null || Boolean(cursor);
 
     const page = Math.max(1, pageParam || 1);
-    const limit = Math.min(500, Math.max(1, limitParam || 50));
+    const limit = Math.min(5000, Math.max(1, limitParam || 50));
     const offset = (page - 1) * limit;
 
     const activeFilterSpec = {
@@ -4175,28 +4175,35 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
           const values = [];
 
           if (search) {
-            values.push(search);
-            const tsIdx = values.length;
-            values.push(`%${search}%`);
-            const sIdx = values.length;
-            conditions.push(`(
-              to_tsvector(
-                'simple',
-                COALESCE(id, '') || ' ' ||
-                COALESCE(full_name, data->>'name', '') || ' ' ||
-                COALESCE(father_or_guardian_name, data->>'fatherName', '') || ' ' ||
-                COALESCE(designation, data->>'designation', '') || ' ' ||
-                COALESCE(department, data->>'department', '') || ' ' ||
-                COALESCE(mobile_normalized, data->>'mobile', '') || ' ' ||
-                COALESCE(work_location, data->>'workLocation', '')
-              ) @@ plainto_tsquery('simple', $${tsIdx}) OR
-              LOWER(id) LIKE $${sIdx} OR
-              LOWER(COALESCE(full_name, data->>'name', '')) LIKE $${sIdx} OR
-              LOWER(COALESCE(mobile_normalized, data->>'mobile', '')) LIKE $${sIdx} OR
-              LOWER(COALESCE(department, data->>'department', '')) LIKE $${sIdx} OR
-              LOWER(COALESCE(designation, data->>'designation', '')) LIKE $${sIdx} OR
-              LOWER(COALESCE(work_location, data->>'workLocation', data->>'clientLocation', '')) LIKE $${sIdx}
-            )`);
+            const searchTokens = search.split(/\s+/).filter(Boolean).slice(0, 6);
+            searchTokens.forEach((tok) => {
+              values.push(`%${tok}%`);
+              const sIdx = values.length;
+              const digits = tok.replace(/\D/g, '');
+              const alnum = tok.replace(/[^a-z0-9]/gi, '');
+              let extraClause = '';
+              if (digits.length >= 3) {
+                values.push(`%${digits}%`);
+                extraClause += ` OR regexp_replace(COALESCE(mobile_normalized, data->>'mobile', ''), '\\D', '', 'g') LIKE $${values.length}`;
+              }
+              if (alnum.length >= 2 && alnum !== tok) {
+                values.push(`%${alnum}%`);
+                extraClause += ` OR regexp_replace(LOWER(id), '[^a-z0-9]', '', 'g') LIKE $${values.length}`;
+              }
+              conditions.push(`(
+                LOWER(id) LIKE $${sIdx} OR
+                LOWER(COALESCE(full_name, data->>'name', data->>'fullName', '')) LIKE $${sIdx} OR
+                LOWER(COALESCE(father_or_guardian_name, data->>'fatherName', data->>'guardianName', '')) LIKE $${sIdx} OR
+                LOWER(COALESCE(mobile_normalized, data->>'mobile', '')) LIKE $${sIdx} OR
+                LOWER(COALESCE(department, data->>'department', '')) LIKE $${sIdx} OR
+                LOWER(COALESCE(designation, data->>'designation', '')) LIKE $${sIdx} OR
+                LOWER(COALESCE(work_location, data->>'workLocation', data->>'clientLocation', '')) LIKE $${sIdx} OR
+                LOWER(COALESCE(data->>'currentAddress', data->>'permanentAddress', '')) LIKE $${sIdx} OR
+                LOWER(COALESCE(data->>'district', '')) LIKE $${sIdx} OR
+                LOWER(COALESCE(data->>'state', '')) LIKE $${sIdx} OR
+                LOWER(COALESCE(data->>'email', '')) LIKE $${sIdx}${extraClause}
+              )`);
+            });
           }
 
           if (department && department !== 'all') {

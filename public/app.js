@@ -260,13 +260,15 @@ if (typeof window !== 'undefined') {
 // Global State
 let VSA_STATE = {
     employees: [],
+    allEmployeesPool: [],
+    directoryEmployees: [],
     employeesById: new Map(),
     summaryMetrics: null,
     analyticsOverview: null,
     activeAnalyticsDimension: 'department',
     directoryPagination: {
         page: 1,
-        limit: 24,
+        limit: 5000,
         total: 0,
         totalPages: 1,
         nextCursor: null,
@@ -646,14 +648,24 @@ function switchToView(targetView) {
         window.refreshAdminConsoleFeeds();
     } else if (targetView === 'employees' && typeof renderEmployeeDirectory === 'function') {
         renderEmployeeDirectory(VSA_STATE.directoryPagination?.page || 1);
-    } else if ((targetView === 'id-cards' || targetView === 'emp-record' || targetView === 'reports') && typeof ensureSummarySelectorPool === 'function') {
+    } else if ((targetView === 'id-cards' || targetView === 'emp-record' || targetView === 'reports' || targetView === 'templates') && typeof ensureSummarySelectorPool === 'function') {
         ensureSummarySelectorPool().then(() => {
+            const pool = typeof getEmployeePool === 'function' ? getEmployeePool() : (VSA_STATE.employees || []);
             if (targetView === 'id-cards') {
+                if (typeof populateIdEmployeeSelect === 'function') {
+                    populateIdEmployeeSelect(document.getElementById('id-search-employee')?.value || '');
+                }
                 const idSel = document.getElementById('id-select-employee');
-                if (idSel && !idSel.value && VSA_STATE.employees && VSA_STATE.employees.length > 0 && typeof loadIdCardDetails === 'function') {
-                    idSel.value = VSA_STATE.employees[0].id;
+                if (idSel && !idSel.value && pool.length > 0 && typeof loadIdCardDetails === 'function') {
+                    idSel.value = pool[0].id;
                     loadIdCardDetails(idSel.value);
                 }
+            } else if (targetView === 'emp-record') {
+                if (typeof populateRecEmployeeSelect === 'function') {
+                    populateRecEmployeeSelect(document.getElementById('rec-search-employee')?.value || '');
+                }
+            } else if (targetView === 'reports' || targetView === 'templates') {
+                if (typeof populateSelectors === 'function') populateSelectors();
             }
         });
     }
@@ -759,55 +771,124 @@ async function ensureEmployeeLoaded(empId) {
     }
     try {
         const res = await fetch(`/api/employees/${encodeURIComponent(empId)}`);
-        if (!res.ok) return VSA_STATE.employees.find(e => e.id === empId) || null;
+        if (!res.ok) return VSA_STATE.employeesById.get(empId) || getEmployeePool().find(e => e.id === empId) || null;
         const fullEmp = await res.json();
         fullEmp._isFullRecord = true;
         VSA_STATE.employeesById.set(empId, fullEmp);
-        const idx = VSA_STATE.employees.findIndex(e => e.id === empId);
-        if (idx !== -1) {
-            VSA_STATE.employees[idx] = fullEmp;
-        } else {
-            VSA_STATE.employees.push(fullEmp);
-        }
+        [VSA_STATE.allEmployeesPool, VSA_STATE.employees, VSA_STATE.directoryEmployees].forEach(arr => {
+            if (!Array.isArray(arr)) return;
+            const idx = arr.findIndex(e => e && e.id === empId);
+            if (idx !== -1) arr[idx] = fullEmp;
+            else if (arr !== VSA_STATE.directoryEmployees) arr.push(fullEmp);
+        });
         return fullEmp;
     } catch (err) {
         console.warn('On-demand employee fetch failed:', err);
-        return VSA_STATE.employees.find(e => e.id === empId) || null;
+        return VSA_STATE.employeesById.get(empId) || getEmployeePool().find(e => e.id === empId) || null;
     }
 }
 
-// Lazy bounded selector pool for ID Card Studio / Letterhead Studio / Reports when user opens those views
-async function ensureSummarySelectorPool() {
-    if (VSA_STATE.selectorLoaded) return;
-    try {
-        const res = await fetch('/api/employees?page=1&limit=500&fields=summary');
-        if (!res.ok) return;
-        const payload = await res.json();
-        const items = Array.isArray(payload?.employees) ? payload.employees : [];
-        items.forEach(item => {
-            if (item && item.id) {
-                const existing = VSA_STATE.employeesById.get(item.id);
-                if (!existing || !existing._isFullRecord) {
-                    VSA_STATE.employeesById.set(item.id, item);
-                }
-            }
-        });
-        // Merge uniquely without overwriting already-hydrated full records
-        const mergedMap = new Map(VSA_STATE.employees.map(e => [e.id, e]));
-        items.forEach(item => {
-            if (item && item.id && !mergedMap.has(item.id)) {
-                mergedMap.set(item.id, item);
-            }
-        });
-        VSA_STATE.employees = Array.from(mergedMap.values());
-        VSA_STATE.selectorLoaded = true;
-        if (typeof populateIdEmployeeSelect === 'function') populateIdEmployeeSelect();
-        if (typeof populateRecEmployeeSelect === 'function') populateRecEmployeeSelect();
-        const tplPreviewEmpSel = document.getElementById('tpl-preview-emp-select');
-        if (tplPreviewEmpSel && typeof populateSelectors === 'function') populateSelectors();
-    } catch (err) {
-        console.warn('Lazy summary selector load skipped:', err.message);
+function getEmployeePool() {
+    if (Array.isArray(VSA_STATE.allEmployeesPool) && VSA_STATE.allEmployeesPool.length > 0) {
+        return VSA_STATE.allEmployeesPool;
     }
+    return Array.isArray(VSA_STATE.employees) ? VSA_STATE.employees : [];
+}
+
+function matchesEmployeeSearchTokens(emp, query) {
+    if (!query || !String(query).trim()) return true;
+    if (!emp) return false;
+    const tokens = String(query).toLowerCase().trim().split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) return true;
+    const fields = [
+        emp.name,
+        emp.fullName,
+        emp.id,
+        emp.designation,
+        emp.department,
+        emp.clientLocation,
+        emp.workLocation,
+        emp.mobile,
+        emp.fatherName,
+        emp.guardianName,
+        emp.district,
+        emp.state,
+        emp.currentAddress,
+        emp.permanentAddress
+    ].filter(Boolean).map(v => String(v).toLowerCase());
+    const haystack = fields.join(' ');
+    const compactHaystack = haystack.replace(/[\s\-+]/g, '');
+    return tokens.every(tok => haystack.includes(tok) || compactHaystack.includes(tok.replace(/[\s\-+]/g, '')));
+}
+
+// Complete selector pool loader for ID Card Studio / Employee Record / Global Search / Templates
+let _selectorPoolPromise = null;
+async function ensureSummarySelectorPool(forceRefresh = false) {
+    if (VSA_STATE.selectorLoaded && !forceRefresh && Array.isArray(VSA_STATE.allEmployeesPool) && VSA_STATE.allEmployeesPool.length > 0) {
+        return VSA_STATE.allEmployeesPool;
+    }
+    if (_selectorPoolPromise && !forceRefresh) {
+        return _selectorPoolPromise;
+    }
+
+    _selectorPoolPromise = (async () => {
+        try {
+            const collected = [];
+            let page = 1;
+            let hasMore = true;
+
+            while (hasMore && page <= 20) {
+                const res = await fetch(`/api/employees?page=${page}&limit=5000&fields=summary`);
+                if (!res.ok) break;
+                const payload = await res.json();
+                const items = Array.isArray(payload?.employees) ? payload.employees : (Array.isArray(payload) ? payload : []);
+                if (items.length === 0) break;
+                collected.push(...items);
+                hasMore = Boolean(payload?.hasMore);
+                page++;
+            }
+
+            if (collected.length > 0 || forceRefresh) {
+                const mergedMap = new Map();
+                // Keep any previously known items only if not forceRefresh, otherwise rebuild cleanly from complete fetch
+                if (!forceRefresh && Array.isArray(VSA_STATE.allEmployeesPool)) {
+                    VSA_STATE.allEmployeesPool.forEach(item => {
+                        if (item && item.id) mergedMap.set(item.id, item);
+                    });
+                }
+                collected.forEach(item => {
+                    if (!item || !item.id) return;
+                    const existingFull = VSA_STATE.employeesById.get(item.id);
+                    if (existingFull && existingFull._isFullRecord) {
+                        mergedMap.set(item.id, existingFull);
+                    } else {
+                        VSA_STATE.employeesById.set(item.id, item);
+                        mergedMap.set(item.id, item);
+                    }
+                });
+                const pool = Array.from(mergedMap.values());
+                VSA_STATE.allEmployeesPool = pool;
+                VSA_STATE.employees = pool;
+                VSA_STATE.selectorLoaded = true;
+            }
+
+            if (typeof populateIdEmployeeSelect === 'function') {
+                populateIdEmployeeSelect(document.getElementById('id-search-employee')?.value || '');
+            }
+            if (typeof populateRecEmployeeSelect === 'function') {
+                populateRecEmployeeSelect(document.getElementById('rec-search-employee')?.value || '');
+            }
+            const tplPreviewEmpSel = document.getElementById('tpl-preview-emp-select');
+            if (tplPreviewEmpSel && typeof populateSelectors === 'function') populateSelectors();
+        } catch (err) {
+            console.warn('Lazy summary selector load skipped:', err.message);
+        } finally {
+            _selectorPoolPromise = null;
+        }
+        return getEmployeePool();
+    })();
+
+    return _selectorPoolPromise;
 }
 
 // Fetch lightweight startup state (summary KPIs + paginated page 1 summaries + classifications — zero unbounded /api/db dump)
@@ -820,7 +901,7 @@ async function fetchData() {
             const [metricsRes, analyticsRes, pageRes, classRes, templatesRes] = await Promise.all([
                 fetch('/api/employees/summary-metrics'),
                 fetch('/api/analytics/overview'),
-                fetch(`/api/employees?page=${VSA_STATE.directoryPagination?.page || 1}&limit=${VSA_STATE.directoryPagination?.limit || 24}&excludePending=true&fields=summary`),
+                fetch(`/api/employees?page=${VSA_STATE.directoryPagination?.page || 1}&limit=${VSA_STATE.directoryPagination?.limit || 5000}&excludePending=true&fields=summary`),
                 fetch('/api/classifications'),
                 fetch('/api/templates').catch(() => null)
             ]);
@@ -855,7 +936,7 @@ async function fetchData() {
                 initialPageRows = Array.isArray(paged.employees) ? paged.employees : (Array.isArray(paged) ? paged : []);
                 VSA_STATE.directoryPagination = {
                     page: Number(paged.page || 1),
-                    limit: Number(paged.limit || 24),
+                    limit: Number(paged.limit || 5000),
                     total: Number(paged.total ?? initialPageRows.length),
                     totalPages: Math.max(1, Number(paged.totalPages || 1)),
                     nextCursor: paged.nextCursor || null,
@@ -875,12 +956,18 @@ async function fetchData() {
         }
 
         if (Array.isArray(initialPageRows)) {
-            initialPageRows.forEach(emp => {
-                if (emp && emp.id && !VSA_STATE.employeesById.get(emp.id)?._isFullRecord) {
-                    VSA_STATE.employeesById.set(emp.id, emp);
-                }
-            });
-            VSA_STATE.employees = initialPageRows;
+            const normalizedRows = initialPageRows.map(emp => {
+                if (!emp || !emp.id) return emp;
+                const cached = VSA_STATE.employeesById.get(emp.id);
+                if (cached && cached._isFullRecord) return cached;
+                VSA_STATE.employeesById.set(emp.id, emp);
+                return emp;
+            }).filter(Boolean);
+            VSA_STATE.directoryEmployees = normalizedRows;
+            if (!VSA_STATE.selectorLoaded || normalizedRows.length >= (VSA_STATE.allEmployeesPool?.length || 0)) {
+                VSA_STATE.allEmployeesPool = normalizedRows.slice();
+                VSA_STATE.employees = normalizedRows.slice();
+            }
             try { localStorage.removeItem('vsa_last_employees_cache'); } catch (_) {}
         }
 
@@ -1486,13 +1573,14 @@ function isDocVerifiedValue(val) {
 }
 
 function updateDirectoryPaginationUI() {
-    const pg = VSA_STATE.directoryPagination || { page: 1, limit: 24, total: 0, totalPages: 1, queryTimeMs: 0 };
+    const pg = VSA_STATE.directoryPagination || { page: 1, limit: 5000, total: 0, totalPages: 1, queryTimeMs: 0 };
     const summaryEl = document.getElementById('dir-page-summary');
     const indEl = document.getElementById('dir-page-indicator');
     const prevBtn = document.getElementById('btn-dir-prev');
     const nextBtn = document.getElementById('btn-dir-next');
+    const limitSel = document.getElementById('dir-page-limit');
 
-    const count = VSA_STATE.employees.length;
+    const count = (Array.isArray(VSA_STATE.directoryEmployees) ? VSA_STATE.directoryEmployees : (VSA_STATE.employees || [])).length;
     const startIdx = pg.total > 0 && count > 0 ? ((pg.page - 1) * pg.limit + 1) : 0;
     const endIdx = count > 0 ? (startIdx + count - 1) : 0;
 
@@ -1501,6 +1589,12 @@ function updateDirectoryPaginationUI() {
     }
     if (indEl) {
         indEl.textContent = `Page ${pg.page} / ${pg.totalPages}`;
+    }
+    if (limitSel) {
+        const targetVal = String(Number(pg.limit) >= 5000 ? 5000 : pg.limit);
+        if (Array.from(limitSel.options).some(o => o.value === targetVal)) {
+            limitSel.value = targetVal;
+        }
     }
     if (prevBtn) prevBtn.disabled = pg.page <= 1;
     if (nextBtn) nextBtn.disabled = pg.page >= pg.totalPages;
@@ -1516,7 +1610,8 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
     if (!tbody || !cardGrid) return;
 
     const pageToLoad = targetPage !== null ? Math.max(1, Number(targetPage) || 1) : (VSA_STATE.directoryPagination?.page || 1);
-    const limitToLoad = VSA_STATE.directoryPagination?.limit || 24;
+    const limitElVal = Number(document.getElementById('dir-page-limit')?.value || 0);
+    const limitToLoad = limitElVal > 0 ? limitElVal : (VSA_STATE.directoryPagination?.limit || 5000);
 
     if (!options.usePreloadedPage) {
         const searchVal = (document.getElementById('emp-filter-search')?.value || '').trim();
@@ -1565,16 +1660,18 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
             if (res.ok) {
                 const payload = await res.json();
                 const rows = Array.isArray(payload.employees) ? payload.employees : (Array.isArray(payload) ? payload : []);
-                rows.forEach(emp => {
-                    if (emp && emp.id && !VSA_STATE.employeesById.get(emp.id)?._isFullRecord) {
-                        VSA_STATE.employeesById.set(emp.id, emp);
-                    }
-                });
-                VSA_STATE.employees = rows;
+                const normalizedRows = rows.map(emp => {
+                    if (!emp || !emp.id) return emp;
+                    const cached = VSA_STATE.employeesById.get(emp.id);
+                    if (cached && cached._isFullRecord) return cached;
+                    VSA_STATE.employeesById.set(emp.id, emp);
+                    return emp;
+                }).filter(Boolean);
+                VSA_STATE.directoryEmployees = normalizedRows;
                 VSA_STATE.directoryPagination = {
                     page: Number(payload.page || pageToLoad),
                     limit: Number(payload.limit || limitToLoad),
-                    total: Number(payload.total ?? rows.length),
+                    total: Number(payload.total ?? normalizedRows.length),
                     totalPages: Math.max(1, Number(payload.totalPages || 1)),
                     nextCursor: payload.nextCursor || null,
                     hasMore: Boolean(payload.hasMore),
@@ -1589,7 +1686,7 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
     tbody.innerHTML = '';
     cardGrid.innerHTML = '';
 
-    const filtered = VSA_STATE.employees || [];
+    const filtered = Array.isArray(VSA_STATE.directoryEmployees) ? VSA_STATE.directoryEmployees : (VSA_STATE.employees || []);
     updateDirectoryPaginationUI();
 
     if (directoryViewMode === 'card') {
@@ -1609,6 +1706,7 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
         return;
     }
 
+    const domFrag = document.createDocumentFragment();
     filtered.forEach(emp => {
         let docsText = '';
         if (emp.documents) {
@@ -1663,7 +1761,7 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
                     </div>
                 </div>
             `;
-            cardGrid.appendChild(card);
+            domFrag.appendChild(card);
         } else {
             const row = document.createElement('tr');
             row.innerHTML = `
@@ -1702,9 +1800,15 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
                     </div>
                 </td>
             `;
-            tbody.appendChild(row);
+            domFrag.appendChild(row);
         }
     });
+
+    if (directoryViewMode === 'card') {
+        cardGrid.appendChild(domFrag);
+    } else {
+        tbody.appendChild(domFrag);
+    }
 
     lucide.createIcons();
 
@@ -1850,21 +1954,23 @@ function populateSelectors() {
     // Populate templates preview employee select
     const tplPreviewEmpSel = document.getElementById('tpl-preview-emp-select');
     if (tplPreviewEmpSel) {
+        const pool = getEmployeePool();
         const currentVal = tplPreviewEmpSel.value;
         let empHtml = '';
-        if (VSA_STATE.employees.length === 0) {
+        if (pool.length === 0) {
             empHtml = '<option value="">No Guards/Employees</option>';
         } else {
-            VSA_STATE.employees.forEach(e => {
-                empHtml += `<option value="${e.id}">${e.name} (${e.id})</option>`;
-            });
+            empHtml = pool.map(e => `<option value="${escapeHtml(e.id || '')}">${escapeHtml(e.name || e.id || 'Unnamed')} (${escapeHtml(e.id || '')})</option>`).join('');
         }
         tplPreviewEmpSel.innerHTML = empHtml;
-        if (currentVal && VSA_STATE.employees.some(e => e.id == currentVal)) {
+        if (currentVal && pool.some(e => e.id == currentVal)) {
             tplPreviewEmpSel.value = currentVal;
-        } else if (VSA_STATE.employees.length > 0) {
-            tplPreviewEmpSel.value = VSA_STATE.employees[0].id;
+        } else if (pool.length > 0) {
+            tplPreviewEmpSel.value = pool[0].id;
         }
+    }
+    if (typeof populateUicePreviewEmpSelect === 'function') {
+        populateUicePreviewEmpSelect();
     }
 
     // 4B. Populate templates select across both Classic and Advance visual designers
@@ -1969,39 +2075,36 @@ function populateSelectors() {
     const empFilterLocSel = document.getElementById('emp-filter-location');
     if (empFilterLocSel) {
         const prevLoc = empFilterLocSel.value;
-        empFilterLocSel.innerHTML = '<option value="">All Places</option>';
+        const pool = getEmployeePool();
         const uniqueLocations = (VSA_STATE.summaryMetrics?.filterOptions?.locations && VSA_STATE.summaryMetrics.filterOptions.locations.length > 0)
             ? VSA_STATE.summaryMetrics.filterOptions.locations
-            : [...new Set(VSA_STATE.employees.map(e => e.workLocation || e.clientLocation).filter(loc => loc && loc.trim() !== ''))].sort();
-        uniqueLocations.forEach(loc => {
-            empFilterLocSel.innerHTML += `<option value="${escapeHtml(loc)}">${escapeHtml(loc)}</option>`;
-        });
+            : [...new Set(pool.map(e => e.workLocation || e.clientLocation).filter(loc => loc && String(loc).trim() !== ''))].sort();
+        empFilterLocSel.innerHTML = '<option value="">All Places</option>' +
+            uniqueLocations.map(loc => `<option value="${escapeHtml(loc)}">${escapeHtml(loc)}</option>`).join('');
         if (prevLoc) empFilterLocSel.value = prevLoc;
     }
 
     const empFilterDistrictSel = document.getElementById('emp-filter-district');
     if (empFilterDistrictSel) {
         const prevDist = empFilterDistrictSel.value;
-        empFilterDistrictSel.innerHTML = '<option value="">All Districts</option>';
+        const pool = getEmployeePool();
         const uniqueDistricts = (VSA_STATE.summaryMetrics?.filterOptions?.districts && VSA_STATE.summaryMetrics.filterOptions.districts.length > 0)
             ? VSA_STATE.summaryMetrics.filterOptions.districts
-            : [...new Set(VSA_STATE.employees.map(e => e.district).filter(d => d && d.trim() !== ''))].sort();
-        uniqueDistricts.forEach(d => {
-            empFilterDistrictSel.innerHTML += `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`;
-        });
+            : [...new Set(pool.map(e => e.district).filter(d => d && String(d).trim() !== ''))].sort();
+        empFilterDistrictSel.innerHTML = '<option value="">All Districts</option>' +
+            uniqueDistricts.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
         if (prevDist) empFilterDistrictSel.value = prevDist;
     }
 
     const empFilterStateSel = document.getElementById('emp-filter-state');
     if (empFilterStateSel) {
         const prevState = empFilterStateSel.value;
-        empFilterStateSel.innerHTML = '<option value="">All States</option>';
+        const pool = getEmployeePool();
         const uniqueStates = (VSA_STATE.summaryMetrics?.filterOptions?.states && VSA_STATE.summaryMetrics.filterOptions.states.length > 0)
             ? VSA_STATE.summaryMetrics.filterOptions.states
-            : [...new Set(VSA_STATE.employees.map(e => e.state).filter(s => s && s.trim() !== ''))].sort();
-        uniqueStates.forEach(s => {
-            empFilterStateSel.innerHTML += `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`;
-        });
+            : [...new Set(pool.map(e => e.state).filter(s => s && String(s).trim() !== ''))].sort();
+        empFilterStateSel.innerHTML = '<option value="">All States</option>' +
+            uniqueStates.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
         if (prevState) empFilterStateSel.value = prevState;
     }
 }
@@ -2011,22 +2114,15 @@ VSA_STATE.idSelectedEmployeeIds = [];
 function populateIdEmployeeSelect(filterQuery = '') {
     const idEmpSel = document.getElementById('id-select-employee');
     if (!idEmpSel) return;
-    
+
     const prevSelectedValue = idEmpSel.value;
-    idEmpSel.innerHTML = '<option value="">-- Select Guard --</option>';
-    
-    const query = filterQuery.toLowerCase().trim();
-    VSA_STATE.employees.forEach(e => {
-        const matches = !query || 
-                        e.name.toLowerCase().includes(query) || 
-                        e.id.toLowerCase().includes(query) ||
-                        (e.clientLocation && e.clientLocation.toLowerCase().includes(query)) ||
-                        (e.designation && e.designation.toLowerCase().includes(query));
-        if (matches) {
-            idEmpSel.innerHTML += `<option value="${e.id}">${e.name} (${e.id})</option>`;
-        }
-    });
-    
+    const pool = getEmployeePool();
+    const query = String(filterQuery || '').trim();
+    const matched = pool.filter(e => matchesEmployeeSearchTokens(e, query));
+
+    idEmpSel.innerHTML = '<option value="">-- Select Guard --</option>' +
+        matched.map(e => `<option value="${escapeHtml(e.id || '')}">${escapeHtml(e.name || e.id || 'Unnamed')} (${escapeHtml(e.id || '')})</option>`).join('');
+
     if (prevSelectedValue && Array.from(idEmpSel.options).some(o => o.value === prevSelectedValue)) {
         idEmpSel.value = prevSelectedValue;
     }
@@ -2042,16 +2138,14 @@ function populateIdEmployeeChecklist() {
         populateIdExtendedFilterSelectors();
     }
 
-    const filtered = (VSA_STATE.employees || []).filter(emp => {
+    const filtered = getEmployeePool().filter(emp => {
         if (typeof matchesIdCardUiFilters === 'function') {
             return matchesIdCardUiFilters(emp);
         }
-        const searchVal = (document.getElementById('id-search-employee')?.value || '').toLowerCase().trim();
+        const searchVal = (document.getElementById('id-search-employee')?.value || '').trim();
         const deptVal = document.getElementById('id-filter-department')?.value || '';
         const designationVal = document.getElementById('id-filter-designation')?.value || '';
-        const matchesSearch = !searchVal ||
-                              (emp.name || '').toLowerCase().includes(searchVal) ||
-                              (emp.id || '').toLowerCase().includes(searchVal);
+        const matchesSearch = matchesEmployeeSearchTokens(emp, searchVal);
         const matchesDept = !deptVal || emp.department === deptVal;
         const matchesDesignation = !designationVal || emp.designation === designationVal;
         return matchesSearch && matchesDept && matchesDesignation;
@@ -2079,17 +2173,17 @@ function populateIdEmployeeChecklist() {
             const isChecked = VSA_STATE.idSelectedEmployeeIds.includes(emp.id) ? 'checked' : '';
             const isActive = emp.id === activePreviewId ? 'active-preview' : '';
             const photoSrc = (emp.documents && emp.documents.photo) ? emp.documents.photo : '';
-            const avatarHtml = photoSrc ? `<img src="${photoSrc}" alt="${escapeHtml(emp.name || 'Employee')} Avatar" style="width: 100%; height: 100%; object-fit: cover;" onerror="this.onerror=null; this.src='/api/employees/default-avatar.svg';">` : `<i data-lucide="user" style="width: 12px; height: 12px; color: var(--text-muted);"></i>`;
+            const avatarHtml = photoSrc ? `<img src="${escapeHtml(photoSrc)}" alt="${escapeHtml(emp.name || 'Employee')} Avatar" style="width: 100%; height: 100%; object-fit: cover;" onerror="this.onerror=null; this.src='/api/employees/default-avatar.svg';">` : `<i data-lucide="user" style="width: 12px; height: 12px; color: var(--text-muted);"></i>`;
 
             listHtml += `
-                <div class="id-checklist-item ${isActive}" data-id="${emp.id}">
-                    <input type="checkbox" class="id-checklist-item-checkbox" data-id="${emp.id}" ${isChecked} style="margin: 0;">
+                <div class="id-checklist-item ${isActive}" data-id="${escapeHtml(emp.id || '')}">
+                    <input type="checkbox" class="id-checklist-item-checkbox" data-id="${escapeHtml(emp.id || '')}" ${isChecked} style="margin: 0;">
                     <div class="id-checklist-item-avatar">
                         ${avatarHtml}
                     </div>
                     <div class="id-checklist-item-info">
-                        <span class="id-checklist-item-name">${toTitleCase(emp.name)}</span>
-                        <span class="id-checklist-item-sub">${emp.id} | ${toTitleCase(emp.designation)} | ${toTitleCase(emp.department || '-')}</span>
+                        <span class="id-checklist-item-name">${escapeHtml(toTitleCase(emp.name))}</span>
+                        <span class="id-checklist-item-sub">${escapeHtml(emp.id || '')} | ${escapeHtml(toTitleCase(emp.designation))} | ${escapeHtml(toTitleCase(emp.department || '-'))}</span>
                     </div>
                 </div>
             `;
@@ -2669,7 +2763,11 @@ async function deleteEmployeeRecord(empId) {
         }
     });
 
-    VSA_STATE.employees = VSA_STATE.employees.filter(e => e.id !== empId);
+    VSA_STATE.employees = (VSA_STATE.employees || []).filter(e => e.id !== empId);
+    VSA_STATE.allEmployeesPool = (VSA_STATE.allEmployeesPool || []).filter(e => e.id !== empId);
+    VSA_STATE.directoryEmployees = (VSA_STATE.directoryEmployees || []).filter(e => e.id !== empId);
+    VSA_STATE.employeesById.delete(empId);
+    VSA_STATE.selectorLoaded = false;
     VSA_STATE.selectedEmployeeIds = VSA_STATE.selectedEmployeeIds.filter(id => id !== empId);
     updateBulkActionBanner();
 
@@ -2711,7 +2809,11 @@ async function bulkDeleteEmployees() {
     });
 
     // Update global state and banner immediately
-    VSA_STATE.employees = VSA_STATE.employees.filter(e => !selectedIds.includes(e.id));
+    VSA_STATE.employees = (VSA_STATE.employees || []).filter(e => !selectedIds.includes(e.id));
+    VSA_STATE.allEmployeesPool = (VSA_STATE.allEmployeesPool || []).filter(e => !selectedIds.includes(e.id));
+    VSA_STATE.directoryEmployees = (VSA_STATE.directoryEmployees || []).filter(e => !selectedIds.includes(e.id));
+    selectedIds.forEach(id => VSA_STATE.employeesById.delete(id));
+    VSA_STATE.selectorLoaded = false;
     VSA_STATE.selectedEmployeeIds = [];
     updateBulkActionBanner();
 
@@ -2740,8 +2842,12 @@ async function bulkUpdateEmployeeStatus(targetStatus) {
 
     // Optimistically update status on screen immediately in 0ms
     selectedIds.forEach(empId => {
-        const emp = VSA_STATE.employees.find(e => e.id === empId);
-        if (emp) emp.status = targetStatus;
+        [VSA_STATE.employees, VSA_STATE.allEmployeesPool, VSA_STATE.directoryEmployees].forEach(arr => {
+            const emp = Array.isArray(arr) ? arr.find(e => e && e.id === empId) : null;
+            if (emp) emp.status = targetStatus;
+        });
+        const mapEmp = VSA_STATE.employeesById.get(empId);
+        if (mapEmp) mapEmp.status = targetStatus;
 
         document.querySelectorAll(`.directory-status-select[data-id="${empId}"]`).forEach(sel => {
             sel.value = targetStatus;
@@ -5483,11 +5589,18 @@ async function updateEmployeeValidity(empId, validity) {
 }
 
 async function updateEmployeeStatus(empId, status) {
-    const cached = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
+    const cached = VSA_STATE.employeesById.get(empId) || getEmployeePool().find(e => e.id === empId);
     if (cached) {
         cached.status = status;
         cached.isArchived = status === 'Archived';
     }
+    [VSA_STATE.allEmployeesPool, VSA_STATE.employees, VSA_STATE.directoryEmployees].forEach(arr => {
+        const item = Array.isArray(arr) ? arr.find(e => e && e.id === empId) : null;
+        if (item) {
+            item.status = status;
+            item.isArchived = status === 'Archived';
+        }
+    });
     showToast(`Employee ${empId} status set to ${status}.`);
     try {
         const response = await fetch(`/api/employees/${encodeURIComponent(empId)}`, {
@@ -5501,6 +5614,7 @@ async function updateEmployeeStatus(empId, status) {
             updated._isFullRecord = true;
             VSA_STATE.employeesById.set(updated.id, updated);
         }
+        VSA_STATE.selectorLoaded = false;
         await fetchData();
     } catch (err) {
         console.error('Error saving card status:', err);
@@ -5525,7 +5639,13 @@ async function archiveEmployeeRecordUi(empId, reason = 'Archived via Profile Man
         if (data.employee && data.employee.id) {
             data.employee._isFullRecord = true;
             VSA_STATE.employeesById.set(data.employee.id, data.employee);
+            [VSA_STATE.allEmployeesPool, VSA_STATE.employees, VSA_STATE.directoryEmployees].forEach(arr => {
+                if (!Array.isArray(arr)) return;
+                const idx = arr.findIndex(e => e && e.id === empId);
+                if (idx !== -1) arr[idx] = data.employee;
+            });
         }
+        VSA_STATE.selectorLoaded = false;
         showToast(`Employee ${empId} archived safely.`);
         await fetchData();
         if (VSA_STATE.activeProfileState?.employee?.id === empId && !document.getElementById('emp-profile-modal')?.classList.contains('hidden')) {
@@ -6849,6 +6969,13 @@ function setupEventHandlers() {
     // === OLD EMPLOYEE MODAL HANDLERS (KEEPING FOR BACKWARD COMPATIBILITY) ===
     // A. Employee Directory server-side multi-filtering, pagination & Phase 3 modals
     const triggerDirectorySearchResetPage = () => renderEmployeeDirectory(1);
+    const criteriaFormEl = document.getElementById('employees-criteria-form');
+    if (criteriaFormEl) {
+        criteriaFormEl.addEventListener('submit', (e) => {
+            e.preventDefault();
+            triggerDirectorySearchResetPage();
+        });
+    }
     const dirSearchEl = document.getElementById('emp-filter-search');
     if (dirSearchEl) dirSearchEl.addEventListener('input', debounce(triggerDirectorySearchResetPage, 300));
 
@@ -6872,6 +6999,16 @@ function setupEventHandlers() {
     if (btnResetCriteria) {
         btnResetCriteria.addEventListener('click', () => {
             resetDirectoryFilters();
+            renderEmployeeDirectory(1);
+        });
+    }
+
+    const dirLimitEl = document.getElementById('dir-page-limit');
+    if (dirLimitEl) {
+        dirLimitEl.addEventListener('change', () => {
+            const nextLimit = Number(dirLimitEl.value) || 5000;
+            VSA_STATE.directoryPagination = VSA_STATE.directoryPagination || {};
+            VSA_STATE.directoryPagination.limit = nextLimit;
             renderEmployeeDirectory(1);
         });
     }
@@ -7240,28 +7377,32 @@ function setupEventHandlers() {
 }
 
 // Global search handling
-function handleGlobalSearchInput() {
-    const val = this.value.toLowerCase();
+async function handleGlobalSearchInput() {
+    const inputEl = this;
+    const rawVal = String(inputEl?.value || '').trim();
     const dropdown = document.getElementById('search-results-dropdown');
-    
-    if (val.length < 2) {
+    if (!dropdown) return;
+
+    if (rawVal.length < 2) {
         dropdown.classList.add('hidden');
         return;
     }
 
-    const matches = VSA_STATE.employees.filter(emp => {
-        return emp.name.toLowerCase().includes(val) || 
-               emp.id.toLowerCase().includes(val) || 
-               emp.designation.toLowerCase().includes(val);
-    }).slice(0, 5);
+    if (!VSA_STATE.selectorLoaded && typeof ensureSummarySelectorPool === 'function') {
+        await ensureSummarySelectorPool();
+        // If input changed while awaiting, only evaluate latest query
+        if (String(inputEl?.value || '').trim() !== rawVal) return;
+    }
+
+    const matches = getEmployeePool().filter(emp => matchesEmployeeSearchTokens(emp, rawVal)).slice(0, 8);
 
     if (matches.length === 0) {
         dropdown.innerHTML = '<div class="search-dropdown-item text-muted">No guards match details.</div>';
     } else {
         dropdown.innerHTML = matches.map(emp => `
-            <div class="search-dropdown-item cursor-pointer" data-id="${emp.id}">
-                <span class="search-dropdown-name">${toTitleCase(emp.name)} (${emp.id})</span>
-                <span class="search-dropdown-meta">${toTitleCase(emp.designation)} • Status: ${emp.status}</span>
+            <div class="search-dropdown-item cursor-pointer" data-id="${escapeHtml(emp.id || '')}">
+                <span class="search-dropdown-name">${escapeHtml(toTitleCase(emp.name || emp.fullName || emp.id || 'Unnamed'))} (${escapeHtml(emp.id || '')})</span>
+                <span class="search-dropdown-meta">${escapeHtml(toTitleCase(emp.designation || 'Security Staff'))} • Status: ${escapeHtml(emp.status || 'Active')}</span>
             </div>
         `).join('');
 
@@ -7270,7 +7411,8 @@ function handleGlobalSearchInput() {
             item.addEventListener('click', () => {
                 const empId = item.getAttribute('data-id');
                 dropdown.classList.add('hidden');
-                document.getElementById('global-search').value = '';
+                const globalInput = document.getElementById('global-search');
+                if (globalInput) globalInput.value = '';
                 // Jump routing trigger to Employee Details registration edit
                 window.location.hash = `emp-registration?mode=edit&id=${empId}`;
             });
@@ -7956,7 +8098,7 @@ async function saveEmployeeFromRegistration(e) {
 }
 
 function generateEmployeeId() {
-    const count = VSA_STATE.employees.length + 1;
+    const count = getEmployeePool().length + 1;
     return `VSA-${String(1000 + count).slice(-4)}`;
 }
 
@@ -7972,7 +8114,7 @@ async function downloadSingleCardPdf(empIdOpt, sideOpt) {
         alert('Please select an employee first');
         return;
     }
-    const emp = (VSA_STATE.employees || []).find(e => e.id === selectedId);
+    const emp = VSA_STATE.employeesById.get(selectedId) || getEmployeePool().find(e => e.id === selectedId);
     if (!emp) {
         alert('Selected employee not found.');
         return;
@@ -8349,20 +8491,13 @@ function populateRecEmployeeSelect(filterQuery = '') {
     if (!recEmpSel) return;
     
     const prevSelectedValue = recEmpSel.value;
-    recEmpSel.innerHTML = '<option value="">-- Select Guard --</option>';
-    
-    const query = filterQuery.toLowerCase().trim();
-    VSA_STATE.employees.forEach(e => {
-        const matches = !query || 
-                        e.name.toLowerCase().includes(query) || 
-                        e.id.toLowerCase().includes(query) ||
-                        (e.clientLocation && e.clientLocation.toLowerCase().includes(query)) ||
-                        (e.designation && e.designation.toLowerCase().includes(query));
-        if (matches) {
-            recEmpSel.innerHTML += `<option value="${e.id}">${e.name} (${e.id})</option>`;
-        }
-    });
-    
+    const pool = getEmployeePool();
+    const query = String(filterQuery || '').trim();
+    const matched = pool.filter(e => matchesEmployeeSearchTokens(e, query));
+
+    recEmpSel.innerHTML = '<option value="">-- Select Guard --</option>' +
+        matched.map(e => `<option value="${escapeHtml(e.id || '')}">${escapeHtml(e.name || e.id || 'Unnamed')} (${escapeHtml(e.id || '')})</option>`).join('');
+
     if (prevSelectedValue && Array.from(recEmpSel.options).some(o => o.value === prevSelectedValue)) {
         recEmpSel.value = prevSelectedValue;
     }
@@ -8374,14 +8509,12 @@ function populateRecEmployeeChecklist() {
     const listContainer = document.getElementById('rec-employees-list-box');
     if (!listContainer) return;
 
-    const searchVal = (document.getElementById('rec-search-employee')?.value || '').toLowerCase().trim();
+    const searchVal = (document.getElementById('rec-search-employee')?.value || '').trim();
     const deptVal = document.getElementById('rec-filter-department')?.value || '';
     const designationVal = document.getElementById('rec-filter-designation')?.value || '';
 
-    const filtered = VSA_STATE.employees.filter(emp => {
-        const matchesSearch = !searchVal || 
-                              emp.name.toLowerCase().includes(searchVal) || 
-                              emp.id.toLowerCase().includes(searchVal);
+    const filtered = getEmployeePool().filter(emp => {
+        const matchesSearch = matchesEmployeeSearchTokens(emp, searchVal);
         const matchesDept = !deptVal || emp.department === deptVal;
         const matchesDesignation = !designationVal || emp.designation === designationVal;
 
@@ -8398,16 +8531,16 @@ function populateRecEmployeeChecklist() {
         filtered.forEach(emp => {
             const isActive = emp.id === activePreviewId ? 'active-preview' : '';
             const photoSrc = (emp.documents && emp.documents.photo) ? emp.documents.photo : '';
-            const avatarHtml = photoSrc ? `<img src="${photoSrc}" alt="${escapeHtml(emp.name || 'Employee')} Avatar" style="width: 100%; height: 100%; object-fit: cover;" onerror="this.onerror=null; this.src='/api/employees/default-avatar.svg';">` : `<i data-lucide="user" style="width: 12px; height: 12px; color: var(--text-muted);"></i>`;
+            const avatarHtml = photoSrc ? `<img src="${escapeHtml(photoSrc)}" alt="${escapeHtml(emp.name || 'Employee')} Avatar" style="width: 100%; height: 100%; object-fit: cover;" onerror="this.onerror=null; this.src='/api/employees/default-avatar.svg';">` : `<i data-lucide="user" style="width: 12px; height: 12px; color: var(--text-muted);"></i>`;
 
             listHtml += `
-                <div class="id-checklist-item ${isActive}" data-id="${emp.id}">
+                <div class="id-checklist-item ${isActive}" data-id="${escapeHtml(emp.id || '')}">
                     <div class="id-checklist-item-avatar">
                         ${avatarHtml}
                     </div>
                     <div class="id-checklist-item-info">
-                        <span class="id-checklist-item-name">${emp.name}</span>
-                        <span class="id-checklist-item-sub">${emp.id} | ${emp.designation} | ${emp.department || '-'}</span>
+                        <span class="id-checklist-item-name">${escapeHtml(emp.name || '')}</span>
+                        <span class="id-checklist-item-sub">${escapeHtml(emp.id || '')} | ${escapeHtml(emp.designation || '')} | ${escapeHtml(emp.department || '-')}</span>
                     </div>
                 </div>
             `;
@@ -15465,7 +15598,8 @@ function setupUiceListeners() {
     const previewEmpSel = document.getElementById('uice-preview-emp-select');
     if (previewEmpSel) {
         previewEmpSel.addEventListener('change', function() {
-            const found = (VSA_STATE.employees || []).find(e => e.id == this.value);
+            const emps = (typeof getEmployeePool === 'function') ? getEmployeePool() : (VSA_STATE.employees || []);
+            const found = emps.find(e => e.id == this.value);
             if (found) {
                 UICE_STATE.previewEmp = found;
                 renderUiceStage();
@@ -17654,7 +17788,9 @@ function getIdCardUiFilterPayload() {
 
 function populateIdExtendedFilterSelectors() {
     if (typeof document === 'undefined') return;
-    const pool = (typeof VSA_STATE !== 'undefined' && Array.isArray(VSA_STATE.employees)) ? VSA_STATE.employees : [];
+    const pool = (typeof getEmployeePool === 'function')
+        ? getEmployeePool()
+        : ((typeof VSA_STATE !== 'undefined' && Array.isArray(VSA_STATE.employees)) ? VSA_STATE.employees : []);
     const projSel = document.getElementById('id-filter-project');
     if (projSel) {
         const prev = projSel.value;
@@ -17692,11 +17828,7 @@ function populateIdExtendedFilterSelectors() {
 function matchesIdCardUiFilters(emp) {
     if (!emp) return false;
     const f = getIdCardUiFilterPayload();
-    if (f.search) {
-        const needle = f.search.toLowerCase();
-        const hay = `${emp.id || ''} ${emp.name || emp.fullName || ''} ${emp.department || ''} ${emp.designation || ''} ${emp.workLocation || emp.clientLocation || ''}`.toLowerCase();
-        if (!hay.includes(needle)) return false;
-    }
+    if (f.search && !matchesEmployeeSearchTokens(emp, f.search)) return false;
     if (f.department && String(emp.department || '').trim().toLowerCase() !== f.department.toLowerCase()) return false;
     if (f.designation && String(emp.designation || '').trim().toLowerCase() !== f.designation.toLowerCase()) return false;
     if (f.location) {
@@ -17746,7 +17878,9 @@ function resolveEmployeeCardStatus(emp) {
 }
 
 function resolveBatchTargetGuards(targetKey = 'project') {
-    const allEmps = Array.isArray(VSA_STATE.employees) ? VSA_STATE.employees : [];
+    const allEmps = (typeof getEmployeePool === 'function')
+        ? getEmployeePool()
+        : (Array.isArray(VSA_STATE.employees) ? VSA_STATE.employees : []);
     const checkedIds = (typeof document !== 'undefined')
         ? Array.from(document.querySelectorAll('.id-checklist-item-checkbox:checked')).map((el) => el.value || el.getAttribute('data-id')).filter(Boolean)
         : [];
@@ -18079,12 +18213,12 @@ if (typeof window !== 'undefined') {
 function populateUicePreviewEmpSelect() {
     const previewEmpSel = document.getElementById('uice-preview-emp-select');
     if (!previewEmpSel) return;
-    const emps = VSA_STATE.employees || [];
+    const emps = (typeof getEmployeePool === 'function') ? getEmployeePool() : (VSA_STATE.employees || []);
     if (emps.length === 0) return;
 
     const currentId = (UICE_STATE.previewEmp && UICE_STATE.previewEmp.id) || emps[0].id;
     previewEmpSel.innerHTML = emps.map(e =>
-        `<option value="${e.id}" ${e.id == currentId ? 'selected' : ''}>${e.name || e.fullName || 'Guard'} (${e.id})</option>`
+        `<option value="${escapeHtml(e.id || '')}" ${e.id == currentId ? 'selected' : ''}>${escapeHtml(e.name || e.fullName || 'Guard')} (${escapeHtml(e.id || '')})</option>`
     ).join('');
 
     if (!UICE_STATE.previewEmp || !emps.some(e => e.id == UICE_STATE.previewEmp.id)) {

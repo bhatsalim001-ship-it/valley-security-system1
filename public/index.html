@@ -189,7 +189,7 @@
                 </div>
                 <div class="search-bar-wrapper">
                     <i data-lucide="search" class="search-icon"></i>
-                    <input type="text" id="global-search" placeholder="Search task, employee, ID...">
+                    <input type="text" id="global-search" placeholder="Search task, employee, ID..." autocomplete="off" spellcheck="false" aria-label="Global search">
                     <span class="search-shortcut">Ctrl F</span>
                     <div id="search-results-dropdown" class="search-dropdown hidden"></div>
                 </div>
@@ -498,7 +498,7 @@
                             </div>
                         </div>
                         <div class="card-body">
-                            <form id="employees-criteria-form" class="luxury-form" onsubmit="event.preventDefault(); renderEmployeeDirectory(1);">
+                            <form id="employees-criteria-form" class="luxury-form" autocomplete="off" onsubmit="event.preventDefault(); renderEmployeeDirectory(1);">
                                 <div class="form-row col-6 align-center">
                                     <div class="form-group">
                                         <label for="emp-filter-designation">Role *</label>
@@ -540,7 +540,7 @@
                                     </div>
                                     <div class="form-group">
                                         <label for="emp-filter-search">Search By Keyword</label>
-                                        <input type="text" id="emp-filter-search" placeholder="Search By Staff ID, Name, Mobile etc..." style="min-height: 44px;">
+                                        <input type="text" id="emp-filter-search" name="vsa_emp_keyword" autocomplete="off" spellcheck="false" placeholder="Search By Staff ID, Name, Mobile etc..." style="min-height: 44px;">
                                     </div>
                                     <div class="form-group flex-end" style="display: flex; gap: 8px;">
                                         <button type="submit" class="btn btn-primary" id="btn-criteria-search" style="flex: 1; min-height: 44px;">
@@ -673,7 +673,14 @@
                         <div id="dir-page-summary" style="font-size: 13px; color: var(--vs-text-secondary, #cbd5e1); font-family: var(--vs-font-mono, monospace);">
                             Showing 0 of 0 employees
                         </div>
-                        <div style="display: flex; align-items: center; gap: 10px;">
+                        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                            <select id="dir-page-limit" class="filter-select" aria-label="Employees per page" style="min-height: 44px; min-width: 145px;">
+                                <option value="5000" selected>All (One Page)</option>
+                                <option value="25">25 / page</option>
+                                <option value="50">50 / page</option>
+                                <option value="100">100 / page</option>
+                                <option value="250">250 / page</option>
+                            </select>
                             <button type="button" class="btn btn-outline" id="btn-dir-prev" style="min-height: 44px; min-width: 96px;" disabled>
                                 <i data-lucide="chevron-left"></i> Previous
                             </button>
@@ -1201,7 +1208,7 @@
                                 <div class="id-card-filter-bar" style="flex-wrap: wrap;">
                                     <div class="form-group flex-1" style="min-width: 150px;">
                                         <label for="id-search-employee">Search Guard</label>
-                                        <input type="text" id="id-search-employee" class="form-control" placeholder="Name or ID..." style="min-height: 44px;">
+                                        <input type="text" id="id-search-employee" class="form-control" placeholder="Name or ID..." autocomplete="off" spellcheck="false" style="min-height: 44px;">
                                     </div>
                                     <div class="form-group flex-1" style="min-width: 150px;">
                                         <label for="id-filter-department">Department</label>
@@ -3033,7 +3040,7 @@
                                 <div class="record-filter-grid">
                                     <div class="record-filter-item">
                                         <label for="rec-search-employee" class="record-filter-label">Search Guard</label>
-                                        <input type="text" id="rec-search-employee" class="record-filter-input" placeholder="Name or ID...">
+                                        <input type="text" id="rec-search-employee" class="record-filter-input" placeholder="Name or ID..." autocomplete="off" spellcheck="false">
                                     </div>
                                     <div class="record-filter-item">
                                         <label for="rec-filter-department" class="record-filter-label">Department</label>
@@ -4933,6 +4940,6 @@
     <div id="printable-id-bulk" class="hidden"></div>
 
     <!-- Script Entrypoint -->
-    <script src="app.js?v=26.0"></script>
+    <script src="app.js?v=27.0"></script>
 </body>
 </html>
