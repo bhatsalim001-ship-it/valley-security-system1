@@ -3897,6 +3897,130 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
             </div>`;
         }
 
+        if (cardTheme === 'executive-navy') {
+            const execEsc = (s) => (typeof escapeHtml === 'function')
+                ? escapeHtml(String(s ?? ''))
+                : String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            const navyColor = template.headerBgColor || '#10243b';
+            const execAccent = template.accentColor || '#c9282d';
+            const execFont = template.font || "Arial, Helvetica, sans-serif";
+            const execHeaderText = template.headerText || 'VALLEY SECURITY SERVICE AGENCY';
+            const execSubText = template.subheaderText || 'NATH COMPLEX, SHAHEED GUNJ, SRINAGAR – 190001, J&K | +91 78893 11608';
+            const execTagline = /valley\s+security/i.test(execHeaderText) ? '24×7 PROTECTION • INTEGRATED SECURITY SOLUTIONS' : '';
+            const rawAddrPart = String(execSubText).split('|')[0].trim();
+            const execReturnShort = rawAddrPart
+                ? (rawAddrPart.length <= 36 ? rawAddrPart : (rawAddrPart.split(',').length >= 3 ? rawAddrPart.split(',').slice(1, 3).join(',').trim() : rawAddrPart.slice(0, 34).trim() + '…'))
+                : 'VSA Office, Srinagar';
+            const execHeaderDivider = isLightHeader ? 'rgba(15,23,42,0.28)' : 'rgba(255,255,255,0.34)';
+            const execNavyInk = isBgDark ? '#e2e8f0' : navyColor;
+            const execIconBg = isBgDark ? 'rgba(255,255,255,0.12)' : '#e9eef3';
+            const execLineColor = isBgDark ? 'rgba(255,255,255,0.18)' : '#d8dee6';
+            const execSoftBg = isBgDark ? 'rgba(255,255,255,0.06)' : '#f3f6f9';
+            const execFootDivider = isBgDark ? 'rgba(255,255,255,0.18)' : '#c5ced8';
+            const execBorderCol = isLightHeader ? '#94a3b8' : navyColor;
+            const execHdrH = Math.max(48, Math.min(100, headerHeight || 62));
+            const execLogoDim = Math.max(24, Math.min(logoSize || 44, execHdrH - 10, 56));
+            const execBrandColW = Math.max(48, Math.min(72, execLogoDim + 18));
+            const execQrDim = Math.max(35, Math.min(qrSize || 79, 98));
+            const execRightW = Math.max(82, Math.min(112, execQrDim + 20));
+            const execLeftW = Math.max(66, Math.min(145, photoWidth || 105));
+            const execPhotoShapeStyle = photoShape === 'circle'
+                ? photoContainerStyle
+                : `width: ${Math.min(photoWidth || 105, execLeftW)}px; height: ${Math.min(photoHeight || 134, 152)}px; border-radius: ${photoShape === 'squircle' ? '10px' : '4px'}; overflow: hidden; border: 1.5px solid #aeb9c6; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #e9edf1; margin-top: ${photoTopOffset}px;`;
+            const execIconSvgs = {
+                empid: '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="7" y1="10" x2="17" y2="10"/><line x1="7" y1="14" x2="13" y2="14"/></svg>',
+                father: '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="8" r="4"/><path d="M5 20c0-4 3.2-6 7-6s7 2 7 6"/></svg>',
+                department: '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="4" y="3" width="16" height="18" rx="1.5"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/></svg>',
+                blood: '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2.5C12 2.5 6 9.5 6 14a6 6 0 0 0 12 0c0-4.5-6-11.5-6-11.5z"/></svg>',
+                validity: '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="5" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/></svg>',
+                address: '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg>',
+                phone: '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2A19.79 19.79 0 0 1 3.09 5.18 2 2 0 0 1 5.11 3h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L9.1 10.9a16 16 0 0 0 4 4l1.26-1.26a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>',
+                email: '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="5" width="18" height="14" rx="2"/><polyline points="3,7 12,13 21,7"/></svg>'
+            };
+            const execLblW = typeof template.labelWidth === 'number' ? Math.max(10, Math.min(85, template.labelWidth)) : 32;
+            const execSpacing = numVal(template.labelValueSpacing, 5);
+            const execRowPad = numVal(template.rowPadding, 4);
+            const makeExecRow = (key, label, value, wrap = false) => {
+                if (!value || value === '-') return '';
+                const valFs = wrap ? Math.max(6.2, detailsFontSize - 0.5) : detailsFontSize;
+                return `<tr>
+                    <td style="width: 19px; padding: ${execRowPad}px 0; vertical-align: middle;"><span class="vsa-exec-icon">${execIconSvgs[key] || execIconSvgs.empid}</span></td>
+                    <td style="width: ${execLblW}%; font-size: ${detailsFontSize}px; font-weight: 700; color: ${labelColor}; padding: ${execRowPad}px 0; white-space: nowrap; text-transform: uppercase; letter-spacing: 0.15px; vertical-align: middle; line-height: 1.15;">${execEsc(label)}</td>
+                    <td style="width: 6px; font-size: ${detailsFontSize}px; font-weight: 700; color: ${labelColor}; text-align: center; padding: ${execRowPad}px 0; vertical-align: middle;">:</td>
+                    <td class="id-table-value" style="font-size: ${valFs}px; font-weight: 700; color: ${valueColor}; padding: ${execRowPad}px 0 ${execRowPad}px ${execSpacing}px; text-align: left; vertical-align: middle; line-height: 1.15; ${wrap ? 'white-space: normal; overflow-wrap: anywhere;' : 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'}">${execEsc(value)}</td>
+                </tr>`;
+            };
+            let execRowsHtml = '';
+            finalOrder.forEach(key => {
+                if (key === 'empid' && showEmpId) execRowsHtml += makeExecRow('empid', 'STAFF ID', cleanTextVal(emp.id, false));
+                else if (key === 'father' && showFather) execRowsHtml += makeExecRow('father', emp.relationType || 'FATHER', cleanTextVal(emp.fatherName || '-'));
+                else if (key === 'department' && showDepartment) execRowsHtml += makeExecRow('department', 'DEPT', cleanTextVal(emp.department || '-'), true);
+                else if (key === 'blood' && showBlood) execRowsHtml += makeExecRow('blood', 'BLOOD', cleanTextVal(emp.bloodGroup || '-'));
+                else if (key === 'validity' && showValidity) execRowsHtml += makeExecRow('validity', 'VALIDITY', validityStr);
+                else if (key === 'address' && showAddress) execRowsHtml += makeExecRow('address', 'ADDRESS', cleanTextVal(emp.currentAddress || emp.permanentAddress || '-'), true);
+                else if (key === 'phone' && showPhone) execRowsHtml += makeExecRow('phone', 'CONTACT', cleanTextVal(emp.mobile || '-'));
+                else if (key === 'email' && showEmail) execRowsHtml += makeExecRow('email', 'EMAIL', emp.email || '-', true);
+            });
+            const execSigBlock = showSignature ? `
+                <div style="width: 100%; margin-top: auto; padding-top: 4px; text-align: center; color: var(--vsa-navy-ink);">
+                    <div style="height: 24px; width: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden;">${sigHtml}</div>
+                    <div style="border-top: 0.75px solid ${isBgDark ? 'rgba(255,255,255,0.4)' : '#77879a'}; margin-top: 2px; padding-top: 2px; font-size: 5px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase;">Authorised Signature</div>
+                </div>` : '';
+            const execBarcodeBlock = showBarcode ? `
+                <div style="display: flex; flex-direction: column; align-items: center; width: 100%; margin-top: 4px;">
+                    ${getBarcodeHtml(`${Math.max(66, execRightW - 14)}px`, '24px')}
+                    <div class="vsa-exec-barcode-label">${execEsc(emp.id || '')}</div>
+                </div>` : '';
+            return `
+            <div class="visual-id-card-render-wrapper" style="display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; align-items: center; width: 100%;">
+                <div class="id-card-horizontal visual-id-card-render theme-executive-navy" style="--vsa-navy:${navyColor}; --vsa-navy-ink:${execNavyInk}; --vsa-accent:${execAccent}; --vsa-ink:${valueColor}; --vsa-muted:${labelColor}; --vsa-line:${execLineColor}; --vsa-soft:${execSoftBg}; --vsa-icon-bg:${execIconBg}; --vsa-foot-divider:${execFootDivider}; font-family: ${execFont}; background-color: #ffffff; ${bgStyle} border: 1.5px solid ${execBorderCol}; border-radius: 12px; display: flex; flex-direction: column; justify-content: flex-start; height: 320px; width: 500px; box-sizing: border-box; overflow: hidden; position: relative;">
+                    <header class="id-portrait-header" style="height: ${execHdrH}px; flex: 0 0 ${execHdrH}px; display: flex; align-items: center; gap: 10px; padding: 6px 14px; background: ${navyColor}; color: ${headerTextColor}; z-index: 2;">
+                        <div style="width: ${execBrandColW}px; height: 100%; flex: 0 0 ${execBrandColW}px; display: flex; align-items: center; justify-content: center; border-right: 1px solid ${execHeaderDivider}; padding-right: 8px;">
+                            <div class="id-portrait-logo" style="width: ${execLogoDim}px; height: ${execLogoDim}px; display: flex; align-items: center; justify-content: center;">${logoHtml}</div>
+                        </div>
+                        <div style="flex: 1; min-width: 0;">
+                            <h1 class="id-portrait-title" style="margin: 0; font-family: ${execFont}; font-size: ${headerFontSize}px; font-weight: 800; letter-spacing: 0.25px; line-height: 1.1; color: ${headerTextColor}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase;">${execEsc(execHeaderText)}</h1>
+                            ${execTagline ? `<div style="margin-top: 2px; color: ${headerSubtextColor}; font-size: 5.8px; letter-spacing: 1.1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${execTagline}</div>` : ''}
+                            <p class="id-portrait-subtitle" style="margin: 2px 0 0 0; font-family: ${execFont}; color: ${headerSubtextColor}; font-size: ${Math.max(5.5, Math.min(headerFontSize * 0.44, 6.8))}px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${execEsc(execSubText)}</p>
+                        </div>
+                        <div style="min-width: 68px; max-width: 96px; align-self: stretch; display: flex; align-items: center; justify-content: center; padding-left: 8px; border-left: 1px solid ${execHeaderDivider}; text-align: center; font-size: 9.5px; line-height: 1.2; font-weight: 800; letter-spacing: 0.45px; color: ${headerTextColor}; text-transform: uppercase; flex-shrink: 0;">
+                            ${execEsc(titleLine1)}${titleLine2 ? `<br>${execEsc(titleLine2)}` : ''}
+                        </div>
+                    </header>
+                    <main style="flex: 1 1 auto; min-height: 0; position: relative; display: grid; grid-template-columns: ${execLeftW}px minmax(0, 1fr) ${execRightW}px; gap: 11px; padding: 10px 14px 4px; overflow: hidden;">
+                        <section style="z-index: 1; display: flex; flex-direction: column; align-items: center; min-width: 0;">
+                            ${showPhoto ? `<div class="id-portrait-photo-box" style="${execPhotoShapeStyle}">${photoHtml}</div>` : ''}
+                            ${barcodePosition === 'bottom-left' ? execBarcodeBlock : execSigBlock}
+                        </section>
+                        <section style="z-index: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-start;">
+                            <div style="margin-bottom: 5px;">
+                                ${nameBlockHtml}
+                                ${showDesignation ? `<h3 class="id-portrait-designation" style="margin: 2px 0 0 0; color: ${execNavyInk}; font-size: ${designationFontSize}px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase;">${cleanTextVal(emp.designation)}</h3>` : ''}
+                                <div style="width: 40px; height: 2px; margin-top: 4px; border-radius: 3px; background: ${execAccent};"></div>
+                            </div>
+                            <table class="id-portrait-table vsa-exec-table" style="width: 100%; border-collapse: collapse; table-layout: fixed;">
+                                ${execRowsHtml}
+                            </table>
+                            ${barcodePosition === 'bottom-center' && showBarcode ? `<div style="width: 100%; display: flex; flex-direction: column; align-items: center; margin-top: auto; padding-top: 2px;">${getBarcodeHtml('140px', '18px')}<div class="vsa-exec-barcode-label">${execEsc(emp.id || '')}</div></div>` : ''}
+                        </section>
+                        <aside style="z-index: 1; display: flex; flex-direction: column; align-items: center; padding-left: 9px; border-left: 0.75px solid ${isBgDark ? 'rgba(255,255,255,0.22)' : '#b8c2ce'}; min-width: 0;">
+                            ${showQrCode ? `${getQrHtml(execQrDim)}<div class="vsa-exec-scan">Scan to Verify</div>` : ''}
+                            ${barcodePosition === 'bottom-right' ? execBarcodeBlock : (barcodePosition === 'bottom-left' ? execSigBlock : '')}
+                            <div class="vsa-exec-return">VSA property.<br>Return to: ${execEsc(execReturnShort)}</div>
+                        </aside>
+                        <div aria-hidden="true" style="position: absolute; left: ${execLeftW + 8}px; right: ${execRightW + 10}px; bottom: 0; height: 52px; opacity: ${isBgDark ? '0.10' : '0.17'}; pointer-events: none; z-index: 0;">
+                            <svg viewBox="0 0 700 110" preserveAspectRatio="none" style="width: 100%; height: 100%; display: block;"><path d="M0 105 L90 44 132 72 205 14 268 76 340 4 405 75 470 32 525 78 590 20 700 105Z" fill="#8295aa"/><path d="M90 44L109 58 132 72 205 14 229 44 213 38 205 27 192 44 177 38 151 66 132 58 118 63Z M340 4L369 49 350 37 340 19 325 42 310 34 282 71 268 64Z M590 20L615 58 598 47 590 31 578 51 560 44 525 78 512 70Z" fill="#ffffff"/></svg>
+                        </div>
+                    </main>
+                    <footer style="height: 36px; flex: 0 0 36px; z-index: 2; display: grid; grid-template-columns: 1.15fr 0.85fr 1.1fr; align-items: center; padding: 0 14px; border-top: 0.75px solid ${execLineColor}; background: ${execSoftBg};">
+                        <div class="vsa-exec-footitem"><span class="vsa-exec-footicon"><svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><polyline points="20 6 9 17 4 12"/></svg></span><span style="min-width:0; overflow:hidden; text-overflow:ellipsis;">This card is the property of<br><b>${execEsc(execHeaderText)}</b></span></div>
+                        <div class="vsa-exec-footitem"><span class="vsa-exec-footicon"><svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="7" y1="10" x2="17" y2="10"/></svg></span><span>Valid only for official duties.</span></div>
+                        <div class="vsa-exec-footitem"><span class="vsa-exec-footicon"><svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg></span><span style="min-width:0; overflow:hidden; text-overflow:ellipsis;">If found, please return to<br><b>${execEsc(execReturnShort)}</b></span></div>
+                    </footer>
+                </div>
+            </div>`;
+        }
+
         // Classic Fallback (Horizontal)
         return `
         <div class="visual-id-card-render-wrapper" style="display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; align-items: center; width: 100%;">
@@ -4248,6 +4372,121 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                             </div>
                         </div>` : ''}
                     </div>
+                </div>
+            </div>`;
+        }
+
+        if (cardTheme === 'executive-navy') {
+            const execEsc = (s) => (typeof escapeHtml === 'function')
+                ? escapeHtml(String(s ?? ''))
+                : String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            const navyColor = template.headerBgColor || '#10243b';
+            const execAccent = template.accentColor || '#c9282d';
+            const execFont = template.font || "Arial, Helvetica, sans-serif";
+            const execHeaderText = template.headerText || 'VALLEY SECURITY SERVICE AGENCY';
+            const execSubText = template.subheaderText || 'NATH COMPLEX, SHAHEED GUNJ, SRINAGAR – 190001, J&K | +91 78893 11608';
+            const execTagline = /valley\s+security/i.test(execHeaderText) ? '24×7 PROTECTION • INTEGRATED SECURITY' : '';
+            const rawAddrPart = String(execSubText).split('|')[0].trim();
+            const execReturnShort = rawAddrPart
+                ? (rawAddrPart.length <= 30 ? rawAddrPart : (rawAddrPart.split(',').length >= 3 ? rawAddrPart.split(',').slice(1, 3).join(',').trim() : rawAddrPart.slice(0, 28).trim() + '…'))
+                : 'VSA Office, Srinagar';
+            const execHeaderDivider = isLightHeader ? 'rgba(15,23,42,0.28)' : 'rgba(255,255,255,0.34)';
+            const execNavyInk = isBgDark ? '#e2e8f0' : navyColor;
+            const execIconBg = isBgDark ? 'rgba(255,255,255,0.12)' : '#e9eef3';
+            const execLineColor = isBgDark ? 'rgba(255,255,255,0.18)' : '#d8dee6';
+            const execSoftBg = isBgDark ? 'rgba(255,255,255,0.06)' : '#f3f6f9';
+            const execFootDivider = isBgDark ? 'rgba(255,255,255,0.18)' : '#c5ced8';
+            const execBorderCol = isLightHeader ? '#94a3b8' : navyColor;
+            const execHdrH = Math.max(56, Math.min(96, headerHeight || 70));
+            const execLogoDim = Math.max(24, Math.min(logoSize || 38, execHdrH - 14, 48));
+            const execQrDim = Math.max(35, Math.min(qrSize || 62, 76));
+            const execPhotoShapeStyle = photoShape === 'circle'
+                ? `width: ${Math.min(photoWidth || 96, 98)}px; height: ${Math.min(photoHeight || 96, 98)}px; border-radius: 50%; overflow: hidden; border: 3px solid #ffffff; outline: 2.5px solid ${execAccent}; box-shadow: 0 3px 10px rgba(0,0,0,0.2); flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #e9edf1; margin-top: ${Math.max(-6, Math.min(photoTopOffset, 10))}px;`
+                : `width: ${Math.min(photoWidth || 96, 108)}px; height: ${Math.min(photoHeight || 108, 108)}px; border-radius: ${photoShape === 'squircle' ? '10px' : '4px'}; overflow: hidden; border: 1.5px solid #aeb9c6; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #e9edf1; margin-top: ${Math.max(-6, Math.min(photoTopOffset, 10))}px;`;
+            const execIconSvgs = {
+                empid: '<svg width="8.5" height="8.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="7" y1="10" x2="17" y2="10"/><line x1="7" y1="14" x2="13" y2="14"/></svg>',
+                father: '<svg width="8.5" height="8.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="8" r="4"/><path d="M5 20c0-4 3.2-6 7-6s7 2 7 6"/></svg>',
+                department: '<svg width="8.5" height="8.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="4" y="3" width="16" height="18" rx="1.5"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/></svg>',
+                blood: '<svg width="8.5" height="8.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2.5C12 2.5 6 9.5 6 14a6 6 0 0 0 12 0c0-4.5-6-11.5-6-11.5z"/></svg>',
+                validity: '<svg width="8.5" height="8.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="5" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/></svg>',
+                address: '<svg width="8.5" height="8.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10z"/><circle cx="12" cy="11" r="2.2"/></svg>',
+                phone: '<svg width="8.5" height="8.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2A19.79 19.79 0 0 1 3.09 5.18 2 2 0 0 1 5.11 3h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L9.1 10.9a16 16 0 0 0 4 4l1.26-1.26a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>',
+                email: '<svg width="8.5" height="8.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="5" width="18" height="14" rx="2"/><polyline points="3,7 12,13 21,7"/></svg>'
+            };
+            const execLblW = typeof template.labelWidth === 'number' ? Math.max(10, Math.min(85, template.labelWidth)) : 30;
+            const execSpacing = numVal(template.labelValueSpacing, 5);
+            const execRowPad = Math.min(numVal(template.rowPadding, 3), 3);
+            const makeExecRow = (key, label, value, wrap = false) => {
+                if (!value || value === '-') return '';
+                const valFs = wrap ? Math.max(6.2, detailsFontSize - 0.5) : detailsFontSize;
+                return `<tr>
+                    <td style="width: 19px; padding: ${execRowPad}px 0; vertical-align: middle;"><span class="vsa-exec-icon" style="width:14px;height:14px;">${execIconSvgs[key] || execIconSvgs.empid}</span></td>
+                    <td style="width: ${execLblW}%; font-size: ${detailsFontSize}px; font-weight: 700; color: ${labelColor}; padding: ${execRowPad}px 0; white-space: nowrap; text-transform: uppercase; letter-spacing: 0.15px; vertical-align: middle; line-height: 1.12;">${execEsc(label)}</td>
+                    <td style="width: 6px; font-size: ${detailsFontSize}px; font-weight: 700; color: ${labelColor}; text-align: center; padding: ${execRowPad}px 0; vertical-align: middle;">:</td>
+                    <td class="id-table-value" style="font-size: ${valFs}px; font-weight: 700; color: ${valueColor}; padding: ${execRowPad}px 0 ${execRowPad}px ${execSpacing}px; text-align: left; vertical-align: middle; line-height: 1.12; ${wrap ? 'white-space: normal; overflow-wrap: anywhere;' : 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'}">${execEsc(value)}</td>
+                </tr>`;
+            };
+            let execRowsHtml = '';
+            finalOrder.forEach(key => {
+                if (key === 'empid' && showEmpId) execRowsHtml += makeExecRow('empid', 'STAFF ID', cleanTextVal(emp.id, false));
+                else if (key === 'father' && showFather) execRowsHtml += makeExecRow('father', emp.relationType || 'FATHER', cleanTextVal(emp.fatherName || '-'));
+                else if (key === 'department' && showDepartment) execRowsHtml += makeExecRow('department', 'DEPT', cleanTextVal(emp.department || '-'), true);
+                else if (key === 'blood' && showBlood) execRowsHtml += makeExecRow('blood', 'BLOOD', cleanTextVal(emp.bloodGroup || '-'));
+                else if (key === 'validity' && showValidity) execRowsHtml += makeExecRow('validity', 'VALIDITY', validityStr);
+                else if (key === 'address' && showAddress) execRowsHtml += makeExecRow('address', 'ADDRESS', cleanTextVal(emp.currentAddress || emp.permanentAddress || '-'), true);
+                else if (key === 'phone' && showPhone) execRowsHtml += makeExecRow('phone', 'CONTACT', cleanTextVal(emp.mobile || '-'));
+                else if (key === 'email' && showEmail) execRowsHtml += makeExecRow('email', 'EMAIL', emp.email || '-', true);
+            });
+            const execSigBlock = showSignature ? `
+                <div style="width: 92px; text-align: center; color: var(--vsa-navy-ink);">
+                    <div style="height: 22px; width: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden;">${sigHtml}</div>
+                    <div style="border-top: 0.75px solid ${isBgDark ? 'rgba(255,255,255,0.4)' : '#77879a'}; margin-top: 2px; padding-top: 2px; font-size: 4.8px; font-weight: 700; letter-spacing: 0.35px; text-transform: uppercase;">Authorised Signature</div>
+                </div>` : '';
+            const execBarcodeBlock = showBarcode ? `
+                <div style="display: flex; flex-direction: column; align-items: center;">
+                    ${getBarcodeHtml('102px', '22px')}
+                    <div class="vsa-exec-barcode-label">${execEsc(emp.id || '')}</div>
+                </div>` : '';
+            return `
+            <div class="visual-id-card-render-wrapper" style="display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; align-items: center; width: 100%;">
+                <div class="id-card-portrait visual-id-card-render theme-executive-navy" style="--vsa-navy:${navyColor}; --vsa-navy-ink:${execNavyInk}; --vsa-accent:${execAccent}; --vsa-ink:${valueColor}; --vsa-muted:${labelColor}; --vsa-line:${execLineColor}; --vsa-soft:${execSoftBg}; --vsa-icon-bg:${execIconBg}; --vsa-foot-divider:${execFootDivider}; font-family: ${execFont}; background-color: #ffffff; ${bgStyle} border: 1.5px solid ${execBorderCol}; border-radius: 12px; display: flex; flex-direction: column; justify-content: flex-start; height: 500px; width: 320px; box-sizing: border-box; overflow: hidden; position: relative;">
+                    <header class="id-portrait-header" style="height: ${execHdrH}px; flex: 0 0 ${execHdrH}px; display: flex; align-items: center; gap: 7px; padding: 6px 10px; background: ${navyColor}; color: ${headerTextColor}; z-index: 2;">
+                        <div style="width: ${Math.max(36, execLogoDim + 8)}px; height: 100%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-right: 1px solid ${execHeaderDivider}; padding-right: 6px;">
+                            <div class="id-portrait-logo" style="width: ${execLogoDim}px; height: ${execLogoDim}px; display: flex; align-items: center; justify-content: center;">${logoHtml}</div>
+                        </div>
+                        <div style="flex: 1; min-width: 0;">
+                            <h1 class="id-portrait-title" style="margin: 0; font-family: ${execFont}; font-size: ${Math.min(headerFontSize, 13)}px; font-weight: 800; line-height: 1.1; color: ${headerTextColor}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase;">${execEsc(execHeaderText)}</h1>
+                            ${execTagline ? `<div style="margin-top: 1.5px; color: ${headerSubtextColor}; font-size: 4.8px; letter-spacing: 0.7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${execTagline}</div>` : ''}
+                            <p class="id-portrait-subtitle" style="margin: 1.5px 0 0 0; font-family: ${execFont}; color: ${headerSubtextColor}; font-size: 4.8px; line-height: 1.2; white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;">${execEsc(execSubText)}</p>
+                        </div>
+                        <div style="min-width: 44px; max-width: 58px; align-self: stretch; display: flex; align-items: center; justify-content: center; padding-left: 6px; border-left: 1px solid ${execHeaderDivider}; text-align: center; font-size: 6.8px; line-height: 1.2; font-weight: 800; color: ${headerTextColor}; text-transform: uppercase; flex-shrink: 0;">
+                            ${execEsc(titleLine1)}${titleLine2 ? `<br>${execEsc(titleLine2)}` : ''}
+                        </div>
+                    </header>
+                    <main style="flex: 1 1 auto; min-height: 0; position: relative; display: flex; flex-direction: column; align-items: center; padding: 8px 14px 5px; overflow: hidden;">
+                        <div aria-hidden="true" style="position: absolute; left: 0; right: 0; bottom: 0; height: 48px; opacity: ${isBgDark ? '0.09' : '0.14'}; pointer-events: none; z-index: 0;">
+                            <svg viewBox="0 0 700 110" preserveAspectRatio="none" style="width: 100%; height: 100%; display: block;"><path d="M0 105 L90 44 132 72 205 14 268 76 340 4 405 75 470 32 525 78 590 20 700 105Z" fill="#8295aa"/><path d="M90 44L109 58 132 72 205 14 229 44 213 38 205 27 192 44 177 38 151 66 132 58 118 63Z M340 4L369 49 350 37 340 19 325 42 310 34 282 71 268 64Z M590 20L615 58 598 47 590 31 578 51 560 44 525 78 512 70Z" fill="#ffffff"/></svg>
+                        </div>
+                        ${showPhoto ? `<div class="id-portrait-photo-box" style="${execPhotoShapeStyle} z-index: 1;">${photoHtml}</div>` : ''}
+                        <div style="text-align: center; width: 100%; z-index: 1; margin: 5px 0 3px; display: flex; flex-direction: column; align-items: center;">
+                            ${nameBlockHtml}
+                            ${showDesignation ? `<h3 class="id-portrait-designation" style="margin: 1px 0 0 0; color: ${execNavyInk}; font-size: ${designationFontSize}px; font-weight: 700; letter-spacing: 1.1px; text-transform: uppercase;">${cleanTextVal(emp.designation)}</h3>` : ''}
+                            <div style="width: 44px; height: 2px; margin-top: 3px; border-radius: 3px; background: ${execAccent};"></div>
+                        </div>
+                        <div style="width: 100%; z-index: 1; flex: 1 1 auto; min-height: 0; overflow: hidden;">
+                            <table class="id-portrait-table vsa-exec-table" style="width: 100%; border-collapse: collapse; table-layout: fixed;">
+                                ${execRowsHtml}
+                            </table>
+                        </div>
+                        <div style="width: 100%; z-index: 1; margin-top: auto; padding-top: 4px; display: flex; align-items: flex-end; justify-content: space-between; gap: 8px;">
+                            ${showQrCode ? `<div style="display: flex; flex-direction: column; align-items: center; flex-shrink: 0;">${getQrHtml(execQrDim)}<div class="vsa-exec-scan" style="margin-bottom: 0;">Scan to Verify</div></div>` : ''}
+                            ${barcodePosition === 'bottom-center' ? `<div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:3px;">${execSigBlock}${execBarcodeBlock}</div>` : `${execSigBlock}${execBarcodeBlock}`}
+                        </div>
+                    </main>
+                    <footer style="height: 38px; flex: 0 0 38px; z-index: 2; display: grid; grid-template-columns: 1fr 1fr; align-items: center; padding: 0 10px; border-top: 0.75px solid ${execLineColor}; background: ${execSoftBg};">
+                        <div class="vsa-exec-footitem" style="font-size: 5.2px; line-height: 1.2;"><span class="vsa-exec-footicon"><svg width="7.5" height="7.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><polyline points="20 6 9 17 4 12"/></svg></span><span style="min-width:0; white-space:normal;">Property of<br><b>${execEsc(execHeaderText)}</b></span></div>
+                        <div class="vsa-exec-footitem" style="font-size: 5.2px; line-height: 1.2;"><span class="vsa-exec-footicon"><svg width="7.5" height="7.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg></span><span style="min-width:0; white-space:normal;">If found, return to<br><b>${execEsc(execReturnShort)}</b></span></div>
+                    </footer>
                 </div>
             </div>`;
         }
@@ -18539,6 +18778,55 @@ const MASTER_CLONE_PRESETS = {
             validity: true
         },
         fieldOrder: ['empid', 'father', 'department', 'blood', 'validity', 'address', 'phone', 'email']
+    },
+    'executive-navy': {
+        name: 'Executive Navy Split',
+        cardTitle: 'SECURITY ID CARD',
+        layout: 'horizontal',
+        cardTheme: 'executive-navy',
+        photoShape: 'squircle',
+        nameStyle: 'clean',
+        barcodePosition: 'bottom-right',
+        font: "'Plus Jakarta Sans', sans-serif",
+        backgroundColor: '#ffffff',
+        headerBgColor: '#10243b',
+        accentColor: '#c9282d',
+        labelColor: '#566171',
+        valueColor: '#172235',
+        headerText: 'VALLEY SECURITY SERVICE AGENCY',
+        subheaderText: 'NATH COMPLEX, SHAHEED GUNJ, SRINAGAR – 190001, J&K | +91 78893 11608',
+        logoSize: 44,
+        headerHeight: 62,
+        headerFontSize: 15,
+        photoWidth: 105,
+        photoHeight: 134,
+        photoTopOffset: 0,
+        qrSize: 80,
+        detailsFontSize: 9,
+        nameFontSize: 17,
+        designationFontSize: 9,
+        rowPadding: 4,
+        labelWidth: 32,
+        labelValueSpacing: 5,
+        logo: 'preset-vsa-logo',
+        signature: 'preset-vsa-sig',
+        fields: {
+            photo: true,
+            name: true,
+            designation: true,
+            department: true,
+            empid: true,
+            father: true,
+            phone: true,
+            email: false,
+            blood: false,
+            address: true,
+            signature: true,
+            qrcode: true,
+            barcode: true,
+            validity: false
+        },
+        fieldOrder: ['empid', 'father', 'department', 'address', 'phone', 'blood', 'validity', 'email']
     }
 };
 

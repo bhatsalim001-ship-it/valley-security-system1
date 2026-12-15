@@ -4772,12 +4772,14 @@ input[type="checkbox"].directory-select-item:checked::after {
 .visual-id-card-render.theme-organic-wave,
 .visual-id-card-render.theme-geometric-tech,
 .visual-id-card-render.theme-modern-pill,
-.visual-id-card-render.theme-creative-social {
+.visual-id-card-render.theme-creative-social,
+.visual-id-card-render.theme-executive-navy {
     padding: 0 !important;
 }
 
 .visual-id-card-render.theme-organic-wave .id-portrait-header,
-.visual-id-card-render.theme-modern-pill .id-portrait-header {
+.visual-id-card-render.theme-modern-pill .id-portrait-header,
+.visual-id-card-render.theme-executive-navy .id-portrait-header {
     border-bottom: none !important;
     margin-bottom: 0 !important;
 }
@@ -4785,6 +4787,109 @@ input[type="checkbox"].directory-select-item:checked::after {
 .visual-id-card-render.theme-geometric-tech .id-portrait-header,
 .visual-id-card-render.theme-creative-social .id-portrait-header {
     margin-bottom: 0 !important;
+}
+
+/* Executive Navy Split Theme (scoped; zero bleed into other themes) */
+.theme-executive-navy,
+.theme-executive-navy *,
+.theme-executive-navy *::before,
+.theme-executive-navy *::after {
+    box-sizing: border-box;
+}
+.theme-executive-navy .id-portrait-table.vsa-exec-table tr {
+    border-bottom: 0.75px solid var(--vsa-line, #d8dee6) !important;
+}
+.theme-executive-navy .id-portrait-table.vsa-exec-table tr:last-child {
+    border-bottom: none !important;
+}
+.theme-executive-navy .id-portrait-table.vsa-exec-table td.id-table-value {
+    width: auto !important;
+}
+.theme-executive-navy .id-portrait-qr {
+    margin-top: 0 !important;
+    padding: 3px !important;
+    border: 1px solid #cbd4df !important;
+    border-radius: 6px !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    box-sizing: border-box !important;
+    flex-shrink: 0 !important;
+}
+.theme-executive-navy .qr-canvas {
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    display: block !important;
+}
+.theme-executive-navy .vsa-exec-icon {
+    width: 15px;
+    height: 15px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+    background: var(--vsa-icon-bg, #e9eef3);
+    color: var(--vsa-navy, #10243b);
+    flex-shrink: 0;
+}
+.theme-executive-navy .vsa-exec-footitem {
+    min-height: 20px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 7px;
+    border-right: 0.75px solid var(--vsa-foot-divider, #c5ced8);
+    font-size: 5.8px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--vsa-ink, #172235);
+    min-width: 0;
+}
+.theme-executive-navy .vsa-exec-footitem:first-child { padding-left: 0; }
+.theme-executive-navy .vsa-exec-footitem:last-child { padding-right: 0; border-right: 0; }
+.theme-executive-navy .vsa-exec-footicon {
+    width: 14px;
+    height: 14px;
+    flex: 0 0 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--vsa-navy-ink, #10243b);
+    border-radius: 3.5px;
+    color: var(--vsa-navy-ink, #10243b);
+}
+.theme-executive-navy .vsa-exec-scan {
+    margin: 4px 0 6px;
+    color: var(--vsa-navy-ink, #10243b);
+    font-size: 5px;
+    font-weight: 800;
+    letter-spacing: 0.9px;
+    text-align: center;
+    text-transform: uppercase;
+}
+.theme-executive-navy .vsa-exec-barcode-label {
+    margin-top: 1.5px;
+    color: var(--vsa-navy-ink, #10243b);
+    font-size: 6px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    text-align: center;
+}
+.theme-executive-navy .vsa-exec-return {
+    width: 100%;
+    margin-top: 5px;
+    padding: 3.5px 4px;
+    border: 0.75px solid var(--vsa-line, #e0e5eb);
+    border-radius: 4px;
+    color: var(--vsa-muted, #596575);
+    font-size: 4.9px;
+    line-height: 1.35;
+    text-align: center;
+    overflow-wrap: break-word;
 }
 
 

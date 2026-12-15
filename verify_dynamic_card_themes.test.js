@@ -246,6 +246,84 @@ it('contrast enforcement prevents dark-on-dark unreadable text when dark colors 
     assert(html.includes('color: #0f172a'), 'Value color should be automatically protected to dark #0f172a on light background');
 });
 
+it('index.html contains executive-navy theme option and 1-click preset', () => {
+    assert(indexHtml.includes('value="executive-navy"'), 'Missing executive-navy option');
+    assert(indexHtml.includes('data-clone="executive-navy"'), 'Missing executive-navy clone preset button');
+});
+
+it('executes generateIdCardHtml for Horizontal Executive Navy Split with customization & real QR/barcode', () => {
+    const tpl = {
+        ...baseTemplate,
+        layout: 'horizontal',
+        cardTheme: 'executive-navy',
+        cardTitle: 'SECURITY ID CARD',
+        photoShape: 'squircle',
+        barcodePosition: 'bottom-right',
+        headerBgColor: '#10243b',
+        accentColor: '#c9282d',
+        backgroundColor: '#fefefe',
+        labelColor: '#566171',
+        valueColor: '#172235',
+        headerHeight: 62,
+        logoSize: 44,
+        headerFontSize: 15,
+        photoWidth: 105,
+        photoHeight: 134,
+        qrSize: 79,
+        detailsFontSize: 9,
+        rowPadding: 0,
+        labelWidth: 77,
+        labelValueSpacing: 0,
+        fields: {
+            photo: true, name: true, designation: true, department: true, empid: true,
+            father: true, phone: true, email: false, blood: false, address: true,
+            signature: true, qrcode: true, barcode: true, validity: false
+        },
+        fieldOrder: ['empid', 'father', 'department', 'address', 'phone', 'blood', 'validity', 'email']
+    };
+    const html = generateIdCardHtml(mockEmp, tpl);
+    assert(html.includes('theme-executive-navy'), 'Missing theme-executive-navy class');
+    assert(html.includes('id-card-horizontal'), 'Missing horizontal card class');
+    assert(html.includes('width: 500px'), 'Horizontal width must be 500px');
+    assert(html.includes('height: 320px'), 'Horizontal height must be 320px');
+    assert(html.includes('background-color: #fefefe'), 'Custom backgroundColor not applied');
+    assert(html.includes('background: #10243b'), 'Custom navy headerBgColor not applied');
+    assert(html.includes('background: #c9282d'), 'Custom accentColor bar not applied');
+    assert(html.includes('width: 77%'), 'Custom labelWidth 77% not applied');
+    assert(html.includes('padding: 0px 0 0px 0px'), '0px rowPadding / labelValueSpacing not preserved');
+    assert(html.includes('Shaheed Gunj Srinagar'), 'Address field missing');
+    assert(html.includes('verification.html?id=VSA-1001&token=token-abc-123'), 'Real QR verification URL missing');
+    assert(html.includes('qr-canvas-rendered'), 'Missing real QRious canvas class');
+    assert(html.includes('barcode-canvas-rendered'), 'Missing real JsBarcode canvas class');
+    assert(html.includes('data-barcode-type="CODE128"'), 'Barcode must use CODE128');
+    assert(!html.includes('salim@valleysecurity.in'), 'Hidden email field should not render');
+    assert(!html.includes('>O+<'), 'Hidden blood group should not render');
+    assert(html.includes('Scan to Verify'), 'Missing Scan to Verify label');
+    assert(html.includes('Authorised Signature'), 'Missing Authorised Signature label');
+});
+
+it('executes generateIdCardHtml for Vertical Executive Navy Split without distortion', () => {
+    const tpl = {
+        ...baseTemplate,
+        layout: 'vertical',
+        cardTheme: 'executive-navy',
+        photoShape: 'circle',
+        headerBgColor: '#123456',
+        accentColor: '#aa2233',
+        backgroundColor: '#111827',
+        fields: { ...baseTemplate.fields, email: false, blood: false, validity: false, signature: false }
+    };
+    const html = generateIdCardHtml(mockEmp, tpl);
+    assert(html.includes('theme-executive-navy'), 'Missing theme-executive-navy class');
+    assert(html.includes('id-card-portrait'), 'Missing id-card-portrait class');
+    assert(html.includes('width: 320px'), 'Vertical width must be 320px');
+    assert(html.includes('height: 500px'), 'Vertical height must be 500px');
+    assert(html.includes('border-radius: 50%'), 'Circle photo shape not honored');
+    assert(html.includes('background-color: #111827'), 'Dark background not applied');
+    assert(html.includes('color: #ffffff'), 'Dark background contrast enforcement failed');
+    assert(!html.includes('Authorised Signature'), 'Hidden signature toggle not honored');
+});
+
 console.log('\n======================================================');
 console.log(`TEST RESULTS: ${passCount} passed, ${failCount} failed`);
 console.log('======================================================');

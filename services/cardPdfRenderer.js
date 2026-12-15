@@ -640,6 +640,25 @@ async function renderCardFace(doc, {
         break;
       }
 
+      case 'svg-mountains': {
+        const op = p.opacity !== undefined ? Number(p.opacity) : 0.17;
+        const mx = (vx) => box.x + (vx / 700) * box.width;
+        const my = (vy) => box.y + (vy / 110) * box.height;
+        doc.save().fillOpacity(op);
+        doc.moveTo(mx(0), my(105)).lineTo(mx(90), my(44)).lineTo(mx(132), my(72)).lineTo(mx(205), my(14))
+          .lineTo(mx(268), my(76)).lineTo(mx(340), my(4)).lineTo(mx(405), my(75)).lineTo(mx(470), my(32))
+          .lineTo(mx(525), my(78)).lineTo(mx(590), my(20)).lineTo(mx(700), my(105)).closePath().fill('#8295aa');
+        doc.moveTo(mx(90), my(44)).lineTo(mx(109), my(58)).lineTo(mx(132), my(72)).lineTo(mx(205), my(14))
+          .lineTo(mx(229), my(44)).lineTo(mx(213), my(38)).lineTo(mx(205), my(27)).lineTo(mx(192), my(44))
+          .lineTo(mx(177), my(38)).lineTo(mx(151), my(66)).lineTo(mx(132), my(58)).lineTo(mx(118), my(63)).closePath().fill('#ffffff');
+        doc.moveTo(mx(340), my(4)).lineTo(mx(369), my(49)).lineTo(mx(350), my(37)).lineTo(mx(340), my(19))
+          .lineTo(mx(325), my(42)).lineTo(mx(310), my(34)).lineTo(mx(282), my(71)).lineTo(mx(268), my(64)).closePath().fill('#ffffff');
+        doc.moveTo(mx(590), my(20)).lineTo(mx(615), my(58)).lineTo(mx(598), my(47)).lineTo(mx(590), my(31))
+          .lineTo(mx(578), my(51)).lineTo(mx(560), my(44)).lineTo(mx(525), my(78)).lineTo(mx(512), my(70)).closePath().fill('#ffffff');
+        doc.restore();
+        break;
+      }
+
       case 'shape': {
         const fill = parseHexColor(p.fill, headerBgColor);
         const bw = Number(p.borderWidth || 0) * box.scaleFont;
@@ -750,9 +769,10 @@ async function renderCardFace(doc, {
       }
 
       case 'agency-logo': {
-        if (logoBuf) {
+        const resolvedLogo = logoBuf || (p.logoPreset === 'preset-vsa-logo' ? loadLocalPublicImage('vsa-logo.png') : null);
+        if (resolvedLogo) {
           try {
-            doc.image(logoBuf, box.x, box.y, { fit: [box.width, box.height], align: 'center', valign: 'center' });
+            doc.image(resolvedLogo, box.x, box.y, { fit: [box.width, box.height], align: 'center', valign: 'center' });
           } catch (_) {}
         }
         break;
@@ -829,9 +849,10 @@ async function renderCardFace(doc, {
         drawFittedText(doc, label, box, {
           font: 'Helvetica-Bold',
           preferredPt: Number(p.fontSize || 10) * box.scaleFont,
-          minPt: 5.5,
+          minPt: 4.5,
           color: p.color || '#ffffff',
-          align: p.textAlign || 'center'
+          align: p.textAlign || 'center',
+          lineBreak: String(label).includes('\n')
         });
         break;
       }
@@ -841,10 +862,10 @@ async function renderCardFace(doc, {
         drawFittedText(doc, txt, box, {
           font: String(p.fontWeight || '') >= '600' || p.fontWeight === 'bold' ? 'Helvetica-Bold' : 'Helvetica',
           preferredPt: Number(p.fontSize || 10) * box.scaleFont,
-          minPt: 5,
+          minPt: 3.5,
           color: p.color || '#0f172a',
           align: p.textAlign || 'left',
-          lineBreak: true
+          lineBreak: p.lineBreak !== false
         });
         break;
       }
@@ -852,22 +873,41 @@ async function renderCardFace(doc, {
       case 'details-table': {
         const { expiryStr } = resolveCardValidityDates(emp, validityYears, issueDate);
         const relPrefix = emp.relationType === 'Husband' ? 'W/O' : (emp.relationType === 'Guardian' ? 'C/O' : 'S/O');
-        const rows = [
-          ['ID No.', emp.id || '-'],
-          [relPrefix, emp.fatherName || emp.guardianName || '-'],
-          ['Dept.', emp.department || '-'],
-          ['Phone', emp.mobile || '-'],
-          ['Blood', emp.bloodGroup || '-'],
-          ['Valid Upto', expiryStr]
-        ];
+        const tplFields = tpl.fields || {};
+        const addrVal = String(emp.currentAddress || emp.permanentAddress || '-').trim() || '-';
+        const rows = p.includeAddress
+          ? [
+              tplFields.empid !== false && tplFields.employeeId !== false ? ['STAFF ID', emp.id || '-'] : null,
+              tplFields.father !== false && tplFields.fatherName !== false ? [emp.relationType || 'FATHER', emp.fatherName || emp.guardianName || '-'] : null,
+              tplFields.department !== false ? ['DEPT', emp.department || '-'] : null,
+              tplFields.address !== false ? ['ADDRESS', addrVal] : null,
+              tplFields.phone !== false ? ['CONTACT', emp.mobile || '-'] : null,
+              tplFields.blood === true ? ['BLOOD', emp.bloodGroup || '-'] : null,
+              tplFields.validity === true ? ['VALIDITY', expiryStr] : null,
+              tplFields.email === true ? ['EMAIL', emp.email || '-'] : null
+            ].filter(Boolean)
+          : [
+              ['ID No.', emp.id || '-'],
+              [relPrefix, emp.fatherName || emp.guardianName || '-'],
+              ['Dept.', emp.department || '-'],
+              ['Phone', emp.mobile || '-'],
+              ['Blood', emp.bloodGroup || '-'],
+              ['Valid Upto', expiryStr]
+            ];
+        const safeRows = rows.length > 0 ? rows : [['ID No.', emp.id || '-']];
         const fontSize = Math.max(4.8, Number(p.fontSize || 9.5) * box.scaleFont);
-        const rowH = Math.min(fontSize * 1.45, box.height / rows.length);
+        const rowH = Math.min(fontSize * (p.includeAddress ? 2.15 : 1.45), box.height / safeRows.length);
         const labelW = Math.min(box.width * 0.42, Number(p.labelWidth || 70) * box.scaleX);
         const labelColor = parseHexColor(p.labelColor, '#475569');
         const valueColor = parseHexColor(p.valueColor, '#0f172a');
 
-        rows.forEach(([k, v], idx) => {
+        safeRows.forEach(([k, v], idx) => {
           const ry = box.y + idx * rowH;
+          if (p.includeAddress && idx < safeRows.length - 1) {
+            doc.save().lineWidth(0.35).strokeColor('#d8dee6')
+              .moveTo(box.x, ry + rowH - 2 * box.scaleY)
+              .lineTo(box.x + box.width, ry + rowH - 2 * box.scaleY).stroke().restore();
+          }
           doc.save().font('Helvetica-Bold').fontSize(fontSize).fillColor(labelColor);
           doc.text(`${k}:`, box.x, ry, { width: labelW, lineBreak: false, ellipsis: true });
           doc.font('Helvetica-Bold').fillColor(valueColor);
@@ -889,7 +929,8 @@ async function renderCardFace(doc, {
         const codeVal = resolveCardTokens(p.value || '{{emp_id}}', emp, validityYears, issueDate) || (emp.id || 'VSA-0000');
         drawVectorBarcode(doc, codeVal, box, {
           background: p.background || '#ffffff',
-          lineColor: p.lineColor || '#0f172a'
+          lineColor: p.lineColor || '#0f172a',
+          showLabel: p.showLabel !== false
         });
         break;
       }
@@ -914,10 +955,11 @@ async function renderCardFace(doc, {
         }
         drawFittedText(doc, label, { x: box.x, y: box.y + sigAreaH, width: box.width, height: 9 }, {
           font: 'Helvetica-Bold',
-          preferredPt: 5.5,
-          minPt: 4.5,
+          preferredPt: 4.4,
+          minPt: 3.4,
           color: '#334155',
-          align: 'center'
+          align: 'center',
+          lineBreak: false
         });
         break;
       }
@@ -932,7 +974,7 @@ async function renderCardFace(doc, {
 
   // Outer perimeter border matching UI border
   const borderWidthPt = isLuxBack ? 1.5 : Number(bg.borderWidth || 1.5) * 0.5;
-  const borderColor = isLuxBack ? '#dc2626' : accentColor;
+  const borderColor = isLuxBack ? '#dc2626' : (bg.borderColor ? parseHexColor(bg.borderColor, accentColor) : accentColor);
   doc.save().lineWidth(borderWidthPt).strokeColor(borderColor);
   doc.roundedRect(bleedPt, bleedPt, dims.widthPt, dims.heightPt, radius).stroke();
   doc.restore();
