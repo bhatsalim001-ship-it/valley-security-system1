@@ -469,6 +469,137 @@ it('lib/templates.js builds vsa-premium-red horizontal and vertical blueprints w
     assert(bp.horizontal.backElements.some(e => e.type === 'barcode'), 'Back side must preserve real barcode');
 });
 
+it('index.html exposes vsa-luxury-tri option without adding a duplicate clone preset', () => {
+    assert(indexHtml.includes('value="vsa-luxury-tri"'), 'Missing vsa-luxury-tri option');
+    assert(!indexHtml.includes('data-clone="vsa-luxury-tri"'), 'Must not add a new clone preset button for vsa-luxury-tri');
+    assert(appJs.includes("if (side === 'back' && typeof isLuxuryMountainBackTemplate === 'function'"), 'Missing luxury back fallback guard for classic callers');
+});
+
+it('executes generateIdCardHtml for Horizontal VSA Luxury Tri (3-column) with single QR, barcode, blush icons, and Title Case name', () => {
+    const refEmp = {
+        ...mockEmp,
+        id: 'VSA-1019',
+        name: 'Naziya Elyas',
+        designation: 'HR',
+        fatherName: 'Mohammad Elyas Darzi',
+        department: 'Valley Security Service Agency',
+        currentAddress: 'Gopalpora 191113',
+        mobile: '7889311608',
+        secureToken: 'tok-vsa-1019'
+    };
+    const tpl = {
+        ...baseTemplate,
+        id: 'tpl-default',
+        name: 'Standard Luxury Security Badge',
+        layout: 'horizontal',
+        cardTheme: 'vsa-luxury-tri',
+        cardTitle: 'SECURITY ID CARD',
+        headerText: 'VALLEY SECURITY AGENCY',
+        subheaderText: 'SHAHEEDGUNJ SRINAGAR  7889311608',
+        font: "'Playfair Display', serif",
+        headerBgColor: '#840000',
+        headerGradEnd: '#c40d0d',
+        accentColor: '#9f0e12',
+        borderColor: '#c90f12',
+        nameColor: '#0a1526',
+        designationColor: '#9f0e12',
+        labelColor: '#334155',
+        valueColor: '#0a1526',
+        dividerColor: '#d8dee6',
+        iconBgColor: '#fae8e8',
+        iconColor: '#9f0e12',
+        photoBorderColor: '#c8102e',
+        qrBorderColor: '#d5dbe3',
+        sigColor: '#c8102e',
+        borderRadius: 13,
+        borderWidth: 2,
+        photoBorderRadius: 9,
+        mountainOpacity: 90,
+        mountainVisible: true,
+        headerHeight: 66,
+        photoWidth: 100,
+        photoHeight: 118,
+        qrSize: 80,
+        detailsFontSize: 8.2,
+        nameFontSize: 21,
+        designationFontSize: 11,
+        rowPadding: 3.2,
+        labelWidth: 27,
+        labelValueSpacing: 5,
+        fields: {
+            photo: true, name: true, designation: true, department: true, empid: true,
+            father: true, phone: true, email: false, blood: false, address: true,
+            signature: true, qrcode: true, barcode: true, validity: false
+        },
+        fieldOrder: ['empid', 'father', 'department', 'address', 'phone', 'blood', 'validity', 'email']
+    };
+    const html = generateIdCardHtml(refEmp, tpl);
+    assert(html.includes('theme-vsa-luxury-tri'), 'Missing theme-vsa-luxury-tri class');
+    assert(html.includes('width:500px'), 'Horizontal width must be 500px');
+    assert(html.includes('height:320px'), 'Horizontal height must be 320px');
+    assert(html.includes('Naziya Elyas'), 'Missing Title Case employee name');
+    assert(html.includes('VSA-1019'), 'Missing staff ID');
+    assert(html.includes('Mohammad Elyas Darzi'), 'Missing father name');
+    assert(html.includes('Gopalpora 191113'), 'Missing address');
+    assert(html.includes('7889311608'), 'Missing contact number');
+    assert(html.includes('--vpr-icon-bg:#fae8e8'), 'Missing blush icon bg CSS var');
+    assert(html.includes('--vpr-qr-border:#d5dbe3'), 'Missing soft QR border CSS var');
+    assert(html.includes('kashmir-mountains-center.png'), 'Missing centered Kashmir mountains asset');
+    assert((html.match(/qr-canvas-rendered/g) || []).length === 1, 'Must render exactly 1 real QR code');
+    assert(html.includes('barcode-canvas-rendered'), 'Missing real CODE128 barcode on front');
+    assert(html.includes('VSA property —'), 'Missing return notice box');
+    assert(html.includes('verification.html?id=VSA-1019&token=tok-vsa-1019'), 'Real QR verification URL missing');
+});
+
+it('executes generateIdCardHtml for Vertical VSA Luxury Tri without header ellipsis truncation', () => {
+    const html = generateIdCardHtml(mockEmp, {
+        ...baseTemplate,
+        id: 'tpl-office',
+        name: 'office',
+        layout: 'vertical',
+        cardTheme: 'vsa-luxury-tri',
+        fields: { ...baseTemplate.fields, barcode: true, qrcode: true, signature: true, email: false }
+    });
+    assert(html.includes('id-card-portrait'), 'Vertical class missing');
+    assert(html.includes('theme-vsa-luxury-tri'), 'Vertical theme class missing');
+    assert(html.includes('width:320px'), 'Vertical width must be 320px');
+    assert(html.includes('height:500px'), 'Vertical height must be 500px');
+    assert(html.includes('white-space:normal;text-transform:uppercase;">VALLEY SECURITY AGENCY</h1>'), 'Vertical header must wrap cleanly without ellipsis');
+    assert(html.includes('kashmir-mountains-center.png'), 'Missing centered Kashmir mountains asset on vertical');
+    assert((html.match(/qr-canvas-rendered/g) || []).length === 1, 'Vertical must render exactly 1 real QR code');
+});
+
+it('lib/templates.js builds vsa-luxury-tri blueprints and preserves isLuxuryMountainBackTemplate strictly for tpl-default and tpl-office', () => {
+    const templatesLib = require('./lib/templates');
+    const bp = templatesLib.buildDefaultUnifiedLayouts({
+        id: 'tpl-default',
+        name: 'Standard Luxury Security Badge',
+        cardTheme: 'vsa-luxury-tri',
+        headerBgColor: '#840000',
+        headerGradEnd: '#c40d0d',
+        borderColor: '#c90f12',
+        iconBgColor: '#fae8e8',
+        iconColor: '#9f0e12',
+        qrBorderColor: '#d5dbe3',
+        mountainVisible: true,
+        mountainOpacity: 90,
+        fields: { photo: true, qrcode: true, barcode: true, signature: true }
+    });
+    const noticeBox = bp.horizontal.elements.find(e => e.id === 'lt-notice-box');
+    const noticeTxt = bp.horizontal.elements.find(e => e.id === 'lt-notice-txt');
+    assert(bp.horizontal.elements.some(e => e.type === 'vsa-red-wave-header'), 'Missing horizontal wave header');
+    assert(bp.horizontal.elements.some(e => e.type === 'image-layer' && e.properties.src === 'kashmir-mountains-center.png'), 'Missing centered mountains layer');
+    assert(bp.horizontal.elements.some(e => e.type === 'employee-name' && e.properties.preserveCase === true), 'Horizontal name must preserve case');
+    assert(bp.horizontal.elements.filter(e => e.type === 'qr-code').length === 1, 'Must have exactly 1 QR element');
+    assert(bp.horizontal.elements.some(e => e.type === 'barcode' && e.properties.showLabel === false), 'Must have real front barcode with custom ID label');
+    assert(noticeBox && noticeBox.height >= 40 && noticeTxt && noticeTxt.height >= 34, 'Notice box must fit all 3 lines in PDF');
+    assert(bp.vertical.elements.some(e => e.type === 'employee-name' && e.properties.preserveCase === true), 'Vertical name must preserve case');
+    assert.strictEqual(templatesLib.isLuxuryMountainBackTemplate({ id: 'tpl-default', name: 'Standard Luxury Security Badge' }), true);
+    assert.strictEqual(templatesLib.isLuxuryMountainBackTemplate({ id: 'tpl-office', name: 'office' }), true);
+    assert.strictEqual(templatesLib.isLuxuryMountainBackTemplate({ id: 'tpl-1781781482530', name: 'GUARDS' }), false);
+    assert.strictEqual(templatesLib.isLuxuryMountainBackTemplate({ id: 'tpl-vsa-premium-red-white', name: 'VSA PREMIUM RED & WHITE' }), false);
+});
+
 console.log('\n======================================================');
 console.log(`TEST RESULTS: ${passCount} passed, ${failCount} failed`);
 console.log('======================================================');

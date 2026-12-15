@@ -2988,6 +2988,11 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
         }
     }
 
+    if (side === 'back' && typeof isLuxuryMountainBackTemplate === 'function' && isLuxuryMountainBackTemplate(template) && typeof generateLuxuryMountainBackHtml === 'function') {
+        const backLayout = activeLayout || (orient === 'vertical' ? { width: 320, height: 500 } : { width: 500, height: 320 });
+        return generateLuxuryMountainBackHtml(emp, backLayout, template, validityYears, issueDate);
+    }
+
     // Helper to format date
     const formatDateDDMMYYYYLocal = (date) => {
         const d = String(date.getDate()).padStart(2, '0');
@@ -3897,6 +3902,176 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
             </div>`;
         }
 
+        if (cardTheme === 'vsa-luxury-tri') {
+            const ltEsc = (s) => (typeof escapeHtml === 'function')
+                ? escapeHtml(String(s ?? ''))
+                : String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            const ltHdrStart = template.headerBgColor || '#840000';
+            const ltHdrEnd = template.headerGradEnd || '#c40d0d';
+            const ltAccent = template.accentColor || '#9f0e12';
+            const ltBorder = template.borderColor || '#c90f12';
+            const ltBorderW = numVal(template.borderWidth, 2);
+            const ltRadius = numVal(template.borderRadius, 13);
+            const ltFont = template.font || "'Playfair Display', Georgia, 'Times New Roman', serif";
+            const ltNameCol = template.nameColor || (isBgDark ? '#ffffff' : '#0a1526');
+            const ltDesigCol = template.designationColor || ltAccent;
+            const ltLblCol = template.labelColor || (isBgDark ? '#cbd5e1' : '#334155');
+            const ltValCol = template.valueColor || (isBgDark ? '#ffffff' : '#0a1526');
+            const ltDivider = template.dividerColor || (isBgDark ? 'rgba(255,255,255,0.2)' : '#d8dee6');
+            const ltIconBg = template.iconBgColor || (isBgDark ? 'rgba(255,255,255,0.14)' : '#fae8e8');
+            const ltIconCol = template.iconColor || (isBgDark ? '#fecaca' : ltAccent);
+            const ltPhotoBorder = template.photoBorderColor || '#c8102e';
+            const ltPhotoRadius = numVal(template.photoBorderRadius, 9);
+            const ltQrBorder = template.qrBorderColor || '#d5dbe3';
+            const ltSigCol = template.sigColor || '#c8102e';
+            const ltShowMtn = template.mountainVisible !== false;
+            const ltMtnOpRaw = numVal(template.mountainOpacity, 90);
+            const ltMtnOpacity = Math.max(0, Math.min(1, ltMtnOpRaw > 1 ? ltMtnOpRaw / 100 : ltMtnOpRaw));
+            const ltMtnSrc = template.bgIllustration || '/img/kashmir-mountains-center.png';
+            const ltHdrH = Math.max(52, Math.min(90, headerHeight || 66));
+            const ltCurveL = ltHdrH + 14;
+            const ltCurveR = Math.max(40, ltHdrH - 16);
+            const ltLogoW = Math.max(36, Math.min(logoSize || 66, 72));
+            const ltLogoH = Math.max(36, Math.min(logoSize || 58, ltHdrH - 8));
+            const ltLogoHtml = template.logo === 'preset-vsa-logo'
+                ? `<img src="/img/vsa-logo.png" alt="Company Logo" crossorigin="anonymous" style="max-width:100%;max-height:100%;object-fit:contain;display:block;">`
+                : logoHtml;
+            const ltPhotoW = Math.max(66, Math.min(photoWidth || 100, 112));
+            const ltPhotoH = Math.max(76, Math.min(photoHeight || 118, 130));
+            const ltQrBox = Math.max(52, Math.min(qrSize || 80, 86));
+            const ltQrCanvasDim = Math.max(24, ltQrBox - 10);
+            const ltQrHtml = showQrCode ? `
+                <div class="id-portrait-qr" style="width:${ltQrBox}px;height:${ltQrBox}px;">
+                    <canvas class="qr-canvas qr-canvas-rendered" data-qr-val="${verificationUrl}" data-qr-size="${ltQrCanvasDim}" data-qr-level="M" data-qr-center="1" style="width:${ltQrCanvasDim}px;height:${ltQrCanvasDim}px;display:block;"></canvas>
+                </div>` : '';
+            const ltHeaderText = template.headerText || 'VALLEY SECURITY AGENCY';
+            const ltSubText = template.subheaderText || 'SHAHEEDGUNJ SRINAGAR  7889311608';
+            const ltRawName = String(emp.name || '').trim();
+            const ltEmpName = ltRawName === ltRawName.toUpperCase() && typeof toTitleCase === 'function' ? toTitleCase(ltRawName) : ltRawName;
+            let ltNameFs = Math.min(nameFontSize || 21, 23);
+            if (ltEmpName.length > 26) ltNameFs = Math.max(11, ltNameFs - 6);
+            else if (ltEmpName.length > 20) ltNameFs = Math.max(13, ltNameFs - 4);
+            else if (ltEmpName.length > 15) ltNameFs = Math.max(16, ltNameFs - 2);
+            const ltNameInner = nameStyle === 'banner'
+                ? `<div style="background:${ltAccent};color:#fff;padding:2px 10px;border-radius:9999px;display:inline-flex;max-width:100%;"><h2 class="id-portrait-name" style="margin:0;color:#fff;font-family:${ltFont};font-size:${ltNameFs}px;font-weight:800;line-height:1.08;">${ltEsc(ltEmpName)}</h2></div>`
+                : (nameStyle === 'boxed'
+                    ? `<div style="border:1.5px solid ${ltAccent};padding:2px 7px;border-radius:5px;display:inline-flex;max-width:100%;"><h2 class="id-portrait-name" style="margin:0;color:${ltNameCol};font-family:${ltFont};font-size:${ltNameFs}px;font-weight:800;line-height:1.08;">${ltEsc(ltEmpName)}</h2></div>`
+                    : `<h2 class="id-portrait-name" style="margin:0;color:${ltNameCol};font-family:${ltFont};font-size:${ltNameFs}px;font-weight:800;line-height:1.06;letter-spacing:0.15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${ltEsc(ltEmpName)}</h2>`);
+            const ltPhotoStyle = photoShape === 'circle'
+                ? `width:${Math.min(ltPhotoW, ltPhotoH)}px;height:${Math.min(ltPhotoW, ltPhotoH)}px;border-radius:50%;overflow:hidden;border:1.6px solid ${ltPhotoBorder};background:#f1f5f9;flex-shrink:0;margin-top:${Math.max(-8, Math.min(photoTopOffset, 12))}px;`
+                : `width:${ltPhotoW}px;height:${ltPhotoH}px;border-radius:${photoShape === 'standard' ? '4' : ltPhotoRadius}px;overflow:hidden;border:1.5px solid ${ltPhotoBorder};background:#f1f5f9;flex-shrink:0;margin-top:${Math.max(-8, Math.min(photoTopOffset, 12))}px;`;
+            const ltIconImg = (d, sz = 10) => `<img src="data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="${sz}" height="${sz}" viewBox="0 0 24 24"><path fill="${ltIconCol}" d="${d}"/></svg>`)}" width="${sz}" height="${sz}" alt="" style="display:block;width:100%;height:100%;">`;
+            const ltIcons = {
+                empid: ltIconImg('M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zM9 9a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm4 8H5v-1c0-1.3 2.7-2 4-2s4 .7 4 2v1zm6-3h-4v-2h4v2zm0-4h-4V8h4v2z'),
+                father: ltIconImg('M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z'),
+                department: ltIconImg('M12 2L2 7l10 5 10-5-10-5zm0 7.2L5.6 6 12 2.8 18.4 6 12 9.2zm0 3.3L4 8.5l-2 1 10 5 10-5-2-1-8 4zm0 4L4 12.5l-2 1 10 5 10-5-2-1-8 4z'),
+                address: ltIconImg('M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z'),
+                phone: ltIconImg('M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z'),
+                blood: ltIconImg('M12 2s-6 7.1-6 11.5a6 6 0 0 0 12 0C18 9.1 12 2 12 2z'),
+                validity: ltIconImg('M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V9h14v11z'),
+                email: ltIconImg('M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z')
+            };
+            const ltFmtVal = (raw, preserve = false) => {
+                const str = String(raw || '').trim();
+                if (!str || str === '-') return '-';
+                if (preserve) return str;
+                return str === str.toUpperCase() && typeof toTitleCase === 'function' ? toTitleCase(str) : str;
+            };
+            const ltEntries = [];
+            finalOrder.forEach(key => {
+                if (key === 'empid' && showEmpId) ltEntries.push(['empid', 'STAFF ID', String(emp.id || '-').trim(), true, false]);
+                else if (key === 'father' && showFather) ltEntries.push(['father', emp.relationType || 'FATHER', ltFmtVal(emp.fatherName), false, false]);
+                else if (key === 'department' && showDepartment) ltEntries.push(['department', 'DEPT', ltFmtVal(emp.department), false, true]);
+                else if (key === 'blood' && showBlood) ltEntries.push(['blood', 'BLOOD', String(emp.bloodGroup || '-').trim().toUpperCase(), true, false]);
+                else if (key === 'validity' && showValidity) ltEntries.push(['validity', 'VALIDITY', validityStr, true, false]);
+                else if (key === 'address' && showAddress) ltEntries.push(['address', 'ADDRESS', ltFmtVal(emp.currentAddress || emp.permanentAddress), false, true]);
+                else if (key === 'phone' && showPhone) ltEntries.push(['phone', 'CONTACT', String(emp.mobile || '-').trim(), true, false]);
+                else if (key === 'email' && showEmail) ltEntries.push(['email', 'EMAIL', String(emp.email || '-').trim(), true, true]);
+            });
+            const ltActive = ltEntries.filter(([, , val]) => val && val !== '-');
+            const ltDense = ltActive.length >= 6;
+            const ltRowPad = ltDense ? Math.min(numVal(template.rowPadding, 2), 1.8) : Math.min(numVal(template.rowPadding, 3.2), 4.5);
+            const ltBaseFs = Math.min(detailsFontSize || 8.2, 9.2);
+            const ltEffFs = ltDense ? Math.max(6.7, ltBaseFs - 0.8) : ltBaseFs;
+            const ltLblW = typeof template.labelWidth === 'number' ? Math.max(12, Math.min(85, template.labelWidth)) : 27;
+            const ltSpacing = Math.min(numVal(template.labelValueSpacing, 5), 14);
+            const ltIconDim = ltDense ? 13.5 : 16;
+            const ltRowsHtml = ltActive.map(([key, label, val, keepCase, wrap]) => {
+                const valFs = wrap && val.length > 28 ? Math.max(6.0, ltEffFs - 0.9) : (val.length > 24 ? Math.max(6.3, ltEffFs - 0.5) : ltEffFs);
+                return `<tr>
+                    <td style="width:${ltDense ? 18 : 21}px;padding:${ltRowPad}px 0;vertical-align:middle;"><span class="vpr-icon-box" style="width:${ltIconDim}px;height:${ltIconDim}px;padding:${ltDense ? 2.2 : 3}px;">${ltIcons[key] || ltIcons.empid}</span></td>
+                    <td style="width:${ltLblW}%;font-family:'Plus Jakarta Sans',Arial,sans-serif;font-size:${Math.max(6.2, ltEffFs - 0.7)}px;font-weight:700;color:${ltLblCol};padding:${ltRowPad}px 0;white-space:nowrap;text-transform:uppercase;letter-spacing:0.15px;vertical-align:middle;line-height:1.12;">${ltEsc(label)}</td>
+                    <td style="width:6px;font-size:${ltEffFs}px;font-weight:700;color:${ltLblCol};text-align:center;padding:${ltRowPad}px 0;vertical-align:middle;">:</td>
+                    <td class="id-table-value" style="font-family:'Plus Jakarta Sans',Arial,sans-serif;font-size:${valFs}px;font-weight:700;color:${ltValCol};padding:${ltRowPad}px 0 ${ltRowPad}px ${ltSpacing}px;text-align:left;vertical-align:middle;line-height:1.14;${wrap ? 'white-space:normal;overflow-wrap:anywhere;' : 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'}">${ltEsc(keepCase ? val : val)}</td>
+                </tr>`;
+            }).join('');
+            const ltSigBlock = showSignature ? `
+                <div style="width:${ltPhotoW}px;text-align:center;margin-top:auto;position:relative;z-index:2;">
+                    <div class="vpr-sig-img" style="height:28px;display:flex;align-items:center;justify-content:center;overflow:hidden;">${sigHtml}</div>
+                    <div style="border-top:1.1px solid ${ltSigCol};margin-top:1px;padding-top:2px;font-family:'Plus Jakarta Sans',Arial,sans-serif;font-size:5.7px;font-weight:800;letter-spacing:0.18px;color:${isBgDark ? '#e2e8f0' : '#0f172a'};text-transform:uppercase;white-space:nowrap;">Authorised Signature</div>
+                </div>` : '';
+            const ltSubBg = template.backgroundImage ? bgStyle : `background: linear-gradient(155deg, ${template.backgroundColor || '#ffffff'} 0%, ${template.backgroundColor || '#fafbfc'} 100%);`;
+            return `
+            <div class="visual-id-card-render-wrapper" style="display:flex;gap:20px;flex-wrap:wrap;justify-content:center;align-items:center;width:100%;">
+                <div class="id-card-horizontal visual-id-card-render theme-vsa-luxury-tri" style="--vpr-icon-bg:${ltIconBg};--vpr-icon-color:${ltIconCol};--vpr-divider:${ltDivider};--vpr-qr-border:${ltQrBorder};--vpr-panel-border:${isBgDark ? 'rgba(255,255,255,0.2)' : '#d5dbe3'};font-family:${ltFont};${ltSubBg}border:${ltBorderW}px solid ${ltBorder};border-radius:${ltRadius}px;display:flex;flex-direction:column;justify-content:flex-start;height:320px;width:500px;box-sizing:border-box;overflow:hidden;position:relative;">
+                    <svg viewBox="0 0 500 ${ltHdrH + 20}" preserveAspectRatio="none" style="position:absolute;top:0;left:0;width:100%;height:${ltHdrH + 20}px;pointer-events:none;z-index:1;">
+                        <defs>
+                            <linearGradient id="vltRedHdrGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                                <stop offset="0%" stop-color="${ltHdrStart}"/>
+                                <stop offset="50%" stop-color="${ltHdrEnd}"/>
+                                <stop offset="100%" stop-color="${ltHdrStart}"/>
+                            </linearGradient>
+                        </defs>
+                        <path d="M0,0 L500,0 L500,${ltCurveR + 7} C340,${ltCurveR - 1} 145,${ltCurveL + 1} 0,${ltCurveL + 6} Z" fill="#f0c4c6" opacity="0.88"/>
+                        <path d="M0,0 L500,0 L500,${ltCurveR + 3.5} C340,${ltCurveR - 5} 145,${ltCurveL - 3} 0,${ltCurveL + 2.5} Z" fill="#ffffff"/>
+                        <path d="M0,0 L500,0 L500,${ltCurveR + 1.5} C340,${ltCurveR - 7} 145,${ltCurveL - 5} 0,${ltCurveL + 0.5} Z" fill="url(#vltRedHdrGrad)"/>
+                    </svg>
+                    <header class="id-portrait-header" style="height:${ltHdrH}px;flex:0 0 ${ltHdrH}px;position:relative;z-index:3;display:flex;align-items:flex-start;padding:0;">
+                        <div style="margin-left:20px;width:80px;height:${Math.max(54, ltHdrH + 1)}px;flex:0 0 80px;background:#ffffff;border-radius:0 0 11px 11px;box-shadow:0 2px 6px rgba(0,0,0,0.12);display:flex;align-items:center;justify-content:center;padding:4px;">
+                            <div class="id-portrait-logo" style="width:${ltLogoW}px;height:${ltLogoH}px;display:flex;align-items:center;justify-content:center;">${ltLogoHtml}</div>
+                        </div>
+                        <div style="flex:1;min-width:0;margin:8px 0 0 10px;padding:0 8px 0 10px;border-left:0.9px solid rgba(255,255,255,0.68);text-align:center;">
+                            <h1 class="id-portrait-title" style="margin:0;font-family:${ltFont};font-size:${Math.min(headerFontSize || 17, 19)}px;font-weight:800;color:${headerTextColor};letter-spacing:0.25px;line-height:1.08;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:uppercase;">${ltEsc(ltHeaderText)}</h1>
+                            <p class="id-portrait-subtitle" style="margin:3px 0 0 0;font-family:${ltFont};font-size:${Math.max(6.8, Math.min((headerFontSize || 17) * 0.54, 9.6))}px;font-weight:600;color:${headerSubtextColor};letter-spacing:0.4px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:uppercase;">${ltEsc(ltSubText)}</p>
+                        </div>
+                        <div style="width:94px;flex:0 0 94px;margin-top:8px;padding:2px 8px;border-left:0.9px solid rgba(255,255,255,0.68);text-align:center;color:${headerTextColor};font-family:${ltFont};font-size:12.5px;font-weight:800;line-height:1.14;letter-spacing:0.35px;text-transform:uppercase;">
+                            ${ltEsc(titleLine1)}${titleLine2 ? `<br>${ltEsc(titleLine2)}` : ''}
+                        </div>
+                    </header>
+                    ${ltShowMtn ? `<img src="${ltEsc(ltMtnSrc)}" alt="" crossorigin="anonymous" style="position:absolute;right:4px;bottom:0;width:392px;height:59px;object-fit:contain;object-position:right bottom;opacity:${ltMtnOpacity};pointer-events:none;z-index:0;">` : ''}
+                    <main style="flex:1 1 auto;min-height:0;position:relative;z-index:2;display:flex;align-items:stretch;gap:12px;padding:12px 14px 12px 18px;overflow:hidden;">
+                        <!-- Left Column: Photo + Authorised Signature -->
+                        <section style="width:${ltPhotoW}px;flex:0 0 ${ltPhotoW}px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding-top:4px;">
+                            ${showPhoto ? `<div class="id-portrait-photo-box" style="${ltPhotoStyle}">${photoHtml}</div>` : ''}
+                            ${ltSigBlock}
+                        </section>
+                        <!-- Centre Column: Name, Designation, 5-Row Blush Icon Panel -->
+                        <section style="flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-start;">
+                            <div style="margin-bottom:${ltDense ? 4 : 6}px;">
+                                ${ltNameInner}
+                                ${showDesignation ? `<h3 class="id-portrait-designation" style="margin:1px 0 0 0;font-family:${ltFont};font-size:${Math.min(designationFontSize || 11, 13)}px;font-weight:800;color:${ltDesigCol};letter-spacing:0.3px;line-height:1.15;">${ltEsc(cleanTextVal(emp.designation, false))}</h3><div style="width:52px;height:2px;margin-top:2px;background:${ltDesigCol};border-radius:1px;"></div>` : ''}
+                            </div>
+                            <div class="vpr-info-panel" style="${isBgDark ? 'background:rgba(15,23,42,0.58);' : ''}">
+                                <table class="id-portrait-table vpr-table">
+                                    ${ltRowsHtml}
+                                </table>
+                            </div>
+                        </section>
+                        <!-- Subtle Vertical Separator -->
+                        <div style="width:1px;flex:0 0 1px;background:${isBgDark ? 'rgba(255,255,255,0.18)' : '#cbd5e1'};margin:4px 0 16px;"></div>
+                        <!-- Right Column: Real QR + Barcode + Staff ID + Property Notice -->
+                        <section style="width:92px;flex:0 0 92px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding-top:2px;">
+                            ${showQrCode ? `${ltQrHtml}<div style="margin-top:3px;font-family:'Plus Jakarta Sans',Arial,sans-serif;font-size:6.8px;font-weight:800;color:${ltAccent};letter-spacing:0.2px;text-transform:uppercase;white-space:nowrap;">Scan to Verify</div>` : ''}
+                            ${showBarcode ? `<div style="margin-top:6px;width:88px;background:#ffffff;padding:1px 2px;display:flex;flex-direction:column;align-items:center;">${getBarcodeHtml('84px', '25px')}<div style="margin-top:1px;font-family:'Plus Jakarta Sans',Arial,sans-serif;font-size:9px;font-weight:800;color:${ltAccent};letter-spacing:0.25px;white-space:nowrap;">${ltEsc(String(emp.id || '').trim())}</div></div>` : ''}
+                            <div style="margin-top:auto;width:88px;border:0.75px solid ${isBgDark ? 'rgba(255,255,255,0.22)' : '#cbd5e1'};border-radius:5px;background:${isBgDark ? 'rgba(15,23,42,0.72)' : 'rgba(255,255,255,0.90)'};padding:3px 4px;text-align:center;font-family:'Plus Jakarta Sans',Arial,sans-serif;font-size:5.6px;font-weight:600;color:${isBgDark ? '#e2e8f0' : '#334155'};line-height:1.25;">
+                                VSA property —<br>Return to Shaheed Gunj,<br>Srinagar.
+                            </div>
+                        </section>
+                    </main>
+                </div>
+            </div>`;
+        }
+
         if (cardTheme === 'vsa-premium-red') {
             const vprEsc = (s) => (typeof escapeHtml === 'function')
                 ? escapeHtml(String(s ?? ''))
@@ -4541,6 +4716,152 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                             </div>
                         </div>` : ''}
                     </div>
+                </div>
+            </div>`;
+        }
+
+        if (cardTheme === 'vsa-luxury-tri') {
+            const ltEsc = (s) => (typeof escapeHtml === 'function')
+                ? escapeHtml(String(s ?? ''))
+                : String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            const ltHdrStart = template.headerBgColor || '#840000';
+            const ltHdrEnd = template.headerGradEnd || '#c40d0d';
+            const ltAccent = template.accentColor || '#9f0e12';
+            const ltBorder = template.borderColor || '#c90f12';
+            const ltBorderW = numVal(template.borderWidth, 2);
+            const ltRadius = numVal(template.borderRadius, 13);
+            const ltFont = template.font || "'Playfair Display', Georgia, 'Times New Roman', serif";
+            const ltNameCol = template.nameColor || (isBgDark ? '#ffffff' : '#0a1526');
+            const ltDesigCol = template.designationColor || ltAccent;
+            const ltLblCol = template.labelColor || (isBgDark ? '#cbd5e1' : '#334155');
+            const ltValCol = template.valueColor || (isBgDark ? '#ffffff' : '#0a1526');
+            const ltDivider = template.dividerColor || (isBgDark ? 'rgba(255,255,255,0.2)' : '#d8dee6');
+            const ltIconBg = template.iconBgColor || (isBgDark ? 'rgba(255,255,255,0.14)' : '#fae8e8');
+            const ltIconCol = template.iconColor || (isBgDark ? '#fecaca' : ltAccent);
+            const ltPhotoBorder = template.photoBorderColor || '#c8102e';
+            const ltPhotoRadius = numVal(template.photoBorderRadius, 9);
+            const ltQrBorder = template.qrBorderColor || '#d5dbe3';
+            const ltSigCol = template.sigColor || '#c8102e';
+            const ltShowMtn = template.mountainVisible !== false;
+            const ltMtnOpRaw = numVal(template.mountainOpacity, 90);
+            const ltMtnOpacity = Math.max(0, Math.min(1, ltMtnOpRaw > 1 ? ltMtnOpRaw / 100 : ltMtnOpRaw));
+            const ltMtnSrc = template.bgIllustration || '/img/kashmir-mountains-center.png';
+            const ltHdrH = Math.max(58, Math.min(96, headerHeight || 74));
+            const ltCurveL = ltHdrH + 10;
+            const ltCurveR = Math.max(48, ltHdrH - 10);
+            const ltPhotoW = Math.max(70, Math.min(photoWidth || 96, 112));
+            const ltPhotoH = Math.max(82, Math.min(photoHeight || 110, 122));
+            const ltQrBox = Math.max(48, Math.min(qrSize || 68, 76));
+            const ltQrCanvasDim = Math.max(24, ltQrBox - 10);
+            const ltQrHtml = showQrCode ? `
+                <div class="id-portrait-qr" style="width:${ltQrBox}px;height:${ltQrBox}px;">
+                    <canvas class="qr-canvas qr-canvas-rendered" data-qr-val="${verificationUrl}" data-qr-size="${ltQrCanvasDim}" data-qr-level="M" data-qr-center="1" style="width:${ltQrCanvasDim}px;height:${ltQrCanvasDim}px;display:block;"></canvas>
+                </div>` : '';
+            const ltLogoHtml = template.logo === 'preset-vsa-logo'
+                ? `<img src="/img/vsa-logo.png" alt="Company Logo" crossorigin="anonymous" style="max-width:100%;max-height:100%;object-fit:contain;display:block;">`
+                : logoHtml;
+            const ltHeaderText = template.headerText || 'VALLEY SECURITY AGENCY';
+            const ltSubText = template.subheaderText || 'SHAHEEDGUNJ SRINAGAR  7889311608';
+            const ltRawName = String(emp.name || '').trim();
+            const ltEmpName = ltRawName === ltRawName.toUpperCase() && typeof toTitleCase === 'function' ? toTitleCase(ltRawName) : ltRawName;
+            let ltNameFs = Math.min(nameFontSize || 17, 19);
+            if (ltEmpName.length > 24) ltNameFs = Math.max(10, ltNameFs - 4);
+            else if (ltEmpName.length > 18) ltNameFs = Math.max(12, ltNameFs - 2);
+            const ltPhotoStyle = photoShape === 'circle'
+                ? `width:${Math.min(ltPhotoW, ltPhotoH, 102)}px;height:${Math.min(ltPhotoW, ltPhotoH, 102)}px;border-radius:50%;overflow:hidden;border:1.6px solid ${ltPhotoBorder};background:#f1f5f9;flex-shrink:0;margin-top:${Math.max(-6, Math.min(photoTopOffset, 10))}px;`
+                : `width:${ltPhotoW}px;height:${ltPhotoH}px;border-radius:${photoShape === 'standard' ? '4' : ltPhotoRadius}px;overflow:hidden;border:1.5px solid ${ltPhotoBorder};background:#f1f5f9;flex-shrink:0;margin-top:${Math.max(-6, Math.min(photoTopOffset, 10))}px;`;
+            const ltIconImg = (d, sz = 9) => `<img src="data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="${sz}" height="${sz}" viewBox="0 0 24 24"><path fill="${ltIconCol}" d="${d}"/></svg>`)}" width="${sz}" height="${sz}" alt="" style="display:block;width:100%;height:100%;">`;
+            const ltIcons = {
+                empid: ltIconImg('M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zM9 9a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm4 8H5v-1c0-1.3 2.7-2 4-2s4 .7 4 2v1zm6-3h-4v-2h4v2zm0-4h-4V8h4v2z'),
+                father: ltIconImg('M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z'),
+                department: ltIconImg('M12 2L2 7l10 5 10-5-10-5zm0 7.2L5.6 6 12 2.8 18.4 6 12 9.2zm0 3.3L4 8.5l-2 1 10 5 10-5-2-1-8 4zm0 4L4 12.5l-2 1 10 5 10-5-2-1-8 4z'),
+                address: ltIconImg('M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z'),
+                phone: ltIconImg('M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z'),
+                blood: ltIconImg('M12 2s-6 7.1-6 11.5a6 6 0 0 0 12 0C18 9.1 12 2 12 2z'),
+                validity: ltIconImg('M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V9h14v11z'),
+                email: ltIconImg('M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z')
+            };
+            const ltFmtVal = (raw, preserve = false) => {
+                const str = String(raw || '').trim();
+                if (!str || str === '-') return '-';
+                if (preserve) return str;
+                return str === str.toUpperCase() && typeof toTitleCase === 'function' ? toTitleCase(str) : str;
+            };
+            const ltEntries = [];
+            finalOrder.forEach(key => {
+                if (key === 'empid' && showEmpId) ltEntries.push(['empid', 'STAFF ID', String(emp.id || '-').trim(), false]);
+                else if (key === 'father' && showFather) ltEntries.push(['father', emp.relationType || 'FATHER', ltFmtVal(emp.fatherName), false]);
+                else if (key === 'department' && showDepartment) ltEntries.push(['department', 'DEPT', ltFmtVal(emp.department), true]);
+                else if (key === 'blood' && showBlood) ltEntries.push(['blood', 'BLOOD', String(emp.bloodGroup || '-').trim().toUpperCase(), false]);
+                else if (key === 'validity' && showValidity) ltEntries.push(['validity', 'VALIDITY', validityStr, false]);
+                else if (key === 'address' && showAddress) ltEntries.push(['address', 'ADDRESS', ltFmtVal(emp.currentAddress || emp.permanentAddress), true]);
+                else if (key === 'phone' && showPhone) ltEntries.push(['phone', 'CONTACT', String(emp.mobile || '-').trim(), false]);
+                else if (key === 'email' && showEmail) ltEntries.push(['email', 'EMAIL', String(emp.email || '-').trim(), true]);
+            });
+            const ltActive = ltEntries.filter(([, , val]) => val && val !== '-');
+            const ltDense = ltActive.length >= 6;
+            const ltRowPad = ltDense ? 1.5 : Math.min(numVal(template.rowPadding, 2.8), 3.6);
+            const ltEffFs = Math.min(detailsFontSize || 8.0, ltDense ? 7.2 : 8.4);
+            const ltLblW = typeof template.labelWidth === 'number' ? Math.max(12, Math.min(85, template.labelWidth)) : 28;
+            const ltSpacing = Math.min(numVal(template.labelValueSpacing, 5), 14);
+            const ltRowsHtml = ltActive.map(([key, label, val, wrap]) => {
+                const valFs = wrap && val.length > 26 ? Math.max(6.0, ltEffFs - 0.9) : ltEffFs;
+                return `<tr>
+                    <td style="width:19px;padding:${ltRowPad}px 0;vertical-align:middle;"><span class="vpr-icon-box" style="width:14.5px;height:14.5px;padding:2.5px;">${ltIcons[key] || ltIcons.empid}</span></td>
+                    <td style="width:${ltLblW}%;font-family:'Plus Jakarta Sans',Arial,sans-serif;font-size:${Math.max(6.2, ltEffFs - 0.6)}px;font-weight:700;color:${ltLblCol};padding:${ltRowPad}px 0;white-space:nowrap;text-transform:uppercase;vertical-align:middle;line-height:1.12;">${ltEsc(label)}</td>
+                    <td style="width:6px;font-size:${ltEffFs}px;font-weight:700;color:${ltLblCol};text-align:center;padding:${ltRowPad}px 0;vertical-align:middle;">:</td>
+                    <td class="id-table-value" style="font-family:'Plus Jakarta Sans',Arial,sans-serif;font-size:${valFs}px;font-weight:700;color:${ltValCol};padding:${ltRowPad}px 0 ${ltRowPad}px ${ltSpacing}px;text-align:left;vertical-align:middle;line-height:1.12;${wrap ? 'white-space:normal;overflow-wrap:anywhere;' : 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'}">${ltEsc(val)}</td>
+                </tr>`;
+            }).join('');
+            const ltSubBg = template.backgroundImage ? bgStyle : `background: linear-gradient(160deg, ${template.backgroundColor || '#ffffff'} 0%, ${template.backgroundColor || '#fafbfc'} 100%);`;
+            return `
+            <div class="visual-id-card-render-wrapper" style="display:flex;gap:20px;flex-wrap:wrap;justify-content:center;align-items:center;width:100%;">
+                <div class="id-card-portrait visual-id-card-render theme-vsa-luxury-tri" style="--vpr-icon-bg:${ltIconBg};--vpr-icon-color:${ltIconCol};--vpr-divider:${ltDivider};--vpr-qr-border:${ltQrBorder};--vpr-panel-border:${isBgDark ? 'rgba(255,255,255,0.2)' : '#d5dbe3'};font-family:${ltFont};${ltSubBg}border:${ltBorderW}px solid ${ltBorder};border-radius:${ltRadius}px;display:flex;flex-direction:column;justify-content:flex-start;height:500px;width:320px;box-sizing:border-box;overflow:hidden;position:relative;">
+                    <svg viewBox="0 0 320 ${ltHdrH + 18}" preserveAspectRatio="none" style="position:absolute;top:0;left:0;width:100%;height:${ltHdrH + 18}px;pointer-events:none;z-index:1;">
+                        <defs>
+                            <linearGradient id="vltRedHdrGradV" x1="0%" y1="0%" x2="100%" y2="0%">
+                                <stop offset="0%" stop-color="${ltHdrStart}"/>
+                                <stop offset="50%" stop-color="${ltHdrEnd}"/>
+                                <stop offset="100%" stop-color="${ltHdrStart}"/>
+                            </linearGradient>
+                        </defs>
+                        <path d="M0,0 L320,0 L320,${ltCurveR + 5} C215,${ltCurveR + 1} 100,${ltCurveL - 8} 0,${ltCurveL + 5} Z" fill="#f0c4c6" opacity="0.88"/>
+                        <path d="M0,0 L320,0 L320,${ltCurveR + 1.8} C215,${ltCurveR - 4} 100,${ltCurveL - 12} 0,${ltCurveL + 1.8} Z" fill="#ffffff"/>
+                        <path d="M0,0 L320,0 L320,${ltCurveR} C215,${ltCurveR - 6} 100,${ltCurveL - 14} 0,${ltCurveL} Z" fill="url(#vltRedHdrGradV)"/>
+                    </svg>
+                    <header class="id-portrait-header" style="height:${ltHdrH}px;flex:0 0 ${ltHdrH}px;position:relative;z-index:3;display:flex;align-items:flex-start;">
+                        <div style="margin-left:12px;width:60px;height:${Math.max(54, ltHdrH - 4)}px;flex:0 0 60px;background:#ffffff;border-radius:0 0 9px 9px;box-shadow:0 2px 6px rgba(0,0,0,0.12);display:flex;align-items:center;justify-content:center;padding:3px;">
+                            <div class="id-portrait-logo" style="width:${Math.min(logoSize || 48, 50)}px;height:${Math.min(logoSize || 44, ltHdrH - 12)}px;display:flex;align-items:center;justify-content:center;">${ltLogoHtml}</div>
+                        </div>
+                        <div style="flex:1;min-width:0;margin:8px 0 0 6px;padding:0 5px 0 6px;border-left:0.9px solid rgba(255,255,255,0.68);text-align:center;">
+                            <h1 class="id-portrait-title" style="margin:0;font-family:${ltFont};font-size:${Math.min(headerFontSize || 10.2, 10.6)}px;font-weight:800;color:${headerTextColor};line-height:1.12;white-space:normal;text-transform:uppercase;">${ltEsc(ltHeaderText)}</h1>
+                            <p class="id-portrait-subtitle" style="margin:2px 0 0 0;font-family:${ltFont};font-size:5.8px;font-weight:600;color:${headerSubtextColor};line-height:1.16;white-space:normal;text-transform:uppercase;">${ltEsc(ltSubText)}</p>
+                        </div>
+                        <div style="width:48px;flex:0 0 48px;margin-top:8px;padding:2px 4px;border-left:0.9px solid rgba(255,255,255,0.68);text-align:center;color:${headerTextColor};font-family:${ltFont};font-size:7.8px;font-weight:800;line-height:1.14;text-transform:uppercase;">
+                            ${ltEsc(titleLine1)}${titleLine2 ? `<br>${ltEsc(titleLine2)}` : ''}
+                        </div>
+                    </header>
+                    ${ltShowMtn ? `<img src="${ltEsc(ltMtnSrc)}" alt="" crossorigin="anonymous" style="position:absolute;right:0;bottom:0;width:100%;height:58px;object-fit:contain;object-position:right bottom;opacity:${ltMtnOpacity};pointer-events:none;z-index:0;">` : ''}
+                    <main style="flex:1 1 auto;min-height:0;position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;padding:8px 14px 8px;overflow:hidden;">
+                        ${showPhoto ? `<div class="id-portrait-photo-box" style="${ltPhotoStyle}">${photoHtml}</div>` : ''}
+                        <div style="text-align:center;width:100%;margin:6px 0 4px;display:flex;flex-direction:column;align-items:center;">
+                            <h2 class="id-portrait-name" style="margin:0;color:${ltNameCol};font-family:${ltFont};font-size:${ltNameFs}px;font-weight:800;line-height:1.08;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;">${ltEsc(ltEmpName)}</h2>
+                            ${showDesignation ? `<h3 class="id-portrait-designation" style="margin:1px 0 0 0;font-family:${ltFont};font-size:${Math.min(designationFontSize || 10, 11.5)}px;font-weight:800;color:${ltDesigCol};letter-spacing:0.3px;">${ltEsc(cleanTextVal(emp.designation, false))}</h3><div style="width:52px;height:2px;margin-top:2px;background:${ltDesigCol};border-radius:1px;"></div>` : ''}
+                        </div>
+                        <div class="vpr-info-panel" style="width:100%;${isBgDark ? 'background:rgba(15,23,42,0.58);' : ''}">
+                            <table class="id-portrait-table vpr-table">
+                                ${ltRowsHtml}
+                            </table>
+                        </div>
+                        <div style="width:100%;margin-top:auto;padding-top:6px;display:flex;align-items:flex-end;justify-content:space-between;gap:6px;position:relative;z-index:2;">
+                            ${showQrCode ? `<div style="display:flex;flex-direction:column;align-items:center;">${ltQrHtml}<span style="margin-top:2px;font-family:'Plus Jakarta Sans',Arial,sans-serif;font-size:5.5px;font-weight:800;color:${ltAccent};text-transform:uppercase;background:${isBgDark ? 'rgba(15,23,42,0.75)' : 'rgba(255,255,255,0.85)'};padding:0 3px;border-radius:2px;">Scan to Verify</span></div>` : ''}
+                            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;">
+                                ${showBarcode ? `<div style="background:#ffffff;border-radius:3px;padding:1px 4px;display:flex;flex-direction:column;align-items:center;">${getBarcodeHtml('86px', '20px')}<span style="font-family:'Plus Jakarta Sans',Arial,sans-serif;font-size:7.6px;font-weight:800;color:${ltAccent};line-height:1.1;">${ltEsc(String(emp.id || '').trim())}</span></div>` : ''}
+                                <div style="font-family:'Plus Jakarta Sans',Arial,sans-serif;font-size:5px;font-weight:600;color:${isBgDark ? '#e2e8f0' : '#334155'};text-align:center;background:${isBgDark ? 'rgba(15,23,42,0.75)' : 'rgba(255,255,255,0.82)'};padding:1px 4px;border-radius:3px;white-space:nowrap;">VSA property — Shaheed Gunj, Sgr.</div>
+                            </div>
+                            ${showSignature ? `<div style="width:82px;text-align:center;flex-shrink:0;"><div class="vpr-sig-img" style="height:22px;display:flex;align-items:center;justify-content:center;overflow:hidden;">${sigHtml}</div><div style="border-top:1px solid ${ltSigCol};margin-top:1px;padding:1px 2px;background:${isBgDark ? 'rgba(15,23,42,0.75)' : 'rgba(255,255,255,0.86)'};border-radius:0 0 2px 2px;font-family:'Plus Jakarta Sans',Arial,sans-serif;font-size:4.8px;font-weight:800;color:${isBgDark ? '#e2e8f0' : '#0f172a'};text-transform:uppercase;white-space:nowrap;">Authorised Signature</div></div>` : ''}
+                        </div>
+                    </main>
                 </div>
             </div>`;
         }
@@ -18486,21 +18807,22 @@ function getActiveTemplateFromForm() {
     };
 
     if (typeof VSA_FINE_STYLE_COLORS !== 'undefined') {
+        const isVsaRefTheme = cardTheme === 'vsa-premium-red' || cardTheme === 'vsa-luxury-tri';
         VSA_FINE_STYLE_COLORS.forEach(([cid, prop]) => {
             const inp = document.getElementById(cid);
-            if (inp && (inp.dataset.touched === '1' || cardTheme === 'vsa-premium-red')) {
+            if (inp && (inp.dataset.touched === '1' || isVsaRefTheme)) {
                 activeTplObj[prop] = inp.value;
             }
         });
         VSA_FINE_STYLE_RANGES.forEach(([rid, , prop]) => {
             const inp = document.getElementById(rid);
-            if (inp && (inp.dataset.touched === '1' || cardTheme === 'vsa-premium-red')) {
+            if (inp && (inp.dataset.touched === '1' || isVsaRefTheme)) {
                 const parsed = parseFloat(inp.value);
                 if (Number.isFinite(parsed)) activeTplObj[prop] = parsed;
             }
         });
         const mtnCb = document.getElementById('tpl-mountain-visible');
-        if (mtnCb && (cardTheme === 'vsa-premium-red' || !mtnCb.checked)) {
+        if (mtnCb && (isVsaRefTheme || !mtnCb.checked)) {
             activeTplObj.mountainVisible = mtnCb.checked;
         }
         if (VSA_STATE.customBgIllusBase64) {

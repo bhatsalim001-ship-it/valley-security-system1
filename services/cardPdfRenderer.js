@@ -878,7 +878,8 @@ async function renderCardFace(doc, {
       }
 
       case 'employee-name': {
-        const empName = String(emp.name || emp.fullName || 'EMPLOYEE NAME').toUpperCase();
+        const rawName = String(emp.name || emp.fullName || 'EMPLOYEE NAME');
+        const empName = p.preserveCase ? rawName : rawName.toUpperCase();
         drawFittedText(doc, empName, box, {
           font: p.serif ? 'Times-Bold' : 'Helvetica-Bold',
           preferredPt: Number(p.fontSize || 16) * box.scaleFont,
@@ -1013,7 +1014,11 @@ async function renderCardFace(doc, {
           const valStr = String(v);
           const valFs = (p.redIcons && valStr.length > 26) ? Math.max(4.0, fontSize * 0.84) : fontSize;
           doc.font(tblFont).fontSize(valFs).fillColor(valueColor);
-          doc.text(valStr, vx, p.redIcons && valStr.length > 26 ? ry + 1.2 : textY, { width: vw, height: rowH - 1.5, lineBreak: Boolean(p.redIcons && valStr.length > 26), ellipsis: true });
+          const allowWrap = Boolean(p.redIcons && valStr.length > 26);
+          const valH = allowWrap ? doc.heightOfString(valStr, { width: vw, lineBreak: true }) : valFs;
+          const isMultiLine = allowWrap && valH > valFs * 1.45;
+          const valY = isMultiLine ? ry + Math.max(1.0, (rowH - Math.min(valH, rowH - 1.5)) * 0.45) : ry + Math.max(0, (rowH - valFs) * 0.36);
+          doc.text(valStr, vx, valY, { width: vw, height: rowH - 1.5, lineBreak: isMultiLine, ellipsis: true });
           doc.restore();
         });
         break;
