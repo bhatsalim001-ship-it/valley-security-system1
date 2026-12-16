@@ -29,7 +29,7 @@
     <meta property="twitter:image" content="https://valleysecurityserviceagency.in/favicon.png">
 
     <!-- ⚙️ FIRM CONFIG — load FIRST -->
-    <script src="firm-config.js"></script>
+    <script defer src="firm-config.js"></script>
     <script>
         window.initGoogleSignIn = function() {
             if (typeof window._initGoogleSignInImpl === 'function') {
@@ -40,10 +40,12 @@
         };
     </script>
     <script src="https://accounts.google.com/gsi/client" async defer onload="window.initGoogleSignIn()"></script>
+    <link rel="stylesheet" href="/fonts/fonts.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <script src="https://cdn.jsdelivr.net/npm/lucide@0.321.0/dist/umd/lucide.min.js" crossorigin="anonymous"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
+    <script defer src="https://cdn.jsdelivr.net/npm/lucide@0.321.0/dist/umd/lucide.min.js" crossorigin="anonymous"></script>
     <style>
         :root {
             --bg-canvas: #080c14;

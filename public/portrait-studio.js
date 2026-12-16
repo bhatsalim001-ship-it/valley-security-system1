@@ -325,36 +325,63 @@
     }
   }
 
-  function runMediaPipeMask(img, workW, workH, timeoutMs) {
-    return new Promise(function (resolve) {
-      if (typeof window === 'undefined' || typeof window.SelfieSegmentation !== 'function') {
-        resolve(null);
-        return;
-      }
-
-      var finished = false;
-      var seg = null;
-      var timer = setTimeout(function () {
-        if (finished) return;
-        finished = true;
-        try { if (seg) seg.close(); } catch (_) {}
-        resolve(null);
-      }, timeoutMs);
-
-      function finishWith(mask) {
-        if (finished) return;
-        finished = true;
-        clearTimeout(timer);
-        try { if (seg) seg.close(); } catch (_) {}
-        resolve(mask);
-      }
-
+  var _segScriptPromise = null;
+  function ensureSelfieSegmentationLoaded() {
+    if (typeof window === 'undefined') return Promise.resolve(false);
+    if (typeof window.SelfieSegmentation === 'function') return Promise.resolve(true);
+    if (_segScriptPromise) return _segScriptPromise;
+    _segScriptPromise = new Promise(function (resolve) {
       try {
-        seg = new window.SelfieSegmentation({
-          locateFile: function (file) {
-            return window.location.origin + '/lib/selfie_segmentation/' + file;
-          }
-        });
+        var script = document.createElement('script');
+        script.src = '/lib/selfie_segmentation/selfie_segmentation.js';
+        script.async = true;
+        script.onload = function () {
+          resolve(typeof window.SelfieSegmentation === 'function');
+        };
+        script.onerror = function () {
+          _segScriptPromise = null;
+          resolve(false);
+        };
+        document.head.appendChild(script);
+      } catch (_) {
+        _segScriptPromise = null;
+        resolve(false);
+      }
+    });
+    return _segScriptPromise;
+  }
+
+  function runMediaPipeMask(img, workW, workH, timeoutMs) {
+    return ensureSelfieSegmentationLoaded().then(function (ready) {
+      return new Promise(function (resolve) {
+        if (!ready || typeof window === 'undefined' || typeof window.SelfieSegmentation !== 'function') {
+          resolve(null);
+          return;
+        }
+
+        var finished = false;
+        var seg = null;
+        var timer = setTimeout(function () {
+          if (finished) return;
+          finished = true;
+          try { if (seg) seg.close(); } catch (_) {}
+          resolve(null);
+        }, timeoutMs);
+
+        function finishWith(mask) {
+          if (finished) return;
+          finished = true;
+          clearTimeout(timer);
+          try { if (seg) seg.close(); } catch (_) {}
+          resolve(mask);
+        }
+
+        try {
+          seg = new window.SelfieSegmentation({
+            locateFile: function (file) {
+              return window.location.origin + '/lib/selfie_segmentation/' + file;
+            }
+          });
         seg.setOptions({ modelSelection: 0 });
         seg.onResults(function (results) {
           try {
@@ -408,6 +435,7 @@
       } catch (_) {
         finishWith(null);
       }
+      });
     });
   }
 

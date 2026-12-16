@@ -173,8 +173,9 @@ function runStaticAndUnitChecks() {
   const appJs = fs.readFileSync(path.join(ROOT, 'public', 'app.js'), 'utf8');
 
   check(
-    indexHtml.includes('<option value="5000" selected>All (One Page)</option>'),
-    'index.html defaults #dir-page-limit to 5000 (All / One Page)'
+    indexHtml.includes('<option value="50" selected>50 / page</option>') &&
+      indexHtml.includes('<option value="5000">All (One Page)</option>'),
+    'index.html defaults #dir-page-limit to 50 / page while retaining 5000 (All / One Page)'
   );
   check(
     indexHtml.includes('id="global-search"') &&
@@ -194,8 +195,8 @@ function runStaticAndUnitChecks() {
     'index.html disables autocomplete & spellcheck on #rec-search-employee'
   );
   check(
-    indexHtml.includes('<script src="app.js?v=27.0"></script>'),
-    'index.html bumps app.js cache-buster to v=27.0'
+    indexHtml.includes('src="app.js?v=29.0"'),
+    'index.html bumps app.js cache-buster to v=29.0'
   );
   check(
     appJs.includes('function getEmployeePool()') &&
@@ -410,26 +411,26 @@ async function runBrowserE2E() {
     }
     check(xssGlobal.hasId && xssGlobal.hasEscapedTag && !xssGlobal.xssRan, 'Global Search escapes HTML/XSS payloads safely');
 
-    // 2. Navigate to Directory -> defaults to limit=5000 and renders all 59 non-pending cards on Page 1 / 1
+    // 2. Navigate to Directory -> defaults to limit=50 and renders first 50 non-pending cards on Page 1 / 2
     requestedUrls.length = 0;
     await cdp.evaluate("window.location.hash = 'employees';");
-    let dirCardsAll = 0;
-    let dirIndicatorAll = '';
+    let dirCardsDefault = 0;
+    let dirIndicatorDefault = '';
     for (let i = 0; i < 30; i++) {
-      dirIndicatorAll = await cdp.evaluate("document.getElementById('dir-page-indicator')?.textContent?.trim() || ''");
-      dirCardsAll = await cdp.evaluate("document.querySelectorAll('#employees-card-grid .directory-card').length");
-      if (dirCardsAll === 59 && dirIndicatorAll === 'Page 1 / 1') break;
+      dirIndicatorDefault = await cdp.evaluate("document.getElementById('dir-page-indicator')?.textContent?.trim() || ''");
+      dirCardsDefault = await cdp.evaluate("document.querySelectorAll('#employees-card-grid .directory-card').length");
+      if (dirCardsDefault === 50 && dirIndicatorDefault === 'Page 1 / 2') break;
       await new Promise((r) => setTimeout(r, 150));
     }
     const dirLimitVal = await cdp.evaluate("document.getElementById('dir-page-limit')?.value");
-    check(dirLimitVal === '5000', `Directory #dir-page-limit defaults to '5000' (got '${dirLimitVal}')`);
+    check(dirLimitVal === '50', `Directory #dir-page-limit defaults to '50' (got '${dirLimitVal}')`);
     check(
-      requestedUrls.some((u) => u.includes('/api/employees') && u.includes('limit=5000')),
-      'Directory fetches /api/employees with limit=5000 by default'
+      requestedUrls.some((u) => u.includes('/api/employees') && u.includes('limit=50')),
+      'Directory fetches /api/employees with limit=50 by default'
     );
-    check(dirCardsAll === 59 && dirIndicatorAll === 'Page 1 / 1', `Directory renders all 59 non-pending guards on '${dirIndicatorAll}' (got ${dirCardsAll})`);
+    check(dirCardsDefault === 50 && dirIndicatorDefault === 'Page 1 / 2', `Directory renders first 50 non-pending guards on '${dirIndicatorDefault}' (got ${dirCardsDefault})`);
 
-    // 3. Test #dir-page-limit switching to 25/page -> Next -> Back to 5000
+    // 3. Test #dir-page-limit switching to 25/page -> Next -> All (5000)
     await cdp.evaluate(`
       (() => {
         const sel = document.getElementById('dir-page-limit');
@@ -463,11 +464,15 @@ async function runBrowserE2E() {
         sel.dispatchEvent(new Event('change', { bubbles: true }));
       })()
     `);
+    let dirCardsAll = 0;
+    let dirIndicatorAll = '';
     for (let i = 0; i < 25; i++) {
-      const cnt = await cdp.evaluate("document.querySelectorAll('#employees-card-grid .directory-card').length");
-      if (cnt === 59) break;
+      dirIndicatorAll = await cdp.evaluate("document.getElementById('dir-page-indicator')?.textContent?.trim() || ''");
+      dirCardsAll = await cdp.evaluate("document.querySelectorAll('#employees-card-grid .directory-card').length");
+      if (dirCardsAll === 59 && dirIndicatorAll === 'Page 1 / 1') break;
       await new Promise((r) => setTimeout(r, 150));
     }
+    check(dirCardsAll === 59 && dirIndicatorAll === 'Page 1 / 1', `Switching #dir-page-limit=5000 renders all 59 non-pending guards on '${dirIndicatorAll}' (got ${dirCardsAll})`);
 
     // 4. Filter Directory to ONLY 'VSA-1001' via form submit -> verify directory is 1 row while selector pool stays >= 60
     await cdp.evaluate(`

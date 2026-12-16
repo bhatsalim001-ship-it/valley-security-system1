@@ -676,7 +676,7 @@ app.use(cors((req, callback) => {
 }));
 
 // SECURITY: HTTP response payload compression
-app.use(compression());
+app.use(compression({ threshold: 1024, level: 6 }));
 
 // SECURITY: 10mb limit prevents DoS via huge payloads (photos go through dedicated endpoints)
 app.use(express.json({ limit: '10mb' }));
@@ -1510,6 +1510,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
   setHeaders: function (res, filePath) {
     const ext = path.extname(filePath).toLowerCase();
     const basename = path.basename(filePath).toLowerCase();
+    const hasVersionQuery = Boolean(res.req && res.req.query && res.req.query.v);
     if (basename === 'sw.js') {
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     } else if (basename === 'manifest.json') {
@@ -1517,10 +1518,14 @@ app.use(express.static(path.join(__dirname, 'public'), {
       res.setHeader('Cache-Control', 'public, max-age=3600');
     } else if (ext === '.html') {
       res.setHeader('Cache-Control', 'no-cache, must-revalidate');
-    } else if (filePath.includes(path.sep + 'fonts' + path.sep) || filePath.includes(path.sep + 'lib' + path.sep)) {
-      res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+    } else if (['.woff2', '.woff', '.ttf', '.eot'].includes(ext) || filePath.includes(path.sep + 'fonts' + path.sep) || filePath.includes(path.sep + 'lib' + path.sep)) {
+      res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=2592000');
     } else if (['.png', '.jpg', '.jpeg', '.webp', '.svg', '.ico'].includes(ext)) {
-      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+    } else if ((ext === '.js' || ext === '.css') && hasVersionQuery) {
+      res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=2592000');
+    } else if (ext === '.js' || ext === '.css') {
+      res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate');
     } else {
       res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
     }
@@ -2073,28 +2078,30 @@ function clearFailedAttempts(email) {
   loginAttempts.delete(email);
 }
 
+async function getClassificationsPayload() {
+  if (usePostgres && pool) {
+    const res = await pool.query(
+      'SELECT key, "value" FROM settings WHERE key = ANY($1::text[])',
+      [['departments', 'designations', 'manpowerTypes']]
+    );
+    const byKey = new Map(res.rows.map(r => [r.key, r.value]));
+    return {
+      departments: byKey.get('departments') || [],
+      designations: byKey.get('designations') || [],
+      manpowerTypes: byKey.get('manpowerTypes') || []
+    };
+  }
+  const db = readLocalDbSnapshot();
+  return {
+    departments: db.departments || [],
+    designations: db.designations || [],
+    manpowerTypes: db.manpowerTypes || []
+  };
+}
+
 app.get('/api/public/classifications', async (req, res) => {
   try {
-    if (usePostgres && pool) {
-      const [depts, desigs, manpower] = await Promise.all([
-        pool.query('SELECT "value" FROM settings WHERE key = \'departments\''),
-        pool.query('SELECT "value" FROM settings WHERE key = \'designations\''),
-        pool.query('SELECT "value" FROM settings WHERE key = \'manpowerTypes\'')
-      ]);
-      
-      return res.json({
-        departments: depts.rows.length > 0 ? depts.rows[0].value : [],
-        designations: desigs.rows.length > 0 ? desigs.rows[0].value : [],
-        manpowerTypes: manpower.rows.length > 0 ? manpower.rows[0].value : []
-      });
-    } else {
-      const db = readLocalDb();
-      return res.json({
-        departments: db.departments || [],
-        designations: db.designations || [],
-        manpowerTypes: db.manpowerTypes || []
-      });
-    }
+    return res.json(await getClassificationsPayload());
   } catch (err) {
     return res.status(500).json({ error: 'Failed to load classifications.' });
   }
@@ -3551,6 +3558,29 @@ app.options('/api/employees/:id/photo', (req, res) => {
   return res.sendStatus(204);
 });
 
+const DEFAULT_AVATAR_SVG = Buffer.from(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="0 0 300 300">
+        <rect width="300" height="300" fill="#181a24"/>
+        <circle cx="150" cy="115" r="55" fill="#cfa15c"/>
+        <path d="M65 260 c0-55 45-75 85-75 s85 20 85 75" fill="#cfa15c"/>
+      </svg>`
+);
+const DEFAULT_AVATAR_ETAG = `"${crypto.createHash('sha1').update(DEFAULT_AVATAR_SVG).digest('hex').slice(0, 16)}"`;
+
+function sendCachedMedia(req, res, buffer, mimeType, etag, extraHeaders = {}) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, max-age=300');
+  if (etag) res.setHeader('ETag', etag);
+  for (const [key, val] of Object.entries(extraHeaders)) {
+    res.setHeader(key, val);
+  }
+  if (etag && req.headers['if-none-match'] === etag) {
+    return res.status(304).end();
+  }
+  res.setHeader('Content-Type', mimeType);
+  return res.send(buffer);
+}
+
 // Serving binary photo (In-Memory Cached & CORS Unlocked)
 app.get('/api/employees/:id/photo', async (req, res) => {
   const empId = req.params.id;
@@ -3564,28 +3594,15 @@ app.get('/api/employees/:id/photo', async (req, res) => {
       return res.status(401).json({ error: 'Unauthorized image access.' });
     }
 
-    const defaultAvatarSvg = Buffer.from(
-      `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="0 0 300 300">
-        <rect width="300" height="300" fill="#181a24"/>
-        <circle cx="150" cy="115" r="55" fill="#cfa15c"/>
-        <path d="M65 260 c0-55 45-75 85-75 s85 20 85 75" fill="#cfa15c"/>
-      </svg>`
-    );
+    const svgHeaders = { 'Content-Security-Policy': "default-src 'none'; sandbox" };
 
     // 1. Fast path: check in-memory photo cache
     if (employeePhotoMemoryCache.has(empId)) {
       const cached = employeePhotoMemoryCache.get(empId);
       if (!cached) {
-        res.setHeader('Content-Type', 'image/svg+xml');
-        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-        res.setHeader('X-Content-Type-Options', 'nosniff');
-        res.setHeader('Cache-Control', 'private, max-age=300');
-        return res.send(defaultAvatarSvg);
+        return sendCachedMedia(req, res, DEFAULT_AVATAR_SVG, 'image/svg+xml', DEFAULT_AVATAR_ETAG, svgHeaders);
       }
-      res.setHeader('Content-Type', cached.mimeType);
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'private, max-age=300');
-      return res.send(cached.buffer);
+      return sendCachedMedia(req, res, cached.buffer, cached.mimeType, cached.etag);
     }
 
     // 2. Slow path: load from database and populate bounded LRU cache
@@ -3607,19 +3624,11 @@ app.get('/api/employees/:id/photo', async (req, res) => {
     const parsed = parseDataUriMediaBuffer(base64Str);
     if (!parsed) {
       employeePhotoMemoryCache.set(empId, null);
-      res.setHeader('Content-Type', 'image/svg+xml');
-      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'private, max-age=300');
-      return res.send(defaultAvatarSvg);
+      return sendCachedMedia(req, res, DEFAULT_AVATAR_SVG, 'image/svg+xml', DEFAULT_AVATAR_ETAG, svgHeaders);
     }
 
     employeePhotoMemoryCache.set(empId, parsed);
-
-    res.setHeader('Content-Type', parsed.mimeType);
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'private, max-age=300');
-    return res.send(parsed.buffer);
+    return sendCachedMedia(req, res, parsed.buffer, parsed.mimeType, parsed.etag);
   } catch (e) {
     console.error('Error serving photo:', e);
     return res.status(500).json({ error: 'Failed to serve photo.' });
@@ -3629,18 +3638,9 @@ app.get('/api/employees/:id/photo', async (req, res) => {
 app.get('/api/employees/default-avatar.svg', (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-  const defaultAvatarSvg = Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="0 0 300 300">
-      <rect width="300" height="300" fill="#181a24"/>
-      <circle cx="150" cy="115" r="55" fill="#cfa15c"/>
-      <path d="M65 260 c0-55 45-75 85-75 s85 20 85 75" fill="#cfa15c"/>
-    </svg>`
-  );
-  res.setHeader('Content-Type', 'image/svg+xml');
-  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Cache-Control', 'private, max-age=300');
-  return res.send(defaultAvatarSvg);
+  return sendCachedMedia(req, res, DEFAULT_AVATAR_SVG, 'image/svg+xml', DEFAULT_AVATAR_ETAG, {
+    'Content-Security-Policy': "default-src 'none'; sandbox"
+  });
 });
 
 // Pre-flight CORS handler for signature route
@@ -3670,10 +3670,7 @@ app.get('/api/employees/:id/signature', async (req, res) => {
       if (!cached) {
         return res.status(404).json({ error: 'Signature not found.' });
       }
-      res.setHeader('Content-Type', cached.mimeType);
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'private, max-age=300');
-      return res.send(cached.buffer);
+      return sendCachedMedia(req, res, cached.buffer, cached.mimeType, cached.etag);
     }
 
     // 2. Slow path: query DB and populate bounded LRU cache
@@ -3699,11 +3696,7 @@ app.get('/api/employees/:id/signature', async (req, res) => {
     }
 
     employeeSignatureMemoryCache.set(empId, parsed);
-
-    res.setHeader('Content-Type', parsed.mimeType);
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'private, max-age=300');
-    return res.send(parsed.buffer);
+    return sendCachedMedia(req, res, parsed.buffer, parsed.mimeType, parsed.etag);
   } catch (e) {
     console.error('Error serving signature:', e);
     return res.status(500).json({ error: 'Failed to serve signature.' });
@@ -3714,7 +3707,7 @@ app.get('/api/employees/:id/signature', async (req, res) => {
 app.get('/api/employees/summary-metrics', authenticateToken, security.requirePermission('employees:read'), async (req, res) => {
   try {
     const startMs = Date.now();
-    const empCtx = { usePostgres, pool, readLocalDb, writeLocalDb };
+    const empCtx = { usePostgres, pool, readLocalDb: readLocalDbSnapshot, writeLocalDb };
     const metrics = await analyticsLib.getSummaryMetrics(empCtx);
     return res.json({
       success: true,
@@ -3730,7 +3723,7 @@ app.get('/api/employees/summary-metrics', authenticateToken, security.requirePer
 // 2B-1. Phase 8 Authoritative Dashboard & Workforce SQL Analytics Overview
 app.get('/api/analytics/overview', authenticateToken, security.requirePermission('analytics:read'), async (req, res) => {
   try {
-    const empCtx = { usePostgres, pool, readLocalDb, writeLocalDb };
+    const empCtx = { usePostgres, pool, readLocalDb: readLocalDbSnapshot, writeLocalDb };
     const overview = await analyticsLib.getAnalyticsOverview(empCtx);
     return res.json({
       success: true,
@@ -5985,24 +5978,7 @@ Format the output strictly as a JSON object matching this schema:
 // 8. Classifications GET (Protected)
 app.get('/api/classifications', authenticateToken, security.requirePermission('classifications:read'), async (req, res) => {
   try {
-    if (usePostgres && pool) {
-      const depts = await pool.query('SELECT "value" FROM settings WHERE key = \'departments\'');
-      const desigs = await pool.query('SELECT "value" FROM settings WHERE key = \'designations\'');
-      const manpower = await pool.query('SELECT "value" FROM settings WHERE key = \'manpowerTypes\'');
-      
-      return res.json({
-        departments: depts.rows.length > 0 ? depts.rows[0].value : [],
-        designations: desigs.rows.length > 0 ? desigs.rows[0].value : [],
-        manpowerTypes: manpower.rows.length > 0 ? manpower.rows[0].value : []
-      });
-    } else {
-      const db = readLocalDb();
-      return res.json({
-        departments: db.departments || [],
-        designations: db.designations || [],
-        manpowerTypes: db.manpowerTypes || []
-      });
-    }
+    return res.json(await getClassificationsPayload());
   } catch (e) {
     return res.status(500).json({ error: 'Failed to load classifications.' });
   }
@@ -7957,7 +7933,9 @@ function parseDataUriMediaBuffer(dataUri) {
   if (!matches || matches.length !== 3) return null;
   const mimeType = matches[1].toLowerCase();
   if (!ALLOWED_IMAGE_MIME_TYPES.has(mimeType)) return null;
-  return { mimeType, buffer: Buffer.from(matches[2], 'base64') };
+  const buffer = Buffer.from(matches[2], 'base64');
+  const etag = `"${crypto.createHash('sha1').update(buffer).digest('hex').slice(0, 16)}"`;
+  return { mimeType, buffer, etag };
 }
 
 // Automatically generate secureToken for any existing employee rows in local/PostgreSQL databases

@@ -362,7 +362,8 @@ async function inspectPdfAndDecodeQr(pdfBuffer, page, { pageIndex = 0, qrWaitTim
       throw new Error(`No rendered PNG screenshot returned for PDF page ${pageIndex + 1}`);
     }
 
-    // Ensure window.jsQR is available on the active page (index.html loads jsQR CDN)
+    // Ensure window.jsQR is available on the active page (lazy-loaded on demand via VSA_LOAD_LIB)
+    await page.evaluate(`(async () => { if (typeof window.jsQR !== 'function' && typeof window.VSA_LOAD_LIB === 'function') { await window.VSA_LOAD_LIB('jsqr'); } })()`);
     await page.waitForFunction(`typeof window.jsQR === 'function'`, { timeoutMs: qrWaitTimeoutMs });
     const decodedQr = await page.evaluate(`
       (async () => {

@@ -257,6 +257,110 @@ if (typeof window !== 'undefined') {
    VALLEY SECURITY SYSTEM - SPA FRONTEND CONTROLLER
    ========================================================================== */
 
+const VSA_LIB_MANIFEST = {
+    html2canvas: {
+        js: 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',
+        integrity: 'sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H',
+        check: () => typeof window !== 'undefined' && typeof window.html2canvas === 'function'
+    },
+    jszip: {
+        js: 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js',
+        integrity: 'sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG',
+        check: () => typeof window !== 'undefined' && typeof window.JSZip !== 'undefined'
+    },
+    jsbarcode: {
+        js: 'https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js',
+        integrity: 'sha384-tOUygabpHGzWXpKv3qJM5f9tSgU6p5f4ooCayrNDwzm3/3/CDMzgHMLQZiMMGghV',
+        check: () => typeof window !== 'undefined' && typeof window.JsBarcode !== 'undefined'
+    },
+    jsqr: {
+        js: 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js',
+        integrity: 'sha384-hStSInNIZ8ljtOVrmrgf7zdHMapaLBWoSnPTtF0nzsybp4+LuhDz6sHuEVpWIX8o',
+        check: () => typeof window !== 'undefined' && typeof window.jsQR !== 'undefined'
+    },
+    cropper: {
+        css: 'https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.css',
+        cssIntegrity: 'sha384-AMJcAgMUmNt1Zo4ranquGLeT5m7yOrVbtNsNk0oZohvxqKk6RRzXHqlEaS9gFXR7',
+        js: 'https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.js',
+        integrity: 'sha384-jzwsV9ieM/KUDMeo+d8dc+jm0GEl7ywPNwg10alB5BodVuC/Kx9RpEnyrl2Om9zH',
+        check: () => typeof window !== 'undefined' && typeof window.Cropper !== 'undefined'
+    },
+    selfieSegmentation: {
+        js: '/lib/selfie_segmentation/selfie_segmentation.js',
+        check: () => typeof window !== 'undefined' && typeof window.SelfieSegmentation !== 'undefined'
+    }
+};
+
+const _vsaLibPromises = new Map();
+
+function VSA_LOAD_LIB(libName) {
+    const spec = VSA_LIB_MANIFEST[libName];
+    if (!spec) {
+        return Promise.reject(new Error(`Unknown library: ${libName}`));
+    }
+    if (typeof document === 'undefined') {
+        return Promise.resolve();
+    }
+    if (spec.check && spec.check()) {
+        return Promise.resolve();
+    }
+    if (_vsaLibPromises.has(libName)) {
+        return _vsaLibPromises.get(libName);
+    }
+
+    const promise = (async () => {
+        if (spec.css && !document.querySelector(`link[data-vsa-lib="${libName}"]`)) {
+            const link = document.createElement('link');
+            link.rel = 'stylesheet';
+            link.href = spec.css;
+            link.dataset.vsaLib = libName;
+            if (spec.cssIntegrity) {
+                link.integrity = spec.cssIntegrity;
+                link.crossOrigin = 'anonymous';
+            }
+            document.head.appendChild(link);
+        }
+
+        if (spec.js) {
+            await new Promise((resolve, reject) => {
+                const existing = document.querySelector(`script[data-vsa-lib="${libName}"]`);
+                if (existing) {
+                    if (spec.check && spec.check()) {
+                        resolve();
+                        return;
+                    }
+                    existing.addEventListener('load', () => resolve(), { once: true });
+                    existing.addEventListener('error', () => reject(new Error(`Failed to load ${libName}`)), { once: true });
+                    return;
+                }
+                const script = document.createElement('script');
+                script.src = spec.js;
+                script.async = true;
+                script.dataset.vsaLib = libName;
+                if (spec.integrity) {
+                    script.integrity = spec.integrity;
+                    script.crossOrigin = 'anonymous';
+                }
+                script.onload = () => resolve();
+                script.onerror = () => reject(new Error(`Failed to load ${libName}`));
+                document.head.appendChild(script);
+            });
+        }
+    })().catch(err => {
+        _vsaLibPromises.delete(libName);
+        throw err;
+    });
+
+    _vsaLibPromises.set(libName, promise);
+    return promise;
+}
+
+function ensureHeavyLibs(names = []) {
+    return Promise.allSettled(
+        (names || []).map(name => VSA_LOAD_LIB(name))
+    );
+}
+
 // Global State
 let VSA_STATE = {
     employees: [],
@@ -268,7 +372,7 @@ let VSA_STATE = {
     activeAnalyticsDimension: 'department',
     directoryPagination: {
         page: 1,
-        limit: 5000,
+        limit: 50,
         total: 0,
         totalPages: 1,
         nextCursor: null,
@@ -503,8 +607,10 @@ document.addEventListener('DOMContentLoaded', () => {
     // Start background status heartbeat
     startServerStatusHeartbeat();
     
-    // Start system update checking (run immediately on load, then every 2 minutes)
-    checkForUpdates();
+    // Defer initial update check slightly so it does not compete with critical first paint
+    setTimeout(() => {
+        if (!document.hidden) checkForUpdates();
+    }, 1200);
     setInterval(() => {
         if (!document.hidden) checkForUpdates();
     }, 120000);
@@ -520,7 +626,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
     
-    lucide.createIcons();
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
 });
 
 /* ==========================================================================
@@ -587,21 +693,34 @@ function updateUserHeader() {
     }
     
     if (userWidget) {
-        const safeName = escapeHtml(user.name || 'User');
-        const safeRole = escapeHtml(String(user.role || 'VIEWER').toUpperCase());
-        userWidget.innerHTML = `
-            <div class="user-profile">
-                <div class="user-avatar">${safeName.charAt(0).toUpperCase()}</div>
-                <div class="user-info">
-                    <div class="user-name">${safeName}</div>
-                    <div class="user-role">${safeRole}</div>
+        const displayName = String(user.name || 'User');
+        const displayRole = String(user.role || 'VIEWER').toUpperCase();
+        const avatarEl = userWidget.querySelector('.user-avatar');
+        const nameEl = userWidget.querySelector('.user-name');
+        const roleEl = userWidget.querySelector('.user-role');
+        if (avatarEl && nameEl && roleEl) {
+            avatarEl.textContent = displayName.charAt(0).toUpperCase();
+            nameEl.textContent = displayName;
+            roleEl.textContent = displayRole;
+        } else {
+            const safeName = escapeHtml(displayName);
+            const safeRole = escapeHtml(displayRole);
+            userWidget.innerHTML = `
+                <div class="user-profile">
+                    <div class="user-avatar">${safeName.charAt(0).toUpperCase()}</div>
+                    <div class="user-info">
+                        <div class="user-name">${safeName}</div>
+                        <div class="user-role">${safeRole}</div>
+                    </div>
+                    <button type="button" class="logout-btn" onclick="logoutUser()" title="Logout" aria-label="Logout">
+                        <i data-lucide="log-out" style="width: 18px; height: 18px;"></i>
+                    </button>
                 </div>
-                <button type="button" class="logout-btn" onclick="logoutUser()" title="Logout" aria-label="Logout">
-                    <i data-lucide="log-out" style="width: 18px; height: 18px;"></i>
-                </button>
-            </div>
-        `;
-        lucide.createIcons();
+            `;
+            if (typeof lucide !== 'undefined' && lucide.createIcons) {
+                lucide.createIcons({ root: userWidget });
+            }
+        }
     }
 }
 
@@ -619,7 +738,9 @@ async function logoutUser() {
 function switchToView(targetView) {
     const navItems = document.querySelectorAll('.nav-item');
     const views = document.querySelectorAll('.app-view');
-    
+
+    document.documentElement.removeAttribute('data-vsa-init-route');
+
     // Toggle sidebar active highlights
     navItems.forEach(n => {
         if (n.getAttribute('data-view') === targetView) {
@@ -647,8 +768,24 @@ function switchToView(targetView) {
     } else if (targetView === 'settings' && typeof window.refreshAdminConsoleFeeds === 'function') {
         window.refreshAdminConsoleFeeds();
     } else if (targetView === 'employees' && typeof renderEmployeeDirectory === 'function') {
-        renderEmployeeDirectory(VSA_STATE.directoryPagination?.page || 1);
+        if (VSA_STATE._initialFetchDone) {
+            VSA_STATE._directoryDirty = false;
+            renderEmployeeDirectory(VSA_STATE.directoryPagination?.page || 1);
+        }
     } else if ((targetView === 'id-cards' || targetView === 'emp-record' || targetView === 'reports' || targetView === 'templates') && typeof ensureSummarySelectorPool === 'function') {
+        if (typeof ensureHeavyLibs === 'function') {
+            const viewLibs = targetView === 'id-cards'
+                ? ['html2canvas', 'jszip', 'jsbarcode']
+                : (targetView === 'templates' ? ['html2canvas', 'jszip', 'jsbarcode', 'jsqr'] : []);
+            if (viewLibs.length > 0) {
+                ensureHeavyLibs(viewLibs).then(() => {
+                    const viewEl = document.getElementById(`view-${targetView}`);
+                    if (viewEl && !viewEl.classList.contains('hidden') && viewEl.querySelector('.barcode-canvas-rendered') && typeof renderQrsInContainer === 'function') {
+                        renderQrsInContainer(viewEl);
+                    }
+                });
+            }
+        }
         ensureSummarySelectorPool().then(() => {
             const pool = typeof getEmployeePool === 'function' ? getEmployeePool() : (VSA_STATE.employees || []);
             if (targetView === 'id-cards') {
@@ -668,6 +805,8 @@ function switchToView(targetView) {
                 if (typeof populateSelectors === 'function') populateSelectors();
             }
         });
+    } else if (targetView === 'emp-registration' && typeof ensureHeavyLibs === 'function') {
+        ensureHeavyLibs(['cropper', 'selfieSegmentation']);
     }
 
     // Refresh UICE Studio Stage if entering templates view
@@ -896,28 +1035,41 @@ async function fetchData() {
     try {
         let classifications = {};
         let initialPageRows = null;
+        const activeView = (window.location.hash || '#dashboard').slice(1).split('?')[0] || 'dashboard';
+        const shouldFetchDirPage = activeView === 'employees';
 
         try {
-            const [metricsRes, analyticsRes, pageRes, classRes, templatesRes] = await Promise.all([
-                fetch('/api/employees/summary-metrics'),
+            const pageLimit = VSA_STATE.directoryPagination?.limit || 50;
+            const pageNum = VSA_STATE.directoryPagination?.page || 1;
+            const [analyticsRes, pageRes, classRes, templatesRes] = await Promise.all([
                 fetch('/api/analytics/overview'),
-                fetch(`/api/employees?page=${VSA_STATE.directoryPagination?.page || 1}&limit=${VSA_STATE.directoryPagination?.limit || 5000}&excludePending=true&fields=summary`),
+                shouldFetchDirPage
+                    ? fetch(`/api/employees?page=${pageNum}&limit=${pageLimit}&excludePending=true&fields=summary`)
+                    : Promise.resolve(null),
                 fetch('/api/classifications'),
                 fetch('/api/templates').catch(() => null)
             ]);
 
-            if (metricsRes.status === 401 || analyticsRes.status === 401 || pageRes.status === 401) {
+            if (analyticsRes.status === 401 || (pageRes && pageRes.status === 401)) {
                 sessionStorage.removeItem('currentUser');
                 window.location.href = '/login.html';
                 return;
             }
 
-            if (metricsRes.ok) {
-                VSA_STATE.summaryMetrics = await metricsRes.json();
-            }
-
             if (analyticsRes.ok) {
-                VSA_STATE.analyticsOverview = await analyticsRes.json();
+                const overview = await analyticsRes.json();
+                VSA_STATE.analyticsOverview = overview;
+                VSA_STATE.summaryMetrics = {
+                    ...(overview.kpis || {}),
+                    departmentBreakdown: overview.breakdowns?.department || [],
+                    statusBreakdown: overview.breakdowns?.status || [],
+                    cardsSummary: overview.cards || null,
+                    documentsSummary: overview.documents || null,
+                    bulkJobsSummary: overview.bulkJobs || null,
+                    recentEmployees: overview.recentEmployees || [],
+                    alerts: overview.alerts || [],
+                    filterOptions: overview.filterOptions || {}
+                };
             }
 
             const dupCount = Number(
@@ -931,12 +1083,12 @@ async function fetchData() {
                 dupBadge.className = dupCount > 0 ? 'badge badge-pending' : 'badge badge-active';
             }
 
-            if (pageRes.ok) {
+            if (pageRes && pageRes.ok) {
                 const paged = await pageRes.json();
                 initialPageRows = Array.isArray(paged.employees) ? paged.employees : (Array.isArray(paged) ? paged : []);
                 VSA_STATE.directoryPagination = {
                     page: Number(paged.page || 1),
-                    limit: Number(paged.limit || 5000),
+                    limit: Number(paged.limit || 50),
                     total: Number(paged.total ?? initialPageRows.length),
                     totalPages: Math.max(1, Number(paged.totalPages || 1)),
                     nextCursor: paged.nextCursor || null,
@@ -969,6 +1121,8 @@ async function fetchData() {
                 VSA_STATE.employees = normalizedRows.slice();
             }
             try { localStorage.removeItem('vsa_last_employees_cache'); } catch (_) {}
+        } else {
+            VSA_STATE._directoryDirty = true;
         }
 
         VSA_STATE.clients = [];
@@ -976,10 +1130,13 @@ async function fetchData() {
         VSA_STATE.designations = classifications.designations || VSA_STATE.summaryMetrics?.filterOptions?.designations || [];
         VSA_STATE.manpowerTypes = classifications.manpowerTypes || [];
 
-        // Paint critical KPIs, selectors, initial directory page, and templates immediately
+        // Paint critical KPIs, selectors, and templates immediately; defer directory rendering until tab is active
         renderDashboard();
         populateSelectors();
-        renderEmployeeDirectory(VSA_STATE.directoryPagination?.page || 1, { usePreloadedPage: true });
+        if (shouldFetchDirPage && typeof renderEmployeeDirectory === 'function') {
+            VSA_STATE._directoryDirty = false;
+            renderEmployeeDirectory(VSA_STATE.directoryPagination?.page || 1, { usePreloadedPage: Array.isArray(initialPageRows) });
+        }
         renderClassificationsManager();
         renderTemplatesList();
 
@@ -1248,7 +1405,7 @@ async function fetchAiDashboardInsights() {
                 <span>AI Operations Advisor is temporarily offline. Check your server Gemini API Key.</span>
             </div>
         `;
-        lucide.createIcons();
+        if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons({ root: container });
     }
 }
 
@@ -1269,7 +1426,7 @@ function renderAiInsightsList(insights) {
                 <span>All operations and compliance parameters are optimal.</span>
             </div>
         `;
-        lucide.createIcons();
+        if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons({ root: container });
         return;
     }
 
@@ -1509,11 +1666,12 @@ function renderRecentEmployeesTable() {
         return;
     }
 
+    const frag = document.createDocumentFragment();
     recent.forEach(emp => {
         const row = document.createElement('tr');
         const photoSrc = emp.photoUrl || (emp.documents && emp.documents.photo) || '';
         const avatarHtml = photoSrc ?
-            `<img src="${escapeHtml(photoSrc)}" alt="${escapeHtml(emp.name || 'Employee')} Photo" style="width: 24px; height: 24px; border-radius: 50%; object-fit: cover; border: 1px solid var(--glass-border);" onerror="this.onerror=null; this.src='/api/employees/default-avatar.svg';">` :
+            `<img src="${escapeHtml(photoSrc)}" alt="${escapeHtml(emp.name || 'Employee')} Photo" width="24" height="24" loading="lazy" decoding="async" style="width: 24px; height: 24px; border-radius: 50%; object-fit: cover; border: 1px solid var(--glass-border);" onerror="this.onerror=null; this.src='/api/employees/default-avatar.svg';">` :
             `<div style="width: 24px; height: 24px; border-radius: 50%; background: var(--input-bg); display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; color: var(--text-muted); border: 1px solid var(--glass-border);">${emp.name ? escapeHtml(emp.name[0].toUpperCase()) : '?'}</div>`;
 
         row.innerHTML = `
@@ -1538,33 +1696,36 @@ function renderRecentEmployeesTable() {
                 </div>
             </td>
         `;
-        tbody.appendChild(row);
+        frag.appendChild(row);
     });
+    tbody.appendChild(frag);
 
-    lucide.createIcons();
+    if (typeof lucide !== 'undefined' && lucide.createIcons) {
+        lucide.createIcons({ root: tbody });
+    }
 
-    tbody.querySelectorAll('.btn-recent-profile').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            if (typeof openEmployeeProfile === 'function') openEmployeeProfile(btn.getAttribute('data-id'));
+    if (!tbody.dataset.vsaRecentDelegated) {
+        tbody.dataset.vsaRecentDelegated = '1';
+        tbody.addEventListener('click', (e) => {
+            const prof = e.target.closest('.btn-recent-profile');
+            if (prof) {
+                e.stopPropagation();
+                if (typeof openEmployeeProfile === 'function') openEmployeeProfile(prof.getAttribute('data-id'));
+                return;
+            }
+            const edit = e.target.closest('.btn-recent-edit');
+            if (edit) {
+                e.stopPropagation();
+                window.location.hash = `emp-registration?mode=edit&id=${edit.getAttribute('data-id')}`;
+                return;
+            }
+            const card = e.target.closest('.btn-recent-card');
+            if (card) {
+                e.stopPropagation();
+                downloadIndividualCardImage(card.getAttribute('data-id'));
+            }
         });
-    });
-
-    tbody.querySelectorAll('.btn-recent-edit').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const empId = btn.getAttribute('data-id');
-            window.location.hash = `emp-registration?mode=edit&id=${empId}`;
-        });
-    });
-
-    tbody.querySelectorAll('.btn-recent-card').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const empId = btn.getAttribute('data-id');
-            downloadIndividualCardImage(empId);
-        });
-    });
+    }
 }
 
 function isDocVerifiedValue(val) {
@@ -1573,7 +1734,7 @@ function isDocVerifiedValue(val) {
 }
 
 function updateDirectoryPaginationUI() {
-    const pg = VSA_STATE.directoryPagination || { page: 1, limit: 5000, total: 0, totalPages: 1, queryTimeMs: 0 };
+    const pg = VSA_STATE.directoryPagination || { page: 1, limit: 50, total: 0, totalPages: 1, queryTimeMs: 0 };
     const summaryEl = document.getElementById('dir-page-summary');
     const indEl = document.getElementById('dir-page-indicator');
     const prevBtn = document.getElementById('btn-dir-prev');
@@ -1611,7 +1772,7 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
 
     const pageToLoad = targetPage !== null ? Math.max(1, Number(targetPage) || 1) : (VSA_STATE.directoryPagination?.page || 1);
     const limitElVal = Number(document.getElementById('dir-page-limit')?.value || 0);
-    const limitToLoad = limitElVal > 0 ? limitElVal : (VSA_STATE.directoryPagination?.limit || 5000);
+    const limitToLoad = limitElVal > 0 ? limitElVal : (VSA_STATE.directoryPagination?.limit || 50);
 
     if (!options.usePreloadedPage) {
         const searchVal = (document.getElementById('emp-filter-search')?.value || '').trim();
@@ -1722,7 +1883,7 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
 
         const isChecked = VSA_STATE.selectedEmployeeIds.includes(emp.id) ? 'checked' : '';
         const photoSrc = emp.photoUrl || (emp.documents && emp.documents.photo) || '';
-        const showPhoto = photoSrc ? `<img src="${escapeHtml(photoSrc)}" alt="${escapeHtml(emp.name || 'Employee')} Photo" onerror="this.onerror=null; this.src='/api/employees/default-avatar.svg';">` : `<i data-lucide="user"></i>`;
+        const showPhoto = photoSrc ? `<img src="${escapeHtml(photoSrc)}" alt="${escapeHtml(emp.name || 'Employee')} Photo" width="68" height="82" loading="lazy" decoding="async" onerror="this.onerror=null; this.src='/api/employees/default-avatar.svg';">` : `<i data-lucide="user"></i>`;
 
         if (directoryViewMode === 'card') {
             const card = document.createElement('div');
@@ -1770,7 +1931,7 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
                 <td>
                     <div class="d-flex align-items-center gap-2">
                         <div class="directory-list-avatar">
-                            ${photoSrc ? `<img src="${escapeHtml(photoSrc)}" alt="${escapeHtml(emp.name || 'Employee')} Avatar" onerror="this.onerror=null; this.src='/api/employees/default-avatar.svg';">` : `<i data-lucide="user"></i>`}
+                            ${photoSrc ? `<img src="${escapeHtml(photoSrc)}" alt="${escapeHtml(emp.name || 'Employee')} Avatar" width="36" height="36" loading="lazy" decoding="async" onerror="this.onerror=null; this.src='/api/employees/default-avatar.svg';">` : `<i data-lucide="user"></i>`}
                         </div>
                         <span class="directory-list-name">${escapeHtml(toTitleCase(emp.name))}${dupBadgeHtml}${archBadgeHtml}</span>
                     </div>
@@ -1810,69 +1971,79 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
         tbody.appendChild(domFrag);
     }
 
-    lucide.createIcons();
+    if (typeof lucide !== 'undefined' && lucide.createIcons) {
+        lucide.createIcons({ root: directoryViewMode === 'card' ? cardGrid : tbody });
+    }
 
-    document.querySelectorAll('.directory-status-select').forEach(select => {
-        select.addEventListener('change', async function(e) {
+    bindDirectoryDelegatedEvents(cardGrid, tbody);
+    updateBulkActionBanner();
+}
+
+function bindDirectoryDelegatedEvents(cardGrid, tbody) {
+    const handleDirectoryClick = (e) => {
+        if (e.target.closest('.directory-status-select') || e.target.closest('.directory-select-item')) {
             e.stopPropagation();
-            const empId = this.getAttribute('data-id');
-            const newStatus = this.value;
-            this.setAttribute('data-status', newStatus);
+            return;
+        }
+        const profileBtn = e.target.closest('.btn-profile-emp');
+        if (profileBtn) {
+            e.stopPropagation();
+            const empId = profileBtn.getAttribute('data-id');
+            if (typeof openEmployeeProfile === 'function') openEmployeeProfile(empId);
+            return;
+        }
+        const cardBtn = e.target.closest('.btn-generate-card-img');
+        if (cardBtn) {
+            e.stopPropagation();
+            downloadIndividualCardImage(cardBtn.getAttribute('data-id'));
+            return;
+        }
+        const renewBtn = e.target.closest('.btn-renew-card-img');
+        if (renewBtn) {
+            e.stopPropagation();
+            openCardRenewalModal(renewBtn.getAttribute('data-id'));
+            return;
+        }
+        const editBtn = e.target.closest('.btn-edit-emp');
+        if (editBtn) {
+            e.stopPropagation();
+            window.location.hash = `emp-registration?mode=edit&id=${editBtn.getAttribute('data-id')}`;
+            return;
+        }
+        const delBtn = e.target.closest('.btn-delete-emp');
+        if (delBtn) {
+            e.stopPropagation();
+            deleteEmployeeRecord(delBtn.getAttribute('data-id'));
+            return;
+        }
+        const containerRow = e.target.closest('.directory-card, tr');
+        if (containerRow) {
+            const checkbox = containerRow.querySelector('.directory-select-item');
+            if (checkbox) {
+                checkbox.checked = !checkbox.checked;
+                checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        }
+    };
+
+    const handleDirectoryChange = async (e) => {
+        const statusSel = e.target.closest('.directory-status-select');
+        if (statusSel) {
+            e.stopPropagation();
+            const empId = statusSel.getAttribute('data-id');
+            const newStatus = statusSel.value;
+            statusSel.setAttribute('data-status', newStatus);
             if (newStatus === 'Archived' && typeof archiveEmployeeRecordUi === 'function') {
                 await archiveEmployeeRecordUi(empId, 'Archived via Directory');
             } else {
                 await updateEmployeeStatus(empId, newStatus);
             }
-        });
-        select.addEventListener('click', (e) => {
-            e.stopPropagation();
-        });
-    });
-
-    document.querySelectorAll('.btn-profile-emp').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const empId = btn.getAttribute('data-id');
-            if (typeof openEmployeeProfile === 'function') openEmployeeProfile(empId);
-        });
-    });
-
-    document.querySelectorAll('.btn-generate-card-img').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const empId = btn.getAttribute('data-id');
-            downloadIndividualCardImage(empId);
-        });
-    });
-
-    document.querySelectorAll('.btn-renew-card-img').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const empId = btn.getAttribute('data-id');
-            openCardRenewalModal(empId);
-        });
-    });
-    document.querySelectorAll('.btn-edit-emp').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const empId = btn.getAttribute('data-id');
-            window.location.hash = `emp-registration?mode=edit&id=${empId}`;
-        });
-    });
-
-    document.querySelectorAll('.btn-delete-emp').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const empId = btn.getAttribute('data-id');
-            deleteEmployeeRecord(empId);
-        });
-    });
-
-    document.querySelectorAll('.directory-select-item').forEach(checkbox => {
-        checkbox.addEventListener('change', function() {
-            const empId = this.getAttribute('data-id');
-            const checked = this.checked;
-            if (checked) {
+            return;
+        }
+        const checkbox = e.target.closest('.directory-select-item');
+        if (checkbox) {
+            const empId = checkbox.getAttribute('data-id');
+            if (checkbox.checked) {
                 if (!VSA_STATE.selectedEmployeeIds.includes(empId)) {
                     VSA_STATE.selectedEmployeeIds.push(empId);
                 }
@@ -1880,36 +2051,16 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
                 VSA_STATE.selectedEmployeeIds = VSA_STATE.selectedEmployeeIds.filter(id => id !== empId);
             }
             updateBulkActionBanner();
-        });
-    });
+        }
+    };
 
-    document.querySelectorAll('.directory-card').forEach(card => {
-        card.addEventListener('click', function(e) {
-            if (e.target.closest('.btn-profile-emp') || e.target.closest('.btn-edit-emp') || e.target.closest('.btn-delete-emp') || e.target.closest('.directory-select-item') || e.target.closest('.btn-generate-card-img') || e.target.closest('.btn-renew-card-img')) {
-                return;
-            }
-            const checkbox = this.querySelector('.directory-select-item');
-            if (checkbox) {
-                checkbox.checked = !checkbox.checked;
-                checkbox.dispatchEvent(new Event('change'));
-            }
-        });
+    [cardGrid, tbody].forEach(el => {
+        if (el && !el.dataset.vsaDelegated) {
+            el.dataset.vsaDelegated = '1';
+            el.addEventListener('click', handleDirectoryClick);
+            el.addEventListener('change', handleDirectoryChange);
+        }
     });
-
-    document.querySelectorAll('#employees-list-tbody tr').forEach(row => {
-        row.addEventListener('click', function(e) {
-            if (e.target.closest('.btn-profile-emp') || e.target.closest('.btn-edit-emp') || e.target.closest('.btn-delete-emp') || e.target.closest('.directory-select-item') || e.target.closest('.btn-generate-card-img') || e.target.closest('.btn-renew-card-img')) {
-                return;
-            }
-            const checkbox = this.querySelector('.directory-select-item');
-            if (checkbox) {
-                checkbox.checked = !checkbox.checked;
-                checkbox.dispatchEvent(new Event('change'));
-            }
-        });
-    });
-
-    updateBulkActionBanner();
 }
 
 // C. Client Deployment Section
@@ -2307,7 +2458,11 @@ async function triggerIdBulkDownload() {
     const originalBtnText = downloadBtn.innerHTML;
     downloadBtn.disabled = true;
     downloadBtn.innerHTML = '<i data-lucide="loader" class="animate-spin" style="display:inline-block; vertical-align:middle; width:16px;"></i> Generating Photos...';
-    lucide.createIcons();
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons({ root: downloadBtn });
+
+    if (typeof VSA_LOAD_LIB === 'function') {
+        await Promise.all([VSA_LOAD_LIB('jszip'), VSA_LOAD_LIB('html2canvas')]);
+    }
 
     bulkContainer.classList.remove('hidden');
     bulkContainer.style.position = 'absolute';
@@ -5546,26 +5701,40 @@ function renderQrsInContainer(container) {
 
     // Render Barcodes
     const barcodes = container.querySelectorAll('.barcode-canvas-rendered');
-    barcodes.forEach(canvas => {
+    const renderBarcodeCanvasElement = (canvas) => {
         const val = canvas.getAttribute('data-barcode-val');
         const format = canvas.getAttribute('data-barcode-type') || 'CODE128';
         const bg = canvas.getAttribute('data-barcode-bg') || '#ffffff';
         const fg = canvas.getAttribute('data-barcode-fg') || '#000000';
         try {
-            if (typeof JsBarcode !== 'undefined') {
-                JsBarcode(canvas, val, {
-                    format: format,
-                    background: bg,
-                    lineColor: fg,
-                    displayValue: false,
-                    margin: 0
-                });
-            }
+            JsBarcode(canvas, val, {
+                format: format,
+                background: bg,
+                lineColor: fg,
+                displayValue: false,
+                margin: 0
+            });
         } catch (e) {
             console.error("JsBarcode render error:", e);
         }
         canvas.classList.remove('barcode-canvas-rendered');
-    });
+    };
+    if (barcodes.length > 0) {
+        if (typeof JsBarcode !== 'undefined') {
+            barcodes.forEach(renderBarcodeCanvasElement);
+        } else if (typeof VSA_LOAD_LIB === 'function') {
+            if (!container.closest || !container.closest('.app-view.hidden')) {
+                VSA_LOAD_LIB('jsbarcode').then(() => {
+                    if (typeof JsBarcode === 'undefined') return;
+                    barcodes.forEach(canvas => {
+                        if (canvas.isConnected) renderBarcodeCanvasElement(canvas);
+                    });
+                }).catch(err => console.warn('Deferred JsBarcode load failed:', err));
+            }
+        } else {
+            barcodes.forEach(c => c.classList.remove('barcode-canvas-rendered'));
+        }
+    }
 
     // Auto-adjust font sizes to fit card layout perfectly
     adjustCardTextSizes(container);
@@ -7006,7 +7175,7 @@ function setupEventHandlers() {
     const dirLimitEl = document.getElementById('dir-page-limit');
     if (dirLimitEl) {
         dirLimitEl.addEventListener('change', () => {
-            const nextLimit = Number(dirLimitEl.value) || 5000;
+            const nextLimit = Number(dirLimitEl.value) || 50;
             VSA_STATE.directoryPagination = VSA_STATE.directoryPagination || {};
             VSA_STATE.directoryPagination.limit = nextLimit;
             renderEmployeeDirectory(1);
@@ -8128,6 +8297,9 @@ async function waitForCardImages(element, timeoutMs = 3500) {
 
 async function captureCardContainerAsPng(containerEl, empId) {
     if (!containerEl) return 0;
+    if (typeof html2canvas === 'undefined' && typeof VSA_LOAD_LIB === 'function') {
+        await VSA_LOAD_LIB('html2canvas');
+    }
     try {
         if (document.fonts && document.fonts.ready) {
             await document.fonts.ready;
@@ -8957,10 +9129,15 @@ async function triggerBulkDownload() {
     const bulkContainer = document.getElementById('printable-id-bulk');
     if (!bulkContainer) return;
 
-    const originalBtnText = document.getElementById('btn-bulk-download').innerHTML;
-    document.getElementById('btn-bulk-download').disabled = true;
-    document.getElementById('btn-bulk-download').innerHTML = '<i data-lucide="loader" class="animate-spin" style="display:inline-block; vertical-align:middle; width:16px;"></i> Generating Photos...';
-    lucide.createIcons();
+    const bulkBtnEl = document.getElementById('btn-bulk-download');
+    const originalBtnText = bulkBtnEl.innerHTML;
+    bulkBtnEl.disabled = true;
+    bulkBtnEl.innerHTML = '<i data-lucide="loader" class="animate-spin" style="display:inline-block; vertical-align:middle; width:16px;"></i> Generating Photos...';
+    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons({ root: bulkBtnEl });
+
+    if (typeof VSA_LOAD_LIB === 'function') {
+        await Promise.all([VSA_LOAD_LIB('jszip'), VSA_LOAD_LIB('html2canvas')]);
+    }
 
     bulkContainer.classList.remove('hidden');
     bulkContainer.style.position = 'absolute';
@@ -14210,6 +14387,13 @@ function updateUicePropertyInspector(el) {
                             qrDiag.passes.unshift(`Optical Decoding Verified: Decodes payload without loss`);
                         }
                     }
+                } else if (typeof VSA_LOAD_LIB === 'function' && !qrCanvas.dataset.jsqrRetry) {
+                    qrCanvas.dataset.jsqrRetry = '1';
+                    VSA_LOAD_LIB('jsqr').then(() => {
+                        if (typeof jsQR !== 'undefined' && typeof renderUiceInspector === 'function') {
+                            renderUiceInspector();
+                        }
+                    }).catch(() => {});
                 }
             } catch (e) {
                 console.warn('Live QR preview render error:', e);
@@ -14287,9 +14471,9 @@ function updateUicePropertyInspector(el) {
 
         // Render Live Preview Canvas with JsBarcode
         const barcodeCanvas = document.getElementById('uice-barcode-preview-canvas');
-        if (barcodeCanvas && typeof JsBarcode !== 'undefined') {
+        const drawUiceBarcodePreview = (canvas) => {
             try {
-                JsBarcode(barcodeCanvas, barcodeDiag.val, {
+                JsBarcode(canvas, barcodeDiag.val, {
                     format: barcodeDiag.format,
                     background: p.background || '#ffffff',
                     lineColor: p.lineColor || '#000000',
@@ -14300,14 +14484,25 @@ function updateUicePropertyInspector(el) {
                 });
             } catch (e) {
                 console.warn('Live barcode preview error:', e);
-                const ctx = barcodeCanvas.getContext('2d');
+                const ctx = canvas.getContext('2d');
                 if (ctx) {
                     ctx.fillStyle = '#fee2e2';
-                    ctx.fillRect(0, 0, barcodeCanvas.width || 120, barcodeCanvas.height || 32);
+                    ctx.fillRect(0, 0, canvas.width || 120, canvas.height || 32);
                     ctx.fillStyle = '#ef4444';
                     ctx.font = '9px monospace';
                     ctx.fillText('Format Incompatible', 5, 18);
                 }
+            }
+        };
+        if (barcodeCanvas) {
+            if (typeof JsBarcode !== 'undefined') {
+                drawUiceBarcodePreview(barcodeCanvas);
+            } else if (typeof VSA_LOAD_LIB === 'function') {
+                VSA_LOAD_LIB('jsbarcode').then(() => {
+                    if (typeof JsBarcode !== 'undefined' && barcodeCanvas.isConnected) {
+                        drawUiceBarcodePreview(barcodeCanvas);
+                    }
+                }).catch(() => {});
             }
         }
 
@@ -16837,6 +17032,9 @@ async function exportUiceCardWithResolution(options = {}) {
     renderUiceStage();
 
     try {
+        if (typeof html2canvas === 'undefined' && typeof VSA_LOAD_LIB === 'function') {
+            await VSA_LOAD_LIB('html2canvas');
+        }
         if (typeof html2canvas === 'undefined') {
             throw new Error('html2canvas library is not loaded');
         }
@@ -17366,6 +17564,10 @@ async function startUiceBatchExport(options = {}) {
 
     if (progressContainer) progressContainer.classList.remove('hidden');
     if (startBtn) startBtn.disabled = true;
+
+    if (typeof VSA_LOAD_LIB === 'function') {
+        await Promise.all([VSA_LOAD_LIB('jszip'), VSA_LOAD_LIB('html2canvas')]);
+    }
 
     const zip = (typeof JSZip !== 'undefined') ? new JSZip() : null;
     const dpi = format === 'zip-300dpi' ? '300dpi' : '2x';
@@ -20376,6 +20578,7 @@ function openPhotoCropper(fileInput, previewBoxId) {
     if (!file) return;
 
     const targetRatio = getTemplatePhotoAspectRatio();
+    const cropperLibPromise = (typeof VSA_LOAD_LIB === 'function') ? VSA_LOAD_LIB('cropper') : Promise.resolve(true);
 
     const reader = new FileReader();
     reader.onload = function(e) {
@@ -20393,11 +20596,12 @@ function openPhotoCropper(fileInput, previewBoxId) {
         const targetImage = document.getElementById('cropper-target-image');
         const modal = document.getElementById('cropper-modal');
 
-        // Step 4: reset image src so onload always fires (even for cached images)
-        targetImage.src = '';
+        // Step 4: reset image src cleanly so onload always fires
         targetImage.onload = null;
+        targetImage.removeAttribute('src');
 
         // Step 5: show modal FIRST so container has real pixel size
+        targetImage.style.display = 'block';
         modal.classList.remove('hidden');
 
         // Step 6: update aspect toggle button
@@ -20408,17 +20612,11 @@ function openPhotoCropper(fileInput, previewBoxId) {
             aspectIcon.className = '';
             aspectIcon.setAttribute('data-lucide', isAspectLocked ? 'lock' : 'unlock');
         }
-        if (typeof lucide !== 'undefined') lucide.createIcons();
+        if (typeof lucide !== 'undefined') lucide.createIcons({ root: modal });
 
         // Step 7: define the init function
-        function initCropper() {
-            console.log('=== CROPPER INIT ===');
-            console.log('window.Cropper exists:', typeof window.Cropper);
-            console.log('targetImage element:', targetImage);
-            console.log('targetImage dimensions:', targetImage.offsetWidth, 'x', targetImage.offsetHeight);
-            console.log('targetImage naturalSize:', targetImage.naturalWidth, 'x', targetImage.naturalHeight);
-            console.log('targetImage src length:', targetImage.src ? targetImage.src.length : 0);
-
+        async function initCropper() {
+            await cropperLibPromise;
             if (!window.Cropper) {
                 console.error('CROPPER ERROR: window.Cropper is not defined! CDN script not loaded.');
                 return;
@@ -20449,7 +20647,6 @@ function openPhotoCropper(fileInput, previewBoxId) {
                     zoomable: true,
                     toggleDragModeOnDblclick: false,
                 });
-                console.log('Cropper initialized OK:', activeCropper);
             } catch(err) {
                 console.error('CROPPER ERROR during new Cropper():', err);
             }
@@ -21395,8 +21592,10 @@ function openOnboardingPreview(empId) {
     document.getElementById('preview-onboard-department').textContent = emp.department || '-';
     document.getElementById('preview-onboard-address').textContent = emp.currentAddress || '-';
     
-    // Fix: handle both base64 data URIs and URL-based photos correctly
     const photoEl = document.getElementById('preview-onboard-photo');
+    if (photoEl && photoEl.parentNode) {
+        photoEl.parentNode.querySelectorAll('.onboard-photo-fallback').forEach(el => el.remove());
+    }
     let photoSrc = '';
     if (emp.documents?.photo) {
         const rawPhoto = emp.documents.photo;
@@ -21410,16 +21609,27 @@ function openOnboardingPreview(empId) {
             photoSrc = rawPhoto;
         }
     }
-    photoEl.src = photoSrc;
-    photoEl.onerror = () => {
+    const showOnboardFallback = () => {
+        if (!photoEl || !photoEl.parentNode) return;
         photoEl.style.display = 'none';
+        if (photoEl.parentNode.querySelector('.onboard-photo-fallback')) return;
         const placeholder = document.createElement('div');
+        placeholder.className = 'onboard-photo-fallback';
         placeholder.style.cssText = 'width:140px;height:175px;border-radius:12px;border:2px solid var(--border-color);display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,0.04);color:var(--text-muted);flex-direction:column;gap:8px;font-size:12px;';
         placeholder.innerHTML = '<i data-lucide="user" style="width:40px;height:40px;opacity:0.4;"></i><span>No Photo</span>';
         photoEl.parentNode.insertBefore(placeholder, photoEl);
-        lucide.createIcons();
+        if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons({ root: placeholder });
     };
-    photoEl.style.display = '';
+    if (photoEl) {
+        photoEl.onerror = showOnboardFallback;
+        if (photoSrc) {
+            photoEl.style.display = '';
+            photoEl.src = photoSrc;
+        } else {
+            photoEl.removeAttribute('src');
+            showOnboardFallback();
+        }
+    }
     
     // Wire modal actions
     const approveBtn = document.getElementById('btn-preview-approve');

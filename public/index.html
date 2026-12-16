@@ -5,6 +5,12 @@
         if (!sessionStorage.getItem('currentUser')) {
             window.location.replace('/login.html');
         }
+        try {
+            const _initHash = (window.location.hash || '').slice(1).split('?')[0];
+            if (_initHash && _initHash !== 'dashboard') {
+                document.documentElement.setAttribute('data-vsa-init-route', _initHash);
+            }
+        } catch (_) {}
     </script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -18,8 +24,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="VSA Portal">
     <link rel="apple-touch-icon" href="/favicon.png">
-    <!-- ⚙️ FIRM CONFIG — Load FIRST before everything else -->
-    <script src="firm-config.js"></script>
+    <!-- ⚙️ FIRM CONFIG — Load FIRST before deferred scripts -->
+    <script defer src="firm-config.js"></script>
     <script>
         // ⚙️ Apply FIRM_CONFIG to every element that shows the firm name
         document.addEventListener('DOMContentLoaded', () => {
@@ -69,29 +75,17 @@
             if (sysName) sysName.innerText = C.name;
         });
     </script>
-    <!-- Google Fonts: Precision Enterprise Typography (Tender Radar Standard) -->
+    <!-- Local Typography First (Zero External Render-Block) -->
+    <link rel="stylesheet" href="/fonts/fonts.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <!-- Lucide Icons CDN -->
-    <script src="https://cdn.jsdelivr.net/npm/lucide@0.321.0/dist/umd/lucide.min.js" integrity="sha384-aJfHqBavS1aacXcEyVdrpsQFv5tPDRMgKADGce8H4sxm+Z+fgvJu/+WvZOHoR98/" crossorigin="anonymous"></script>
-    <!-- QRious QR Code Generator -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js" integrity="sha384-Dr98ddmUw2QkdCarNQ+OL7xLty7cSxgR0T7v1tq4UErS/qLV0132sBYTolRAFuOV" crossorigin="anonymous"></script>
-    <!-- html2canvas HTML to Image Generator -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" integrity="sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H" crossorigin="anonymous"></script>
-    <!-- JSZip Archive Generator -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG" crossorigin="anonymous"></script>
-    <!-- JsBarcode Generator -->
-    <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js" integrity="sha384-tOUygabpHGzWXpKv3qJM5f9tSgU6p5f4ooCayrNDwzm3/3/CDMzgHMLQZiMMGghV" crossorigin="anonymous"></script>
-    <!-- jsQR Optical QR Code Decoder & Validator -->
-    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" integrity="sha384-hStSInNIZ8ljtOVrmrgf7zdHMapaLBWoSnPTtF0nzsybp4+LuhDz6sHuEVpWIX8o" crossorigin="anonymous"></script>
-    <!-- Cropper.js for image sizing & cropping -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.css" integrity="sha384-AMJcAgMUmNt1Zo4ranquGLeT5m7yOrVbtNsNk0oZohvxqKk6RRzXHqlEaS9gFXR7" crossorigin="anonymous">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.js" integrity="sha384-jzwsV9ieM/KUDMeo+d8dc+jm0GEl7ywPNwg10alB5BodVuC/Kx9RpEnyrl2Om9zH" crossorigin="anonymous"></script>
-    <!-- Google MediaPipe Selfie Segmentation for background removal -->
-    <script src="lib/selfie_segmentation/selfie_segmentation.js"></script>
-    <script src="portrait-studio.js?v=1.0"></script>
-    <link rel="stylesheet" href="styles.css?v=21.0">
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
+    <!-- Core Deferred Icons, QR & Studio Loader (Heavy designer/export libs lazy-loaded on demand via VSA_LOAD_LIB) -->
+    <script defer src="https://cdn.jsdelivr.net/npm/lucide@0.321.0/dist/umd/lucide.min.js" integrity="sha384-aJfHqBavS1aacXcEyVdrpsQFv5tPDRMgKADGce8H4sxm+Z+fgvJu/+WvZOHoR98/" crossorigin="anonymous"></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js" integrity="sha384-Dr98ddmUw2QkdCarNQ+OL7xLty7cSxgR0T7v1tq4UErS/qLV0132sBYTolRAFuOV" crossorigin="anonymous"></script>
+    <script defer src="portrait-studio.js?v=1.1"></script>
+    <link rel="stylesheet" href="styles.css?v=23.0">
 </head>
 <body>
     <!-- Accessibility Skip Link (WCAG 2.1 AA 2.4.1) -->
@@ -103,7 +97,7 @@
         <aside class="sidebar">
             <div class="brand">
                 <div class="brand-logo">
-                    <img class="w-full h-full object-cover" style="width: 100%; height: 100%; object-fit: cover;" src="/favicon.png" alt="Valley Security Badge Logo"/>
+                    <img class="w-full h-full object-cover" width="40" height="40" style="width: 100%; height: 100%; object-fit: cover;" src="/favicon.png" alt="Valley Security Badge Logo"/>
                 </div>
                 <div class="brand-text">
                     <span class="agency-title" id="sidebar-name-short">VALLEY</span>
@@ -214,7 +208,19 @@
                             <span class="admin-role">Super Admin</span>
                         </div>
                         <div class="avatar-glow">
-                            <img class="w-full h-full object-cover" style="width: 100%; height: 100%; object-fit: cover; border-radius: var(--vs-radius-xs);" src="/developer.jpg" alt="Admin Avatar"/>
+                            <img class="w-full h-full object-cover" width="36" height="36" decoding="async" style="width: 100%; height: 100%; object-fit: cover; border-radius: var(--vs-radius-xs);" src="/developer.jpg" alt="Admin Avatar"/>
+                        </div>
+                    </div>
+                    <div class="user-widget">
+                        <div class="user-profile">
+                            <div class="user-avatar">U</div>
+                            <div class="user-info">
+                                <div class="user-name">User</div>
+                                <div class="user-role">ADMIN</div>
+                            </div>
+                            <button type="button" class="logout-btn" onclick="logoutUser()" title="Logout" aria-label="Logout">
+                                <i data-lucide="log-out" style="width: 18px; height: 18px;"></i>
+                            </button>
                         </div>
                     </div>
                 </div>
@@ -245,7 +251,9 @@
                                 <span class="badge badge-ai-status" id="ai-analysis-status">Analyzing Staff Database...</span>
                             </div>
                             <div class="card-body" id="ai-insights-container">
-                                <!-- AI Insights cards will be loaded here dynamically -->
+                                <div class="ai-insight-skeleton"></div>
+                                <div class="ai-insight-skeleton"></div>
+                                <div class="ai-insight-skeleton"></div>
                             </div>
                         </div>
                     </div>
@@ -298,7 +306,7 @@
                     <div class="dashboard-row">
                         <!-- Chart Card -->
                         <div class="dashboard-card col-6">
-                            <div class="card-header" style="flex-wrap: wrap; gap: 10px;">
+                            <div class="card-header" style="flex-direction: column; align-items: flex-start; gap: 6px;">
                                 <h3 id="analytics-chart-title">Department-wise Guard Distribution</h3>
                                 <span class="badge badge-subtle" id="analytics-sql-source-badge">Exact SQL COUNT(*)</span>
                             </div>
@@ -676,11 +684,11 @@
                         </div>
                         <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                             <select id="dir-page-limit" class="filter-select" aria-label="Employees per page" style="min-height: 44px; min-width: 145px;">
-                                <option value="5000" selected>All (One Page)</option>
                                 <option value="25">25 / page</option>
-                                <option value="50">50 / page</option>
+                                <option value="50" selected>50 / page</option>
                                 <option value="100">100 / page</option>
                                 <option value="250">250 / page</option>
+                                <option value="5000">All (One Page)</option>
                             </select>
                             <button type="button" class="btn btn-outline" id="btn-dir-prev" style="min-height: 44px; min-width: 96px;" disabled>
                                 <i data-lucide="chevron-left"></i> Previous
@@ -1344,7 +1352,7 @@
 
                                     <!-- Photo Box -->
                                     <div class="id-portrait-photo-box">
-                                        <img id="card-photo" src="" alt="Employee Photo" class="employee-photo" style="display:none;">
+                                        <img id="card-photo" alt="Employee Photo" class="employee-photo" style="display:none;">
                                         <span id="photo-placeholder" class="photo-placeholder">No Photo</span>
                                     </div>
 
@@ -1386,7 +1394,7 @@
                                     <!-- Signature Box -->
                                     <div class="id-portrait-signature-box">
                                         <div class="id-portrait-signature">
-                                            <img id="card-signature" src="" alt="Signature" class="signature-img hidden">
+                                            <img id="card-signature" alt="Signature" class="signature-img hidden">
                                             <span id="sig-placeholder" class="sig-placeholder">Signature Scan</span>
                                         </div>
                                     </div>
@@ -3116,7 +3124,7 @@
                                             </div>
                                             <div class="photo-container">
                                                 <div class="photo-blank-box">
-                                                    <img id="rec-photo" src="" alt="Employee Photo" class="rec-photo">
+                                                    <img id="rec-photo" alt="Employee Photo" class="rec-photo" style="display: none;">
                                                     <span id="rec-photo-placeholder" class="rec-photo-placeholder">PASTE<br>PHOTO<br>HERE</span>
                                                 </div>
                                             </div>
@@ -3231,7 +3239,7 @@
                                                 </div>
                                                 <div class="sig-employee-container">
                                                     <div class="sig-image-wrap" id="rec-employee-sig-container">
-                                                        <img id="rec-signature-img" src="" alt="Signature" style="max-height: 40px; display: none; filter: blur(0.22px) contrast(1.4) brightness(1.02) drop-shadow(0 0 0.18px rgba(10, 25, 47, 0.45)); mix-blend-mode: multiply; opacity: 0.93;">
+                                                        <img id="rec-signature-img" alt="Signature" style="max-height: 40px; display: none; filter: blur(0.22px) contrast(1.4) brightness(1.02) drop-shadow(0 0 0.18px rgba(10, 25, 47, 0.45)); mix-blend-mode: multiply; opacity: 0.93;">
                                                         <span id="rec-sig-placeholder" style="color: #666; font-size: 10px; font-style: italic;">(Pending Upload)</span>
                                                     </div>
                                                     <span class="label-line">Sig.Of Employee</span>
@@ -4158,7 +4166,7 @@
             <button type="button" class="modal-close-btn" id="btn-close-developer-modal" aria-label="Close developer profile modal">&times;</button>
             <div class="developer-profile-wrapper">
                 <div class="developer-portrait-container">
-                    <img src="developer.jpg" alt="Salim Ilyas Bhat" class="developer-portrait-img">
+                    <img src="developer.jpg" alt="Salim Ilyas Bhat" width="220" height="220" loading="lazy" decoding="async" class="developer-portrait-img">
                 </div>
                 <div class="developer-info">
                     <h2 class="developer-name">Salim Ilyas Bhat</h2>
@@ -4192,7 +4200,7 @@
             
             <div class="modal-body" style="padding: 20px;">
                 <div class="cropper-stage-frame">
-                    <img id="cropper-target-image" src="" alt="Source Image" style="display: block;">
+                    <img id="cropper-target-image" alt="Source Image" style="display: none;">
                 </div>
 
                 <!-- Controls Row -->
@@ -4321,7 +4329,7 @@
             </div>
             <div class="modal-body" style="padding: 24px;">
                 <div class="onboard-avatar-card">
-                    <img id="preview-onboard-photo" src="" class="onboard-avatar-img" alt="Onboarding Photo">
+                    <img id="preview-onboard-photo" class="onboard-avatar-img" alt="Onboarding Photo" style="display: none;">
                     <div style="text-align: center;">
                         <h2 id="preview-onboard-name" class="onboard-name"></h2>
                         <span id="preview-onboard-designation" class="onboard-designation-badge"></span>
@@ -4465,7 +4473,7 @@
             <div class="modal-body" style="padding: 20px 24px; overflow-y: auto; flex: 1;">
                 <div id="emp-profile-banner" style="display: flex; flex-wrap: wrap; gap: 18px; align-items: center; justify-content: space-between; padding: 16px; border-radius: 12px; border: 1px solid var(--vs-border-subtle, rgba(148,163,184,0.2)); background: rgba(15,23,42,0.45); margin-bottom: 18px;">
                     <div style="display: flex; gap: 16px; align-items: center;">
-                        <img id="emp-profile-photo" src="/api/employees/default-avatar.svg" alt="Employee Photo" style="width: 72px; height: 84px; object-fit: cover; border-radius: 10px; border: 2px solid var(--brand-primary, #cfa15c); background: #0f172a;">
+                        <img id="emp-profile-photo" src="/api/employees/default-avatar.svg" alt="Employee Photo" width="72" height="84" decoding="async" style="width: 72px; height: 84px; object-fit: cover; border-radius: 10px; border: 2px solid var(--brand-primary, #cfa15c); background: #0f172a;">
                         <div>
                             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                                 <h2 id="emp-profile-name" style="margin: 0; font-size: 19px; color: var(--vs-text-primary, #f8fafc);">-</h2>
@@ -4945,6 +4953,6 @@
     <div id="printable-id-bulk" class="hidden"></div>
 
     <!-- Script Entrypoint -->
-    <script src="app.js?v=27.2"></script>
+    <script defer src="app.js?v=29.0"></script>
 </body>
 </html>

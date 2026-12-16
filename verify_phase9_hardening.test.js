@@ -226,9 +226,10 @@ async function runUnitChecks() {
   await dispatchSwFetch('https://vsa.example.com/storage/docs/aadhaar.pdf');
   const sensitivePuts = putCalls.filter((u) => u.includes('/api/employees') || u.includes('/api/audit-logs') || u.includes('/storage/'));
   const sensitiveNoStore = fetchCalls.filter((c) => c.url.includes('/api/employees') || c.url.includes('/storage/')).every((c) => c.cache === 'no-store');
+  const cacheVerMatch = swCode.match(/const CACHE_NAME = 'vsa-cache-v(\d+)'/);
   check(
-    swCode.includes("const CACHE_NAME = 'vsa-cache-v9'") && sensitivePuts.length === 0 && sensitiveNoStore,
-    'sw.js uses vsa-cache-v9 and bypasses CacheStorage with cache:no-store on sensitive /api/* & /storage/*'
+    Boolean(cacheVerMatch && Number(cacheVerMatch[1]) >= 9) && sensitivePuts.length === 0 && sensitiveNoStore,
+    `sw.js uses ${cacheVerMatch ? 'vsa-cache-v' + cacheVerMatch[1] : 'unknown'} (>=v9) and bypasses CacheStorage with cache:no-store on sensitive /api/* & /storage/*`
   );
 
   offlineMode = true;

@@ -568,6 +568,7 @@ async function runHttpAndBrowserChecks(fixture) {
     for (let i = 0; i < 20; i++) {
       superAdminUi = await cdp.evaluate(`
         ({
+          settingsVisible: !document.getElementById('view-settings')?.classList.contains('hidden'),
           usersHidden: document.getElementById('rbac-users-card')?.classList.contains('hidden'),
           rolesHidden: document.getElementById('rbac-roles-card')?.classList.contains('hidden'),
           auditHidden: document.getElementById('rbac-audit-card')?.classList.contains('hidden'),
@@ -577,7 +578,7 @@ async function runHttpAndBrowserChecks(fixture) {
           bulkH: Math.round(document.getElementById('admin-bulk-filter-status')?.getBoundingClientRect().height || 0)
         })
       `);
-      if (superAdminUi.rolesText.includes('ID_CARD_OPERATOR') && superAdminUi.rolesText.includes('cards:generate')) {
+      if (superAdminUi.settingsVisible && superAdminUi.rolesText.includes('ID_CARD_OPERATOR') && superAdminUi.rolesText.includes('cards:generate') && superAdminUi.auditH > 0 && superAdminUi.bulkH > 0) {
         break;
       }
       await new Promise((r) => setTimeout(r, 150));

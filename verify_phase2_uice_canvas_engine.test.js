@@ -165,7 +165,7 @@ test('app.js defines live pixel rulers drawing logic', () => {
 
 test('app.js defines generateUiceCardHtml and hooks into generateIdCardHtml', () => {
     assert(appJsContent.includes('function generateUiceCardHtml('), 'Missing generateUiceCardHtml');
-    assert(appJsContent.includes('if (template && template.layouts && typeof generateUiceCardHtml === \'function\')'), 'Missing layout branch in generateIdCardHtml');
+    assert(appJsContent.includes('if (template && template.layouts && typeof generateUiceCardHtml === \'function\' && hasUiceElements)'), 'Missing layout branch in generateIdCardHtml');
 });
 
 // ============================================================================

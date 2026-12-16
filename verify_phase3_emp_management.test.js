@@ -133,7 +133,7 @@ function runUnitAndStaticChecks() {
 
   const fetchDataMatch = appJs.match(/async function fetchData\([\s\S]*?\n\}\s*\n/);
   const fetchDataBody = fetchDataMatch ? fetchDataMatch[0] : '';
-  check(fetchDataBody.includes('/api/employees/summary-metrics'), 'Frontend fetchData() calls /api/employees/summary-metrics');
+  check(fetchDataBody.includes('/api/analytics/overview'), 'Frontend fetchData() calls authoritative /api/analytics/overview (no duplicate summary-metrics fetch)');
   check(!fetchDataBody.includes("fetch('/api/db')"), 'Frontend fetchData() no longer calls unbounded /api/db');
 
   const regSaveMatch = appJs.match(/async function saveEmployeeFromRegistration\([\s\S]*?\n\}\s*\n/);
@@ -521,27 +521,43 @@ async function runIntegrationAndBrowserChecks() {
       }
       await new Promise(r => setTimeout(r, 200));
     }
-    check(dashReady, 'Browser Dashboard KPI #stat-total-employees loaded 33 employees from summary-metrics');
-    check(requestedUrls.some(u => u.includes('/api/employees/summary-metrics')), 'Browser startup calls /api/employees/summary-metrics');
+    check(dashReady, 'Browser Dashboard KPI #stat-total-employees loaded 33 employees from analytics overview');
+    check(requestedUrls.some(u => u.includes('/api/analytics/overview')), 'Browser startup calls /api/analytics/overview (no duplicate summary-metrics request)');
     check(!requestedUrls.includes('/api/db') && !requestedUrls.includes('/api/employees'), 'Browser startup avoids /api/db and unpaginated /api/employees');
 
     // Navigate to Employees view & test Pagination + Profile Modal + Duplicate Queue Modal
     await cdp.evaluate("window.location.hash = 'employees';");
-    let page1Indicator = '';
-    for (let i = 0; i < 20; i++) {
-      page1Indicator = await cdp.evaluate("document.getElementById('dir-page-indicator')?.textContent || ''");
-      if (page1Indicator.includes('Page 1 /')) break;
+    let cardCountDefault = 0;
+    for (let i = 0; i < 25; i++) {
+      cardCountDefault = await cdp.evaluate("document.querySelectorAll('#employees-card-grid .directory-card').length");
+      if (cardCountDefault > 0) break;
       await new Promise(r => setTimeout(r, 150));
     }
-    check(page1Indicator === 'Page 1 / 2', `Directory shows server pagination indicator 'Page 1 / 2' (got '${page1Indicator}')`);
+    const defaultIndicator = await cdp.evaluate("document.getElementById('dir-page-indicator')?.textContent?.trim() || ''");
+    check(defaultIndicator === 'Page 1 / 1' && cardCountDefault === 31, `Directory default limit=50 loads ${cardCountDefault} non-pending cards on '${defaultIndicator}'`);
 
-    const cardCountP1 = await cdp.evaluate("document.querySelectorAll('#employees-card-grid .directory-card').length");
-    check(cardCountP1 === 24, `Directory Page 1 renders 24 bounded cards (got ${cardCountP1})`);
+    await cdp.evaluate(`
+      (() => {
+        const sel = document.getElementById('dir-page-limit');
+        sel.value = '25';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      })()
+    `);
+    let page1Indicator = '';
+    let cardCountP1 = 0;
+    for (let i = 0; i < 25; i++) {
+      page1Indicator = await cdp.evaluate("document.getElementById('dir-page-indicator')?.textContent?.trim() || ''");
+      cardCountP1 = await cdp.evaluate("document.querySelectorAll('#employees-card-grid .directory-card').length");
+      if (page1Indicator === 'Page 1 / 2' && cardCountP1 === 25) break;
+      await new Promise(r => setTimeout(r, 150));
+    }
+    check(page1Indicator === 'Page 1 / 2', `Directory shows server pagination indicator 'Page 1 / 2' at limit=25 (got '${page1Indicator}')`);
+    check(cardCountP1 === 25, `Directory Page 1 renders 25 bounded cards at limit=25 (got ${cardCountP1})`);
 
     await cdp.evaluate("document.getElementById('btn-dir-next')?.click();");
     let page2Indicator = '';
-    for (let i = 0; i < 20; i++) {
-      page2Indicator = await cdp.evaluate("document.getElementById('dir-page-indicator')?.textContent || ''");
+    for (let i = 0; i < 25; i++) {
+      page2Indicator = await cdp.evaluate("document.getElementById('dir-page-indicator')?.textContent?.trim() || ''");
       if (page2Indicator.includes('Page 2 /')) break;
       await new Promise(r => setTimeout(r, 150));
     }

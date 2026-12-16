@@ -14,20 +14,23 @@
     <link rel="apple-touch-icon" href="/favicon.png">
     
     <!-- Fonts -->
+    <link rel="stylesheet" href="/fonts/fonts.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <script src="https://cdn.jsdelivr.net/npm/lucide@0.321.0/dist/umd/lucide.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
+    <script defer src="https://cdn.jsdelivr.net/npm/lucide@0.321.0/dist/umd/lucide.min.js"></script>
     
     <!-- Cropper.js for image sizing & cropping -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.css">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.css" media="print" onload="this.media='all'">
+    <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.css"></noscript>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.js"></script>
     <!-- AI Portrait Background Removal & Quality Enhancement -->
-    <script src="lib/selfie_segmentation/selfie_segmentation.js"></script>
-    <script src="portrait-studio.js?v=1.0"></script>
+    <script defer src="lib/selfie_segmentation/selfie_segmentation.js"></script>
+    <script defer src="portrait-studio.js?v=1.1"></script>
     
     <!-- Config & Styles -->
-    <script src="firm-config.js"></script>
+    <script defer src="firm-config.js"></script>
     <style>
         :root {
             --bg-canvas: #080c14;
@@ -1584,7 +1587,7 @@
             </div>
             
             <div class="cropper-body-wrapper">
-                <img id="cropper-target-image" class="cropper-target-img" src="" alt="Source Image">
+                <img id="cropper-target-image" class="cropper-target-img" alt="Source Image" style="display: none;">
             </div>
 
             <!-- Controls Row -->
@@ -1716,17 +1719,23 @@
             };
         })();
 
-        // Apply configuration values dynamically
-        if (typeof VSA_CONFIG !== 'undefined') {
-            document.getElementById('logo-text').textContent = VSA_CONFIG.agencyNameUpper || "VALLEY SECURITY";
-            document.getElementById('logo-block').textContent = VSA_CONFIG.logoLetter || "V";
-            if (VSA_CONFIG.themeColor) {
-                document.getElementById('logo-block').style.background = VSA_CONFIG.themeColor;
+        // Apply configuration and icons once deferred scripts load
+        function applyRegisterBrandingAndIcons() {
+            if (typeof VSA_CONFIG !== 'undefined') {
+                document.getElementById('logo-text').textContent = VSA_CONFIG.agencyNameUpper || "VALLEY SECURITY";
+                document.getElementById('logo-block').textContent = VSA_CONFIG.logoLetter || "V";
+                if (VSA_CONFIG.themeColor) {
+                    document.getElementById('logo-block').style.background = VSA_CONFIG.themeColor;
+                }
+            }
+            if (typeof lucide !== 'undefined' && lucide.createIcons) {
+                lucide.createIcons();
             }
         }
-        
-        if (typeof lucide !== 'undefined') {
-            lucide.createIcons();
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', applyRegisterBrandingAndIcons);
+        } else {
+            applyRegisterBrandingAndIcons();
         }
 
         let base64PhotoData = null;
@@ -2086,6 +2095,7 @@
             }
 
             const targetImage = document.getElementById('cropper-target-image');
+            if (targetImage) targetImage.style.display = 'block';
             modal.classList.add('active');
 
             const aspectText = document.getElementById('crop-aspect-text');
@@ -2194,7 +2204,10 @@
                 if (aspectIcon) {
                     aspectIcon.className = isAspectLocked ? 'lucide-lock' : 'lucide-unlock';
                 }
-                lucide.createIcons();
+                if (typeof lucide !== 'undefined' && lucide.createIcons) {
+                    const toggleBtn = document.getElementById('btn-crop-aspect-toggle');
+                    lucide.createIcons(toggleBtn ? { root: toggleBtn } : undefined);
+                }
             });
 
             document.getElementById('btn-save-cropped').addEventListener('click', async () => {
