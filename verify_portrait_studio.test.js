@@ -118,10 +118,27 @@ async function main() {
   check(safeMask[40 * 80 + 40] === 255, 'Flood-fill safety guard aborts before erasing >82% uniform subject');
 
   // 2. Live server + headless Chrome E2E verification
+  const LEGACY_RED_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
   const env = await startIsolatedServer({
     port: TEST_PORT,
     seedDb: {
       employees: [
+        {
+          id: 'VSA-9000',
+          name: 'Legacy Red Placeholder Guard',
+          fatherName: 'Ali Mohammad',
+          mobile: '9800009000',
+          dob: '1992-04-12',
+          gender: 'Male',
+          bloodGroup: 'B+',
+          department: 'Kashmir University',
+          designation: 'Helper',
+          status: 'Pending',
+          submittedVia: 'public_register',
+          photoStatus: 'Available',
+          secureToken: 'tok-red-9000',
+          documents: { photo: '/api/employees/VSA-9000/photo' }
+        },
         {
           id: 'VSA-9001',
           name: 'Existing Token Guard',
@@ -153,6 +170,9 @@ async function main() {
           }
         }
       ]
+    },
+    seedPhotos: {
+      'VSA-9000': { photo: LEGACY_RED_PNG, signature: '' }
     }
   });
 
@@ -162,14 +182,48 @@ async function main() {
     await createSyntheticDarkRoomPortraitPng(portraitFile);
 
     const auth = await loginApi(env.baseUrl, 'admin11@valleysecurity.in', env.passes.admin);
+
+    // 2.0 Startup cleanup: verify seeded legacy red PNG on public_register row was scrubbed
+    const scrubbedEmpRes = await fetch(`${env.baseUrl}/api/employees/VSA-9000`, { headers: auth.headers });
+    const scrubbedEmp = await scrubbedEmpRes.json();
+    check(
+      scrubbedEmp.photoStatus === 'Missing' && !scrubbedEmp.documents?.photo,
+      `Startup migration cleared legacy 1x1 red placeholder PNG on VSA-9000 (photoStatus=${scrubbedEmp.photoStatus})`
+    );
+    const scrubbedPhotoRes = await fetch(`${env.baseUrl}/api/employees/VSA-9000/photo?token=tok-red-9000`);
+    const scrubbedCt = scrubbedPhotoRes.headers.get('content-type') || '';
+    check(scrubbedPhotoRes.status === 200 && scrubbedCt.includes('svg'), `Cleared legacy row serves clean avatar SVG rather than red PNG (${scrubbedCt})`);
+
+    // 2.0b Direct API call without photo must NEVER write 1x1 red PNG
+    const noPhotoApiRes = await fetch(`${env.baseUrl}/api/public/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'No Photo Api Candidate',
+        mobile: '9800009099',
+        dob: '1994-01-05',
+        guardianName: 'Abdul Karim',
+        designation: 'Helper',
+        deploymentProjectSlug: 'kashmir-university-photo-test'
+      })
+    });
+    const noPhotoApiJson = await noPhotoApiRes.json();
+    const noPhotoEmpRes = await fetch(`${env.baseUrl}/api/employees/${noPhotoApiJson.employeeId}`, { headers: auth.headers });
+    const noPhotoEmp = await noPhotoEmpRes.json();
+    check(
+      noPhotoApiRes.status === 200 && noPhotoEmp.photoStatus === 'Missing' && !noPhotoEmp.documents?.photo,
+      `API register without photo records photoStatus=Missing & empty documents.photo (not 1x1 red PNG)`
+    );
+
+    // Launch real Chrome in compact mobile phone viewport (360x667)
     browser = await launchHeadlessChrome({
       cdpPort: CDP_PORT,
       userDataDir: env.chromeUserDir,
-      viewport: { width: 430, height: 900 }
+      viewport: { width: 360, height: 667 }
     });
     const page = browser.page;
 
-    // 2A. Test /register.html?project=kashmir-university-photo-test
+    // 2A. Test /register.html?project=kashmir-university-photo-test on 360x667 mobile
     await page.goto(`${env.baseUrl}/register.html?project=kashmir-university-photo-test`, {
       waitSelector: '#registration-form'
     });
@@ -182,9 +236,25 @@ async function main() {
     await page.fill('#guard-mobile', '9812345690');
     await page.fill('#guard-address', 'Hazratbal, Srinagar');
 
+    // Verify submit without photo is blocked on register.html
+    await page.click('#btn-submit-form');
+    await new Promise((r) => setTimeout(r, 250));
+    const stillOnForm = await page.evaluate(`!document.getElementById('view-success-panel').classList.contains('active')`);
+    check(stillOnForm, 'register.html blocks submission when no portrait photograph is attached');
+
     await page.uploadFile('#file-input-field', portraitFile);
     await page.waitForSelector('#cropper-modal.active', { timeoutMs: 8000 });
     await page.waitForFunction(`document.querySelector('#cropper-modal')?.dataset.cropperReady === '1'`, { timeoutMs: 8000 });
+
+    const saveVisibility = await page.evaluate(`(() => {
+      const r = document.querySelector('#btn-save-cropped').getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, winH: window.innerHeight, visible: r.top >= 0 && r.bottom <= window.innerHeight };
+    })()`);
+    check(
+      saveVisibility.visible,
+      `Mobile 360x667 Crop & Save Photo button stays visible in viewport (top=${Math.round(saveVisibility.top)}, bottom=${Math.round(saveVisibility.bottom)} <= ${saveVisibility.winH})`
+    );
+
     await page.click('#btn-save-cropped');
 
     // Wait for VSAPortraitStudio completion on the badge & preview
@@ -238,6 +308,16 @@ async function main() {
     check(cornerTL.r >= 235 && cornerTL.g >= 235 && cornerTL.b >= 235, `Stored registration top-left corner is white (${cornerTL.r},${cornerTL.g},${cornerTL.b})`);
     check(cornerTR.r >= 235 && cornerTR.g >= 235 && cornerTR.b >= 235, `Stored registration top-right corner is white (${cornerTR.r},${cornerTR.g},${cornerTR.b})`);
     check(luma(centerPx) > 76 && luma(centerPx) < 230, `Stored registration portrait center subject preserved & enhanced (luma=${luma(centerPx).toFixed(1)} vs dark baseline ~66)`);
+
+    // 2A-bis: Verify Cropper fallback when activeCropper/window.Cropper is unavailable (CDN offline simulation)
+    await page.evaluate(`localStorage.clear(); window.__origCropper = window.Cropper; window.Cropper = undefined;`);
+    await page.goto(`${env.baseUrl}/register.html?project=kashmir-university-photo-test`, { waitSelector: '#registration-form' });
+    await page.evaluate(`window.Cropper = undefined;`);
+    await page.uploadFile('#file-input-field', portraitFile);
+    await page.waitForSelector('#cropper-modal.active', { timeoutMs: 8000 });
+    await page.click('#btn-save-cropped');
+    await page.waitForFunction(`Boolean(base64PhotoData && base64PhotoData.startsWith('data:image/jpeg'))`, { timeoutMs: 12000 });
+    check(true, 'Cover-crop fallback succeeds even when Cropper CDN is unavailable');
 
     // 2B. Test /upload-photo.html?id=VSA-9001&token=tok-upload-9001
     await page.goto(`${env.baseUrl}/upload-photo.html?id=VSA-9001&token=tok-upload-9001`, {

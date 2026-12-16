@@ -3,6 +3,9 @@
  * Covers server device/cookie/nonce/identity locks, concurrent spam race mutex,
  * mobile-oracle safety check, and real headless Chrome repeat-visit lock.
  */
+const fs = require('fs');
+const path = require('path');
+const sharp = require('sharp');
 const { startIsolatedServer, loginApi, TINY_PNG_DATA_URI } = require('./tests/lib/testEnv');
 const { launchHeadlessChrome } = require('./tests/lib/chromeCdp');
 
@@ -203,6 +206,11 @@ async function main() {
     });
     const page = browser.page;
 
+    const samplePortraitPath = path.join(env.tmpDir, 'lock_sample.png');
+    await sharp({
+      create: { width: 120, height: 160, channels: 3, background: { r: 60, g: 120, b: 190 } }
+    }).png().toFile(samplePortraitPath);
+
     await page.goto(`${env.baseUrl}/register.html?project=kashmir-university`, {
       waitSelector: '#registration-form'
     });
@@ -214,9 +222,14 @@ async function main() {
     await page.select('#guard-blood', 'B+');
     await page.fill('#guard-mobile', '9855667788');
     await page.fill('#guard-address', 'Naseem Bagh, Srinagar');
+    await page.uploadFile('#file-input-field', samplePortraitPath);
+    await page.waitForSelector('#cropper-modal.active', { timeoutMs: 8000 });
+    await page.waitForFunction(`document.querySelector('#cropper-modal')?.dataset.cropperReady === '1'`, { timeoutMs: 8000 });
+    await page.click('#btn-save-cropped');
+    await page.waitForFunction(`Boolean(base64PhotoData)`, { timeoutMs: 8000 });
     await page.click('#btn-submit-form');
 
-    await page.waitForSelector('#view-success-panel.active', { timeoutMs: 10000 });
+    await page.waitForSelector('#view-success-panel.active', { timeoutMs: 12000 });
     const submittedId = await page.textContent('#success-receipt-id');
     const lockNote = await page.textContent('#single-submission-lock-note');
     const hasResetBtn = await page.evaluate(`Boolean(document.querySelector('button[onclick*="resetRegistrationForm"]'))`);
@@ -243,6 +256,11 @@ async function main() {
     await page.select('#guard-blood', 'O+');
     await page.fill('#guard-mobile', '9855667799');
     await page.fill('#guard-address', 'Srinagar');
+    await page.uploadFile('#file-input-field', samplePortraitPath);
+    await page.waitForSelector('#cropper-modal.active', { timeoutMs: 8000 });
+    await page.waitForFunction(`document.querySelector('#cropper-modal')?.dataset.cropperReady === '1'`, { timeoutMs: 8000 });
+    await page.click('#btn-save-cropped');
+    await page.waitForFunction(`Boolean(base64PhotoData)`, { timeoutMs: 8000 });
     await page.click('#btn-submit-form');
 
     await page.waitForSelector('#view-success-panel.active', { timeoutMs: 10000 });

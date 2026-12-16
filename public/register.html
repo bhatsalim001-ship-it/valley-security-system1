@@ -879,7 +879,9 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            padding: 20px;
+            padding: 16px;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
             opacity: 0;
             pointer-events: none;
             transition: opacity 0.25s ease;
@@ -893,14 +895,17 @@
         .cropper-container {
             width: 100%;
             max-width: 520px;
-            background: rgba(15, 23, 42, 0.95);
+            max-height: calc(100dvh - 24px);
+            overflow-y: auto;
+            margin: auto;
+            background: rgba(15, 23, 42, 0.96);
             border: 1px solid var(--border-subtle);
             border-radius: 20px;
-            padding: 24px;
+            padding: 20px;
             box-shadow: 0 25px 60px rgba(0, 0, 0, 0.8);
             display: flex;
             flex-direction: column;
-            gap: 16px;
+            gap: 12px;
         }
 
         .cropper-header {
@@ -908,7 +913,7 @@
             align-items: center;
             justify-content: space-between;
             border-bottom: 1px solid var(--border-subtle);
-            padding-bottom: 12px;
+            padding-bottom: 10px;
         }
 
         .cropper-header h3 {
@@ -941,13 +946,14 @@
 
         .cropper-body-wrapper {
             width: 100%;
-            height: 320px;
+            height: 300px;
             background: #000;
             border-radius: 12px;
             overflow: hidden;
             display: flex;
             align-items: center;
             justify-content: center;
+            flex-shrink: 0;
         }
 
         .cropper-target-img {
@@ -960,7 +966,7 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            gap: 10px;
+            gap: 8px;
             flex-wrap: wrap;
         }
 
@@ -968,7 +974,7 @@
             background: rgba(255, 255, 255, 0.06);
             border: 1px solid var(--border-subtle);
             color: var(--text-main);
-            padding: 8px 14px;
+            padding: 8px 12px;
             border-radius: 10px;
             font-size: 12px;
             font-weight: 600;
@@ -986,10 +992,15 @@
         }
 
         .cropper-footer {
+            position: sticky;
+            bottom: -20px;
+            background: rgba(15, 23, 42, 0.98);
             display: flex;
             gap: 12px;
             border-top: 1px solid var(--border-subtle);
-            padding-top: 16px;
+            padding: 12px 0 4px 0;
+            z-index: 5;
+            flex-shrink: 0;
         }
 
         .btn-crop-action {
@@ -1023,6 +1034,45 @@
 
         .btn-crop-save:hover {
             filter: brightness(1.1);
+        }
+
+        @media (max-width: 640px), (max-height: 820px) {
+            .cropper-overlay {
+                align-items: flex-start;
+                padding: max(8px, env(safe-area-inset-top, 8px)) 8px max(12px, env(safe-area-inset-bottom, 12px)) 8px;
+            }
+            .cropper-container {
+                max-height: calc(100dvh - 16px);
+                padding: 12px 14px;
+                gap: 8px;
+            }
+            .cropper-header {
+                padding-bottom: 6px;
+            }
+            .cropper-header h3 {
+                font-size: 16px;
+            }
+            .cropper-body-wrapper {
+                height: min(215px, 32dvh);
+            }
+            .cropper-controls-row {
+                gap: 6px;
+            }
+            .btn-crop-tool {
+                padding: 6px 10px;
+                font-size: 11px;
+            }
+            .quality-hud {
+                padding: 8px 10px;
+                margin: 0;
+            }
+            .quality-hud-header {
+                margin-bottom: 4px;
+            }
+            .cropper-footer {
+                bottom: -12px;
+                padding: 8px 0 2px 0;
+            }
         }
 
         /* Success State Panel */
@@ -1693,21 +1743,81 @@
 
         // Process file selection
         function handleFileSelect(event) {
-            const file = event.target.files[0];
+            const input = event.target;
+            const file = input && input.files ? input.files[0] : null;
             if (!file) return;
             processImageFile(file);
+            try { input.value = ''; } catch (_) {}
+        }
+
+        function normalizeUploadedPhoto(rawDataUrl, maxSide = 1400) {
+            return new Promise((resolve) => {
+                const img = new Image();
+                img.onload = function () {
+                    try {
+                        const w = img.naturalWidth || img.width || 0;
+                        const h = img.naturalHeight || img.height || 0;
+                        if (!w || !h) {
+                            resolve(rawDataUrl);
+                            return;
+                        }
+                        if (Math.max(w, h) <= maxSide && rawDataUrl.startsWith('data:image/jpeg')) {
+                            resolve(rawDataUrl);
+                            return;
+                        }
+                        const scale = Math.max(w, h) > maxSide ? (maxSide / Math.max(w, h)) : 1;
+                        const outW = Math.max(1, Math.round(w * scale));
+                        const outH = Math.max(1, Math.round(h * scale));
+                        const c = document.createElement('canvas');
+                        c.width = outW;
+                        c.height = outH;
+                        const ctx = c.getContext('2d');
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillRect(0, 0, outW, outH);
+                        ctx.imageSmoothingEnabled = true;
+                        ctx.imageSmoothingQuality = 'high';
+                        ctx.drawImage(img, 0, 0, outW, outH);
+                        resolve(c.toDataURL('image/jpeg', 0.92));
+                    } catch (_) {
+                        resolve(rawDataUrl);
+                    }
+                };
+                img.onerror = function () {
+                    resolve(null);
+                };
+                img.src = rawDataUrl;
+            });
         }
 
         // Convert file to Base64 and open cropper
         function processImageFile(file) {
-            if (!file.type.startsWith('image/')) {
-                alert('Please select a valid image file.');
+            const mime = String(file.type || '').toLowerCase();
+            const extOk = /\.(jpe?g|png|webp|gif|bmp|heic|heif|avif)$/i.test(file.name || '');
+            if (mime && !mime.startsWith('image/') && !extOk) {
+                alert('Please select a valid image file (JPG, PNG, or WEBP).');
+                return;
+            }
+            if (!mime && !extOk) {
+                alert('Please select a valid image file (JPG, PNG, or WEBP).');
                 return;
             }
 
             const reader = new FileReader();
-            reader.onload = function(e) {
-                startCropper(e.target.result);
+            reader.onload = async function(e) {
+                const rawResult = e.target && e.target.result;
+                if (!rawResult || typeof rawResult !== 'string') {
+                    alert('Could not read the selected photo. Please try another image.');
+                    return;
+                }
+                const normalized = await normalizeUploadedPhoto(rawResult, 1400);
+                if (!normalized) {
+                    alert('This photo format is not supported by your browser. Please select a JPG or PNG photo, or use Camera Selfie.');
+                    return;
+                }
+                startCropper(normalized);
+            };
+            reader.onerror = function() {
+                alert('Failed to read photo file from device. Please try again.');
             };
             reader.readAsDataURL(file);
         }
@@ -1907,35 +2017,95 @@
             return diag;
         }
 
+        let pendingCropSource = null;
+        let cropSessionId = 0;
+
+        function renderCoverCropCanvas(srcUrl, outW, outH) {
+            return new Promise((resolve) => {
+                const img = document.getElementById('cropper-target-image');
+                const drawFromEl = (el) => {
+                    try {
+                        const iw = el.naturalWidth || el.width;
+                        const ih = el.naturalHeight || el.height;
+                        if (!iw || !ih) {
+                            resolve(null);
+                            return;
+                        }
+                        const c = document.createElement('canvas');
+                        c.width = outW;
+                        c.height = outH;
+                        const ctx = c.getContext('2d');
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillRect(0, 0, outW, outH);
+                        ctx.imageSmoothingEnabled = true;
+                        ctx.imageSmoothingQuality = 'high';
+                        const targetRatio = outW / outH;
+                        const srcRatio = iw / ih;
+                        let sx = 0, sy = 0, sw = iw, sh = ih;
+                        if (srcRatio > targetRatio) {
+                            sw = ih * targetRatio;
+                            sx = (iw - sw) / 2;
+                        } else if (srcRatio < targetRatio) {
+                            sh = iw / targetRatio;
+                            sy = (ih - sh) / 2;
+                        }
+                        ctx.drawImage(el, sx, sy, sw, sh, 0, 0, outW, outH);
+                        resolve(c);
+                    } catch (_) {
+                        resolve(null);
+                    }
+                };
+                if (img && img.complete && img.naturalWidth > 0 && img.src === srcUrl) {
+                    drawFromEl(img);
+                    return;
+                }
+                const temp = new Image();
+                temp.onload = () => drawFromEl(temp);
+                temp.onerror = () => resolve(null);
+                temp.src = srcUrl || (img ? img.src : '');
+            });
+        }
+
         // Open Cropper Modal
         function startCropper(base64Source) {
+            if (!base64Source) return;
+            const sessionId = ++cropSessionId;
+            pendingCropSource = base64Source;
+
             if (activeCropper) {
                 activeCropper.destroy();
                 activeCropper = null;
             }
 
             const modal = document.getElementById('cropper-modal');
-            if (modal) modal.dataset.cropperReady = '0';
+            if (modal) {
+                modal.dataset.cropperReady = '0';
+                modal.scrollTop = 0;
+                const box = modal.querySelector('.cropper-container');
+                if (box) box.scrollTop = 0;
+            }
 
             const targetImage = document.getElementById('cropper-target-image');
-            targetImage.src = base64Source;
-
             modal.classList.add('active');
-
-            // Run quality diagnostic check on loaded portrait image
-            const tempImg = new Image();
-            tempImg.crossOrigin = 'anonymous';
-            tempImg.onload = function() {
-                updateQualityHud(tempImg);
-            };
-            tempImg.src = base64Source;
 
             const aspectText = document.getElementById('crop-aspect-text');
             if (aspectText) aspectText.textContent = isAspectLocked ? 'Card Ratio' : 'Free Crop';
 
-            function initCropper() {
+            function initCropperWhenReady(attempt) {
+                if (sessionId !== cropSessionId || !modal.classList.contains('active')) return;
+                if (!targetImage.complete || !targetImage.naturalWidth) {
+                    if (attempt < 25) {
+                        setTimeout(() => initCropperWhenReady(attempt + 1), 80);
+                    }
+                    return;
+                }
                 if (!window.Cropper) {
-                    console.error('Cropper.js is not loaded.');
+                    if (attempt < 25) {
+                        setTimeout(() => initCropperWhenReady(attempt + 1), 100);
+                    } else if (modal) {
+                        // Allow saving directly via built-in cover cropper if external CDN failed
+                        modal.dataset.cropperReady = '1';
+                    }
                     return;
                 }
                 if (activeCropper) {
@@ -1954,17 +2124,29 @@
                     toggleDragModeOnDblclick: false,
                     aspectRatio: isAspectLocked ? 3 / 4 : NaN,
                     ready: function() {
-                        if (modal) modal.dataset.cropperReady = '1';
+                        if (sessionId === cropSessionId && modal) {
+                            modal.dataset.cropperReady = '1';
+                        }
                     }
                 });
             }
 
-            setTimeout(initCropper, 150);
+            targetImage.onload = function () {
+                if (sessionId !== cropSessionId) return;
+                updateQualityHud(targetImage);
+                initCropperWhenReady(0);
+            };
+            targetImage.src = base64Source;
+            if (targetImage.complete && targetImage.naturalWidth > 0) {
+                updateQualityHud(targetImage);
+                initCropperWhenReady(0);
+            }
         }
 
         // Bind Cropper UI controls
         function setupCropperControls() {
             const closeCropper = () => {
+                cropSessionId++;
                 const modal = document.getElementById('cropper-modal');
                 modal.classList.remove('active');
                 modal.dataset.cropperReady = '0';
@@ -2015,22 +2197,35 @@
                 lucide.createIcons();
             });
 
-            document.getElementById('btn-save-cropped').addEventListener('click', () => {
-                if (!activeCropper) return;
+            document.getElementById('btn-save-cropped').addEventListener('click', async () => {
+                let hiResCanvas = null;
+                let canvas = null;
 
-                const hiResCanvas = activeCropper.getCroppedCanvas({
-                    width: 600,
-                    height: 800,
-                    imageSmoothingEnabled: true,
-                    imageSmoothingQuality: 'high'
-                });
+                if (activeCropper) {
+                    try {
+                        hiResCanvas = activeCropper.getCroppedCanvas({
+                            width: 600,
+                            height: 800,
+                            fillColor: '#ffffff',
+                            imageSmoothingEnabled: true,
+                            imageSmoothingQuality: 'high'
+                        });
+                        canvas = activeCropper.getCroppedCanvas({
+                            width: 300,
+                            height: 400,
+                            fillColor: '#ffffff',
+                            imageSmoothingEnabled: true,
+                            imageSmoothingQuality: 'high'
+                        });
+                    } catch (cropErr) {
+                        console.warn('Cropper canvas fallback engaged:', cropErr);
+                    }
+                }
 
-                const canvas = activeCropper.getCroppedCanvas({
-                    width: 300,
-                    height: 400,
-                    imageSmoothingEnabled: true,
-                    imageSmoothingQuality: 'high'
-                });
+                if (!canvas && pendingCropSource) {
+                    canvas = await renderCoverCropCanvas(pendingCropSource, 300, 400);
+                    hiResCanvas = await renderCoverCropCanvas(pendingCropSource, 600, 800);
+                }
 
                 if (!canvas) {
                     alert('Photo is still preparing. Please wait a moment and tap Crop & Save Photo again.');
@@ -2188,19 +2383,40 @@
         // Snap portrait photo and stop stream
         function snapSelfie() {
             const video = document.getElementById('camera-stream-video');
+            const vw = video ? video.videoWidth : 0;
+            const vh = video ? video.videoHeight : 0;
+            if (!vw || !vh) {
+                alert('Camera is still starting. Please wait a second and tap Capture Photo again.');
+                return;
+            }
+
             const canvas = document.createElement('canvas');
-            
             canvas.width = 480;
             canvas.height = 640;
-            
+
             const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Center-crop camera feed into 3:4 portrait without stretching proportions
+            const targetRatio = canvas.width / canvas.height;
+            const srcRatio = vw / vh;
+            let sx = 0, sy = 0, sw = vw, sh = vh;
+            if (srcRatio > targetRatio) {
+                sw = vh * targetRatio;
+                sx = (vw - sw) / 2;
+            } else if (srcRatio < targetRatio) {
+                sh = vw / targetRatio;
+                sy = (vh - sh) / 2;
+            }
+
             if (currentFacingMode === 'user') {
                 ctx.translate(canvas.width, 0);
                 ctx.scale(-1, 1);
             }
-            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-            
-            const selfieBase64 = canvas.toDataURL('image/jpeg', 0.9);
+            ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+
+            const selfieBase64 = canvas.toDataURL('image/jpeg', 0.92);
             closeLiveCamera();
             startCropper(selfieBase64);
         }
@@ -2574,12 +2790,31 @@
                 return;
             }
 
+            if (!base64PhotoData && !pendingPhotoEnhancementPromise) {
+                alert('Please choose or capture your portrait photograph and tap "Crop & Save Photo" before submitting.');
+                const dz = document.getElementById('photo-drop-zone');
+                if (dz) {
+                    dz.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    dz.style.borderColor = '#ef4444';
+                    setTimeout(() => { dz.style.borderColor = ''; }, 2500);
+                }
+                return;
+            }
+
             isRegistrationSubmitInFlight = true;
             btnSubmit.disabled = true;
             if (pendingPhotoEnhancementPromise) {
                 btnSubmit.innerHTML = '<i data-lucide="sparkles" style="width: 18px; height: 18px; display:inline-block; vertical-align:middle;"></i> Finalizing AI Photo...';
                 lucide.createIcons();
                 try { await pendingPhotoEnhancementPromise; } catch (_) {}
+            }
+            if (!base64PhotoData) {
+                isRegistrationSubmitInFlight = false;
+                btnSubmit.disabled = false;
+                btnSubmit.innerHTML = '<i data-lucide="check-circle" style="width: 18px; height: 18px;"></i> Submit Onboarding Profile';
+                lucide.createIcons();
+                alert('Could not attach your portrait photo. Please choose your photo again.');
+                return;
             }
             btnSubmit.innerHTML = '<i data-lucide="loader" class="animate-spin" style="width: 18px; height: 18px; display:inline-block; vertical-align:middle;"></i> Submitting Profile...';
             lucide.createIcons();

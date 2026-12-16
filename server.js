@@ -1530,6 +1530,8 @@ app.use(express.static(path.join(__dirname, 'public'), {
 // --------------------------------------------------------------------------
 // IMAGE SEPARATION & STORAGE MIGRATION
 // --------------------------------------------------------------------------
+const LEGACY_RED_PLACEHOLDER_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
 async function runImageMigration() {
   console.log('🔄 Running image separation & storage migration check...');
   let migratedCount = 0;
@@ -1547,6 +1549,13 @@ async function runImageMigration() {
         )
       `);
 
+      // Repair any prior public_register rows saved with the legacy 1x1 red placeholder PNG
+      const redPhotosRes = await pool.query(
+        'SELECT employee_id FROM employee_photos WHERE photo = $1',
+        [LEGACY_RED_PLACEHOLDER_PNG]
+      );
+      const redPhotoIds = new Set(redPhotosRes.rows.map((r) => r.employee_id));
+
       // PERFORMANCE FIX: Single query fetches all employees (replaces N+1 pattern)
       const allEmps = await pool.query('SELECT id, data FROM employees ORDER BY id ASC');
       for (const row of allEmps.rows) {
@@ -1557,9 +1566,15 @@ async function runImageMigration() {
 
         if (emp.documents) {
           if (emp.documents.photo && emp.documents.photo.startsWith('data:image/')) {
-            photoBase64 = emp.documents.photo;
-            emp.documents.photo = `/api/employees/${row.id}/photo`;
-            modified = true;
+            if (emp.submittedVia === 'public_register' && emp.documents.photo === LEGACY_RED_PLACEHOLDER_PNG) {
+              emp.documents.photo = '';
+              emp.photoStatus = 'Missing';
+              modified = true;
+            } else {
+              photoBase64 = emp.documents.photo;
+              emp.documents.photo = `/api/employees/${row.id}/photo`;
+              modified = true;
+            }
           }
           if (emp.documents.signature && emp.documents.signature.startsWith('data:image/')) {
             signatureBase64 = emp.documents.signature;
@@ -1568,16 +1583,27 @@ async function runImageMigration() {
           }
         }
 
+        if (redPhotoIds.has(row.id) && emp.submittedVia === 'public_register') {
+          await pool.query('DELETE FROM employee_photos WHERE employee_id = $1 AND photo = $2', [row.id, LEGACY_RED_PLACEHOLDER_PNG]);
+          if (!emp.documents) emp.documents = {};
+          emp.documents.photo = '';
+          emp.photoStatus = 'Missing';
+          await pool.query('UPDATE employees SET data = $2, updated_at = NOW() WHERE id = $1', [row.id, JSON.stringify(emp)]);
+          modified = false;
+        }
+
         if (modified) {
           // Save base64 strings to employee_photos
-          await pool.query(`
-            INSERT INTO employee_photos (employee_id, photo, signature)
-            VALUES ($1, $2, $3)
-            ON CONFLICT (employee_id) DO UPDATE SET
-              photo = COALESCE(EXCLUDED.photo, employee_photos.photo),
-              signature = COALESCE(EXCLUDED.signature, employee_photos.signature),
-              updated_at = NOW()
-          `, [row.id, photoBase64, signatureBase64]);
+          if (photoBase64 || signatureBase64) {
+            await pool.query(`
+              INSERT INTO employee_photos (employee_id, photo, signature)
+              VALUES ($1, $2, $3)
+              ON CONFLICT (employee_id) DO UPDATE SET
+                photo = COALESCE(EXCLUDED.photo, employee_photos.photo),
+                signature = COALESCE(EXCLUDED.signature, employee_photos.signature),
+                updated_at = NOW()
+            `, [row.id, photoBase64, signatureBase64]);
+          }
 
           // Update main employees table
           await pool.query('UPDATE employees SET data = $2, updated_at = NOW() WHERE id = $1', [row.id, JSON.stringify(emp)]);
@@ -1589,6 +1615,7 @@ async function runImageMigration() {
       const db = readLocalDb();
       const photosDb = readPhotosDb();
       let modified = false;
+      let photosModified = false;
 
       for (const emp of db.employees) {
         let empModified = false;
@@ -1597,10 +1624,17 @@ async function runImageMigration() {
 
         if (emp.documents) {
           if (emp.documents.photo && emp.documents.photo.startsWith('data:image/')) {
-            photoBase64 = emp.documents.photo;
-            emp.documents.photo = `/api/employees/${emp.id}/photo`;
-            empModified = true;
-            modified = true;
+            if (emp.submittedVia === 'public_register' && emp.documents.photo === LEGACY_RED_PLACEHOLDER_PNG) {
+              emp.documents.photo = '';
+              emp.photoStatus = 'Missing';
+              empModified = true;
+              modified = true;
+            } else {
+              photoBase64 = emp.documents.photo;
+              emp.documents.photo = `/api/employees/${emp.id}/photo`;
+              empModified = true;
+              modified = true;
+            }
           }
           if (emp.documents.signature && emp.documents.signature.startsWith('data:image/')) {
             signatureBase64 = emp.documents.signature;
@@ -1610,16 +1644,28 @@ async function runImageMigration() {
           }
         }
 
-        if (empModified) {
+        if (emp.submittedVia === 'public_register' && photosDb[emp.id] && photosDb[emp.id].photo === LEGACY_RED_PLACEHOLDER_PNG) {
+          delete photosDb[emp.id];
+          photosModified = true;
+          if (!emp.documents) emp.documents = {};
+          emp.documents.photo = '';
+          emp.photoStatus = 'Missing';
+          modified = true;
+        }
+
+        if (empModified && (photoBase64 || signatureBase64)) {
           if (!photosDb[emp.id]) photosDb[emp.id] = {};
           if (photoBase64) photosDb[emp.id].photo = photoBase64;
           if (signatureBase64) photosDb[emp.id].signature = signatureBase64;
+          photosModified = true;
           migratedCount++;
         }
       }
 
-      if (modified) {
+      if (photosModified) {
         writePhotosDb(photosDb);
+      }
+      if (modified) {
         writeLocalDb(db);
       }
     }
@@ -2276,12 +2322,10 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
       return res.status(409).json(responsePayload);
     }
 
-    // Compress photo with default fallback
-    let compressedPhoto = null;
+    // Compress uploaded portrait photograph if present; never fall back to a dummy red placeholder
+    let compressedPhoto = '';
     if (rawPhoto) {
       compressedPhoto = await compressImageBase64(rawPhoto, 300, null);
-    } else {
-      compressedPhoto = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
     }
 
     // --- CREATE PENDING INTAKE RECORD WITH ATOMIC SEQUENCE ID (NEVER OVERWRITE ACTIVE EMPLOYEES) ---
@@ -2313,7 +2357,7 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
       emergencyContactName: sanitizedGuardian,
       emergencyContactRelation: relationType,
       emergencyContactMobile: mobile,
-      photoStatus: 'Available',
+      photoStatus: compressedPhoto ? 'Available' : 'Missing',
       deployment_project_id: matchedProject ? matchedProject.id : null,
       deployment_project_name: matchedProject ? matchedProject.name : null,
       deployment_project_slug: matchedProject ? matchedProject.slug : null,
@@ -2321,7 +2365,7 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
         aadhaar: 'Pending Verification',
         policeVerification: 'Pending Verification',
         pan: 'Pending Verification',
-        photo: `/api/employees/${empId}/photo`,
+        photo: compressedPhoto ? `/api/employees/${empId}/photo` : '',
         signature: ''
       }
     }, null);
@@ -2340,15 +2384,17 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
       try {
         await client.query('BEGIN');
         await client.query('INSERT INTO employees (id, data) VALUES ($1, $2)', [empId, JSON.stringify(empData)]);
-        await client.query(
-          `INSERT INTO employee_photos (employee_id, photo, signature)
-           VALUES ($1, $2, $3)
-           ON CONFLICT (employee_id) DO UPDATE
-             SET photo = EXCLUDED.photo,
-                 signature = COALESCE(NULLIF(EXCLUDED.signature, ''), employee_photos.signature),
-                 updated_at = NOW()`,
-          [empId, compressedPhoto, '']
-        );
+        if (compressedPhoto) {
+          await client.query(
+            `INSERT INTO employee_photos (employee_id, photo, signature)
+             VALUES ($1, $2, $3)
+             ON CONFLICT (employee_id) DO UPDATE
+               SET photo = EXCLUDED.photo,
+                   signature = COALESCE(NULLIF(EXCLUDED.signature, ''), employee_photos.signature),
+                   updated_at = NOW()`,
+            [empId, compressedPhoto, '']
+          );
+        }
         if (dupPreview.duplicateFlag) {
           await employeesLib.detectEmployeeDuplicates(empCtx, empData, {
             excludeId: empId,
@@ -2378,9 +2424,11 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
         client.release();
       }
     } else {
-      const photosDb = readPhotosDb();
-      photosDb[empId] = { photo: compressedPhoto, signature: '' };
-      writePhotosDb(photosDb);
+      if (compressedPhoto) {
+        const photosDb = readPhotosDb();
+        photosDb[empId] = { photo: compressedPhoto, signature: '' };
+        writePhotosDb(photosDb);
+      }
 
       const latestDb = readLocalDb();
       latestDb.employees.push(empData);
