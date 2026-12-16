@@ -1467,7 +1467,7 @@
         <div class="state-icon success">
             <i data-lucide="check-circle-2" style="width: 36px; height: 36px;"></i>
         </div>
-        <h2 class="state-title">Registration Submitted!</h2>
+        <h2 class="state-title" id="success-panel-title">Registration Submitted!</h2>
         <p class="state-description" id="success-description-text">
             Your details and photo have been received. Your profile has been sent to the office admin queue for verification.
         </p>
@@ -1519,9 +1519,10 @@
             </div>
         </div>
 
-        <button type="button" class="btn-submit" style="background: rgba(255, 255, 255, 0.08); color: #fff; border: 1px solid var(--border-subtle); max-width: 320px; margin: 0 auto;" onclick="resetRegistrationForm()">
-            Submit Another Profile
-        </button>
+        <div id="single-submission-lock-note" style="max-width: 460px; margin: 0 auto; padding: 12px 16px; border-radius: 12px; background: rgba(99, 102, 241, 0.1); border: 1px solid rgba(99, 102, 241, 0.28); font-size: 12px; color: #c7d2fe; line-height: 1.45;">
+            <i data-lucide="shield-check" style="width: 15px; height: 15px; vertical-align: -3px; color: #818cf8;"></i>
+            <strong>One Application Per Person:</strong> Your submission is locked to prevent duplicate entries. Contact VSA office with your Receipt ID if any correction is needed.
+        </div>
     </div>
 
     <!-- ✂️ Image Cropper Modal -->
@@ -2451,9 +2452,111 @@
             }
         }
 
+        const VSA_DEVICE_ID_KEY = 'vsa_reg_device_id_v1';
+        const VSA_RECEIPT_STORAGE_KEY = 'vsa_reg_submitted_receipt_v1';
+        let isRegistrationSubmitInFlight = false;
+
+        function generateClientToken() {
+            try {
+                if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+                    return window.crypto.randomUUID().replace(/-/g, '');
+                }
+                if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+                    const bytes = new Uint8Array(16);
+                    window.crypto.getRandomValues(bytes);
+                    return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+                }
+            } catch (_) {}
+            return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 14)}${Math.random().toString(36).slice(2, 10)}`;
+        }
+
+        function getOrCreateClientDeviceId() {
+            try {
+                const existing = localStorage.getItem(VSA_DEVICE_ID_KEY);
+                if (existing && existing.length >= 12) return existing;
+                const created = generateClientToken();
+                localStorage.setItem(VSA_DEVICE_ID_KEY, created);
+                return created;
+            } catch (_) {
+                if (!window._vsaMemDeviceId) window._vsaMemDeviceId = generateClientToken();
+                return window._vsaMemDeviceId;
+            }
+        }
+
+        let currentSubmissionNonce = generateClientToken();
+
+        function getStoredApplicationReceipt() {
+            try {
+                const raw = localStorage.getItem(VSA_RECEIPT_STORAGE_KEY);
+                if (!raw) return null;
+                const parsed = JSON.parse(raw);
+                return (parsed && parsed.employeeId) ? parsed : null;
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function saveStoredApplicationReceipt(receipt) {
+            try {
+                if (receipt && receipt.employeeId) {
+                    localStorage.setItem(VSA_RECEIPT_STORAGE_KEY, JSON.stringify({
+                        ...receipt,
+                        savedAt: new Date().toISOString()
+                    }));
+                }
+            } catch (_) {}
+        }
+
+        function renderSubmittedReceiptPanel(receipt, isRepeatVisit) {
+            const empId = receipt.employeeId || 'VSA-PENDING';
+            const projTitle = receipt.projectName || (activeDeploymentProject ? activeDeploymentProject.name : 'General Onboarding');
+
+            const titleEl = document.getElementById('success-panel-title');
+            if (titleEl) {
+                titleEl.textContent = isRepeatVisit ? 'Application Already Submitted' : 'Registration Submitted!';
+            }
+
+            const descEl = document.getElementById('success-description-text');
+            if (descEl) {
+                if (isRepeatVisit) {
+                    descEl.innerHTML = `Your application has already been received under ID <strong>${escapeHtmlReg(empId)}</strong>.<br>Only one application per person is permitted so multiple submissions are locked.`;
+                } else if (activeDeploymentProject) {
+                    descEl.innerHTML = `Your details and photo have been received for <strong>${escapeHtmlReg(activeDeploymentProject.name)}</strong>.<br>Your profile has been linked to this deployment project and sent for office verification.`;
+                } else {
+                    descEl.innerHTML = `Your employee onboarding profile has been received and submitted to the office verification queue.`;
+                }
+            }
+
+            const rId = document.getElementById('success-receipt-id');
+            if (rId) rId.textContent = empId;
+            const rName = document.getElementById('success-receipt-name');
+            if (rName) rName.textContent = receipt.name || '-';
+            const rDes = document.getElementById('success-receipt-designation');
+            if (rDes) rDes.textContent = receipt.designation || '-';
+            const rDept = document.getElementById('success-receipt-dept');
+            if (rDept) rDept.textContent = receipt.department || '-';
+            const rProj = document.getElementById('success-receipt-project');
+            if (rProj) rProj.textContent = projTitle;
+
+            const btnSubmit = document.getElementById('btn-submit-form');
+            if (btnSubmit) btnSubmit.disabled = true;
+
+            document.getElementById('view-form-panel').style.display = 'none';
+            document.getElementById('view-success-panel').classList.add('active');
+            if (window.lucide && lucide.createIcons) lucide.createIcons();
+        }
+
         // Submit form handler
         async function handleRegistrationSubmit(event) {
             event.preventDefault();
+            if (isRegistrationSubmitInFlight) return;
+
+            const priorReceipt = getStoredApplicationReceipt();
+            if (priorReceipt) {
+                alert('You have already submitted an application. Only one application per person is allowed.');
+                renderSubmittedReceiptPanel(priorReceipt, true);
+                return;
+            }
 
             const btnSubmit = document.getElementById('btn-submit-form');
             let mobileVal = document.getElementById('guard-mobile').value.replace(/\D/g, '');
@@ -2471,6 +2574,7 @@
                 return;
             }
 
+            isRegistrationSubmitInFlight = true;
             btnSubmit.disabled = true;
             if (pendingPhotoEnhancementPromise) {
                 btnSubmit.innerHTML = '<i data-lucide="sparkles" style="width: 18px; height: 18px; display:inline-block; vertical-align:middle;"></i> Finalizing AI Photo...';
@@ -2491,7 +2595,9 @@
                 designation: document.getElementById('guard-designation').value,
                 gender: document.getElementById('guard-gender').value,
                 currentAddress: document.getElementById('guard-address').value.trim(),
-                photoBase64: base64PhotoData || null
+                photoBase64: base64PhotoData || null,
+                clientDeviceId: getOrCreateClientDeviceId(),
+                submissionNonce: currentSubmissionNonce
             };
 
             if (activeDeploymentProject) {
@@ -2509,33 +2615,25 @@
                 const result = await response.json();
                 
                 if (response.ok) {
-                    const empId = result.employeeId || 'VSA-PENDING';
-                    const projTitle = result.projectName || (activeDeploymentProject ? activeDeploymentProject.name : 'General Onboarding');
-
-                    const descEl = document.getElementById('success-description-text');
-                    if (descEl) {
-                        if (activeDeploymentProject) {
-                            descEl.innerHTML = `Your details and photo have been received for <strong>${escapeHtmlReg(activeDeploymentProject.name)}</strong>.<br>Your profile has been linked to this deployment project and sent for office verification.`;
-                        } else {
-                            descEl.innerHTML = `Your employee onboarding profile has been received and submitted to the office verification queue.`;
-                        }
+                    const receipt = {
+                        employeeId: result.employeeId || 'VSA-PENDING',
+                        name: payload.name,
+                        designation: payload.designation,
+                        department: payload.department,
+                        projectName: result.projectName || (activeDeploymentProject ? activeDeploymentProject.name : 'General Onboarding')
+                    };
+                    saveStoredApplicationReceipt(receipt);
+                    renderSubmittedReceiptPanel(receipt, false);
+                } else if (response.status === 409 && result.code === 'ALREADY_APPLIED') {
+                    alert(result.error || 'You have already submitted an application. Only one application per person is allowed.');
+                    if (result.receipt && result.receipt.employeeId) {
+                        saveStoredApplicationReceipt(result.receipt);
+                        renderSubmittedReceiptPanel(result.receipt, true);
+                    } else {
+                        btnSubmit.disabled = false;
+                        btnSubmit.innerHTML = '<i data-lucide="check-circle" style="width: 18px; height: 18px;"></i> Submit Onboarding Profile';
+                        lucide.createIcons();
                     }
-
-                    // Populate receipt fields
-                    const rId = document.getElementById('success-receipt-id');
-                    if (rId) rId.textContent = empId;
-                    const rName = document.getElementById('success-receipt-name');
-                    if (rName) rName.textContent = payload.name;
-                    const rDes = document.getElementById('success-receipt-designation');
-                    if (rDes) rDes.textContent = payload.designation;
-                    const rDept = document.getElementById('success-receipt-dept');
-                    if (rDept) rDept.textContent = payload.department;
-                    const rProj = document.getElementById('success-receipt-project');
-                    if (rProj) rProj.textContent = projTitle;
-
-                    document.getElementById('view-form-panel').style.display = 'none';
-                    document.getElementById('view-success-panel').classList.add('active');
-                    if (window.lucide && lucide.createIcons) lucide.createIcons();
                 } else {
                     alert(`Submission failed: ${result.error || 'Server error'}`);
                     btnSubmit.disabled = false;
@@ -2548,6 +2646,8 @@
                 btnSubmit.disabled = false;
                 btnSubmit.innerHTML = '<i data-lucide="check-circle" style="width: 18px; height: 18px;"></i> Submit Onboarding Profile';
                 lucide.createIcons();
+            } finally {
+                isRegistrationSubmitInFlight = false;
             }
         }
 
@@ -2657,6 +2757,12 @@
         
         // Initialize classifications and deployment project context concurrently
         Promise.allSettled([fetchClassifications(), loadDeploymentProjectContext()]);
+
+        // Lock repeat applications immediately if this browser already submitted
+        const existingReceiptLock = getStoredApplicationReceipt();
+        if (existingReceiptLock) {
+            renderSubmittedReceiptPanel(existingReceiptLock, true);
+        }
 
         // Set max DOB date constraint to today's date
         const dobField = document.getElementById('guard-dob');

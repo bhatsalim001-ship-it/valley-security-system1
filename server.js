@@ -798,10 +798,14 @@ const apiLimiter = rateLimit({
 
 const registerLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,   // 1 hour
-  max: 500,                   // 500 submissions per IP per hour
+  max: process.env.VSA_TEST_MODE === '1' ? 500 : 12,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { success: false, error: 'Too many registration attempts. Please try again in an hour.' }
+  message: {
+    success: false,
+    code: 'RATE_LIMITED',
+    error: 'Too many registration attempts from this network. Only one application per person is allowed.'
+  }
 });
 
 const verificationLimiter = rateLimit({
@@ -2050,49 +2054,178 @@ app.get('/api/public/classifications', async (req, res) => {
   }
 });
 
+const PUBLIC_REG_COOKIE_NAME = 'vsa_reg_lock';
+const inFlightPublicRegKeys = new Set();
+
+function signPublicRegLock(empId) {
+  const payload = Buffer.from(JSON.stringify({ empId: String(empId), ts: Date.now() })).toString('base64url');
+  const sig = crypto.createHmac('sha256', JWT_SECRET).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyPublicRegLock(token) {
+  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
+  const expectedSig = crypto.createHmac('sha256', JWT_SECRET).update(payload).digest('base64url');
+  if (!timingSafeTokenMatch(sig, expectedSig)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    return parsed && typeof parsed.empId === 'string' && parsed.empId ? parsed.empId : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function normalizePersonName(raw) {
+  return String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function buildPublicRegLockKeys({ name, mobile, dob, clientDeviceId, submissionNonce, cookieEmpId }) {
+  const keys = [];
+  const normName = normalizePersonName(name);
+  const mob10 = employeesLib.normalizeMobileDigits(mobile);
+  const cleanDob = String(dob || '').trim();
+
+  if (cookieEmpId) keys.push(`ck:${cookieEmpId}`);
+  if (clientDeviceId && clientDeviceId.length >= 12) keys.push(`dev:${clientDeviceId}`);
+  if (submissionNonce && submissionNonce.length >= 12) keys.push(`nonce:${submissionNonce}`);
+  if (normName && cleanDob) keys.push(`nd:${normName}|${cleanDob}`);
+  if (normName && mob10.length === 10) keys.push(`nm:${normName}|${mob10}`);
+  if (mob10.length === 10 && cleanDob) keys.push(`md:${mob10}|${cleanDob}`);
+  return keys;
+}
+
+async function findExistingPublicApplication(empCtx, { name, mobile, dob, clientDeviceId, submissionNonce, cookieEmpId }) {
+  const normName = normalizePersonName(name);
+  const mob10 = employeesLib.normalizeMobileDigits(mobile);
+  const cleanDob = String(dob || '').trim();
+  const validDevice = clientDeviceId && clientDeviceId.length >= 12 ? clientDeviceId : '';
+  const validNonce = submissionNonce && submissionNonce.length >= 12 ? submissionNonce : '';
+
+  let matches = [];
+  if (empCtx.usePostgres && empCtx.pool) {
+    const qRes = await empCtx.pool.query(
+      `SELECT id, data
+       FROM employees
+       WHERE COALESCE(LOWER(data->>'status'), '') <> 'archived'
+         AND COALESCE((data->>'isArchived')::boolean, FALSE) = FALSE
+         AND (
+           ($1::text <> '' AND id = $1)
+           OR ($2::text <> '' AND data->>'clientDeviceId' = $2)
+           OR ($3::text <> '' AND data->>'submissionNonce' = $3)
+           OR ($4::text <> '' AND $5::text <> '' AND LOWER(regexp_replace(BTRIM(COALESCE(full_name, data->>'fullName', data->>'name', '')), '\\s+', ' ', 'g')) = $4 AND COALESCE(date_of_birth, data->>'dob', '') = $5)
+           OR ($4::text <> '' AND $6::text <> '' AND LOWER(regexp_replace(BTRIM(COALESCE(full_name, data->>'fullName', data->>'name', '')), '\\s+', ' ', 'g')) = $4 AND COALESCE(mobile_normalized, right(regexp_replace(COALESCE(data->>'mobile',''), '[^0-9]', '', 'g'), 10)) = $6)
+           OR ($6::text <> '' AND $5::text <> '' AND COALESCE(mobile_normalized, right(regexp_replace(COALESCE(data->>'mobile',''), '[^0-9]', '', 'g'), 10)) = $6 AND COALESCE(date_of_birth, data->>'dob', '') = $5)
+         )
+       LIMIT 5`,
+      [cookieEmpId || '', validDevice, validNonce, normName, cleanDob, mob10.length === 10 ? mob10 : '']
+    );
+    matches = qRes.rows.map(r => (typeof r.data === 'string' ? JSON.parse(r.data) : r.data));
+  } else {
+    const local = empCtx.readLocalDb();
+    matches = (local.employees || []).filter((rec) => {
+      if (!rec || !rec.id) return false;
+      const st = String(rec.status || '').trim().toLowerCase();
+      if (rec.isArchived || st === 'archived') return false;
+      if (cookieEmpId && rec.id === cookieEmpId) return true;
+      if (validDevice && rec.clientDeviceId === validDevice) return true;
+      if (validNonce && rec.submissionNonce === validNonce) return true;
+      const rName = normalizePersonName(rec.fullName || rec.name);
+      const rMob = employeesLib.normalizeMobileDigits(rec.mobile || rec.mobileNormalized);
+      const rDob = String(rec.dob || '').trim();
+      if (normName && cleanDob && rName === normName && rDob === cleanDob) return true;
+      if (normName && mob10.length === 10 && rName === normName && rMob === mob10) return true;
+      if (mob10.length === 10 && cleanDob && rMob === mob10 && rDob === cleanDob) return true;
+      return false;
+    });
+  }
+
+  if (matches.length === 0) return null;
+  const existing = matches[0];
+  const matchedByCookieOrDevice = Boolean(
+    (cookieEmpId && existing.id === cookieEmpId) ||
+    (validDevice && existing.clientDeviceId === validDevice) ||
+    (validNonce && existing.submissionNonce === validNonce)
+  );
+  return { existing, matchedByCookieOrDevice };
+}
+
 app.post('/api/public/register', registerLimiter, async (req, res) => {
-  const { name, mobile, guardianName, relationType, dob, bloodGroup, department, designation, gender, currentAddress, photoBase64, deploymentProjectId, deploymentProjectSlug, projectSlug, projectId } = req.body || {};
-  const rawPhoto = photoBase64 || (req.body && req.body.photo);
-  
-  if (!name || !mobile) {
-    return res.status(400).json({ error: 'Name and Mobile number are required.' });
-  }
+  const acquiredKeys = [];
+  try {
+    const {
+      name, mobile, guardianName, relationType, dob, bloodGroup,
+      department, designation, gender, currentAddress, photoBase64,
+      deploymentProjectId, deploymentProjectSlug, projectSlug, projectId,
+      clientDeviceId, submissionNonce
+    } = req.body || {};
+    const rawPhoto = photoBase64 || (req.body && req.body.photo);
+    
+    if (!name || !mobile) {
+      return res.status(400).json({ error: 'Name and Mobile number are required.' });
+    }
 
-  const cleanMobile = String(mobile).replace(/\D/g, '');
-  if (cleanMobile.length < 5) {
-    return res.status(400).json({ error: 'Please enter a valid mobile number.' });
-  }
+    const cleanMobile = String(mobile).replace(/\D/g, '');
+    if (cleanMobile.length < 5) {
+      return res.status(400).json({ error: 'Please enter a valid mobile number.' });
+    }
 
-  // Lookup tagged deployment project if provided
-  const targetProjectIdent = deploymentProjectId || deploymentProjectSlug || projectSlug || projectId;
-  let matchedProject = null;
-  if (targetProjectIdent) {
-    matchedProject = await getDeploymentProject(String(targetProjectIdent));
-  }
+    // Lookup tagged deployment project if provided
+    const targetProjectIdent = deploymentProjectId || deploymentProjectSlug || projectSlug || projectId;
+    let matchedProject = null;
+    if (targetProjectIdent) {
+      matchedProject = await getDeploymentProject(String(targetProjectIdent));
+    }
 
-  const allowedProjectDesignations = matchedProject ? resolveProjectAllowedDesignations(matchedProject) : [];
-  let validDesig = designation || (matchedProject && matchedProject.data?.designation) || 'Security Guard';
-  if (allowedProjectDesignations.length > 0) {
-    const requestedDesig = String(designation || '').trim();
-    if (!requestedDesig) {
-      validDesig = allowedProjectDesignations[0];
-    } else {
-      const matchedDesig = allowedProjectDesignations.find(d => d.toLowerCase() === requestedDesig.toLowerCase());
-      if (!matchedDesig) {
-        return res.status(400).json({
-          error: `Invalid designation for this project. Allowed options: ${allowedProjectDesignations.join(', ')}.`
+    const allowedProjectDesignations = matchedProject ? resolveProjectAllowedDesignations(matchedProject) : [];
+    let validDesig = designation || (matchedProject && matchedProject.data?.designation) || 'Security Guard';
+    if (allowedProjectDesignations.length > 0) {
+      const requestedDesig = String(designation || '').trim();
+      if (!requestedDesig) {
+        validDesig = allowedProjectDesignations[0];
+      } else {
+        const matchedDesig = allowedProjectDesignations.find(d => d.toLowerCase() === requestedDesig.toLowerCase());
+        if (!matchedDesig) {
+          return res.status(400).json({
+            error: `Invalid designation for this project. Allowed options: ${allowedProjectDesignations.join(', ')}.`
+          });
+        }
+        validDesig = matchedDesig;
+      }
+    }
+
+    const validDept = department || (matchedProject && matchedProject.data?.department) || (matchedProject && matchedProject.name) || 'Islamic University of Science and Technology';
+    const validGender = gender || 'Male';
+    const validBlood = bloodGroup || 'O+';
+
+    const cleanDeviceId = String(clientDeviceId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+    const cleanNonce = String(submissionNonce || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+    const cookieEmpId = verifyPublicRegLock(req.cookies?.[PUBLIC_REG_COOKIE_NAME]);
+
+    // Acquire per-submission lock keys to prevent concurrent double-submit / spam races
+    const lockKeys = buildPublicRegLockKeys({
+      name,
+      mobile,
+      dob,
+      clientDeviceId: cleanDeviceId,
+      submissionNonce: cleanNonce,
+      cookieEmpId
+    });
+    for (const key of lockKeys) {
+      if (inFlightPublicRegKeys.has(key)) {
+        return res.status(409).json({
+          success: false,
+          code: 'ALREADY_APPLIED',
+          error: 'Your application is already being processed. Only one application per person is allowed.'
         });
       }
-      validDesig = matchedDesig;
     }
-  }
-
-  const validDept = department || (matchedProject && matchedProject.data?.department) || (matchedProject && matchedProject.name) || 'Islamic University of Science and Technology';
-  const validGender = gender || 'Male';
-  const validBlood = bloodGroup || 'O+';
-
-  try {
-    const db = (usePostgres && pool) ? null : readLocalDb();
+    lockKeys.forEach((key) => {
+      inFlightPublicRegKeys.add(key);
+      acquiredKeys.push(key);
+    });
 
     // Input sanitization against Stored XSS
     const sanitizeHtml = (str) => {
@@ -2104,6 +2237,45 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
     const sanitizedGuardian = sanitizeHtml(guardianName);
     const sanitizedAddress = sanitizeHtml(currentAddress);
 
+    const empCtx = { usePostgres, pool, readLocalDb, writeLocalDb };
+
+    // Prevent one person / device from submitting multiple times
+    const priorApplication = await findExistingPublicApplication(empCtx, {
+      name: sanitizedName,
+      mobile,
+      dob,
+      clientDeviceId: cleanDeviceId,
+      submissionNonce: cleanNonce,
+      cookieEmpId
+    });
+    if (priorApplication) {
+      const { existing, matchedByCookieOrDevice } = priorApplication;
+      await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+        actorEmail: 'public-portal',
+        actorRole: 'PUBLIC',
+        action: 'PUBLIC_REGISTER_REPEAT_BLOCKED',
+        targetType: 'employee',
+        targetId: existing.id,
+        details: `Blocked duplicate self-registration attempt matching ${existing.id}.`,
+        req
+      });
+      const responsePayload = {
+        success: false,
+        code: 'ALREADY_APPLIED',
+        error: 'You have already submitted an application. Only one application per person is allowed.'
+      };
+      if (matchedByCookieOrDevice) {
+        responsePayload.receipt = {
+          employeeId: existing.id,
+          name: existing.name || '',
+          designation: existing.designation || '',
+          department: existing.department || '',
+          projectName: existing.deployment_project_name || null
+        };
+      }
+      return res.status(409).json(responsePayload);
+    }
+
     // Compress photo with default fallback
     let compressedPhoto = null;
     if (rawPhoto) {
@@ -2113,7 +2285,6 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
     }
 
     // --- CREATE PENDING INTAKE RECORD WITH ATOMIC SEQUENCE ID (NEVER OVERWRITE ACTIVE EMPLOYEES) ---
-    const empCtx = { usePostgres, pool, readLocalDb, writeLocalDb };
     const empId = await employeesLib.allocateNextEmployeeCode(empCtx);
     const secureToken = crypto.randomBytes(16).toString('hex');
 
@@ -2137,6 +2308,8 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
       cardValidity: 3,
       secureToken,
       submittedVia: 'public_register',
+      ...(cleanDeviceId ? { clientDeviceId: cleanDeviceId } : {}),
+      ...(cleanNonce ? { submissionNonce: cleanNonce } : {}),
       emergencyContactName: sanitizedGuardian,
       emergencyContactRelation: relationType,
       emergencyContactMobile: mobile,
@@ -2263,6 +2436,14 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
       : `New employee profile created for ${sanitizedName} (${empId}).`;
     await recordNotification('NEW_REGISTRATION', empId, sanitizedName, validDept, notifMsg);
 
+    res.cookie(PUBLIC_REG_COOKIE_NAME, signPublicRegLock(empId), {
+      httpOnly: true,
+      secure: NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 365 * 24 * 60 * 60 * 1000
+    });
+
     return res.json({ 
       success: true, 
       employeeId: empId,
@@ -2271,6 +2452,8 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
   } catch (err) {
     console.error("Self-registration error:", err);
     return res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Internal server error during registration.' });
+  } finally {
+    acquiredKeys.forEach((key) => inFlightPublicRegKeys.delete(key));
   }
 });
 
