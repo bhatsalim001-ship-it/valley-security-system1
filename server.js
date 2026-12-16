@@ -532,9 +532,15 @@ async function compressImageBase64(base64Str, width, height, fit = 'cover') {
       .toBuffer();
     outputMime = 'image/png';
   } else {
-    outputBuffer = await sharp(buffer)
-      .resize(width, height, { fit })
-      .jpeg({ quality: 80 })
+    let pipeline = sharp(buffer)
+      .rotate()
+      .flatten({ background: '#ffffff' })
+      .resize(width, height, { fit, kernel: sharp.kernel.lanczos3 });
+    if (metadata.width >= 32 && metadata.height >= 32) {
+      pipeline = pipeline.sharpen({ sigma: 0.6, m1: 0.3, m2: 1.4 });
+    }
+    outputBuffer = await pipeline
+      .jpeg({ quality: 88 })
       .toBuffer();
   }
 
@@ -1436,7 +1442,7 @@ function protectHtmlPages(req, res, next) {
 
   const publicPages = [
     '/login.html', '/register.html', '/upload-photo.html', '/verification.html', '/offline.html',
-    '/firm-config.js', '/styles.css', '/developer.jpg', '/favicon.png',
+    '/firm-config.js', '/portrait-studio.js', '/styles.css', '/developer.jpg', '/favicon.png',
     '/manifest.json', '/sw.js',
     '/robots.txt', '/sitemap.xml'
   ];

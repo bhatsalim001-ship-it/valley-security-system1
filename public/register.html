@@ -22,6 +22,9 @@
     <!-- Cropper.js for image sizing & cropping -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.js"></script>
+    <!-- AI Portrait Background Removal & Quality Enhancement -->
+    <script src="lib/selfie_segmentation/selfie_segmentation.js"></script>
+    <script src="portrait-studio.js?v=1.0"></script>
     
     <!-- Config & Styles -->
     <script src="firm-config.js"></script>
@@ -643,6 +646,12 @@
             background: rgba(245, 158, 11, 0.12);
             color: #fbbf24;
             border: 1px solid rgba(245, 158, 11, 0.3);
+        }
+
+        .photo-spec-chip.info {
+            background: rgba(99, 102, 241, 0.14);
+            color: #a5b4fc;
+            border: 1px solid rgba(99, 102, 241, 0.35);
         }
 
         /* Quality Diagnostic HUD */
@@ -1411,7 +1420,7 @@
                     </button>
                 </div>
                 <div style="font-size: 11px; color: var(--text-muted); margin-top: 10px;">
-                    Please provide a clear front portrait with plain background. No physical documents or finger signatures needed.
+                    AI automatically removes the background to clean white and enhances portrait quality for your official ID card.
                 </div>
             </div>
 
@@ -1670,6 +1679,8 @@
         }
 
         let base64PhotoData = null;
+        let pendingPhotoEnhancementPromise = null;
+        let photoProcessGeneration = 0;
         let activeStream = null;
         let activeCropper = null;
         let isAspectLocked = true; // Lock aspect ratio to 3:4 by default for official IDs
@@ -1902,10 +1913,12 @@
                 activeCropper = null;
             }
 
+            const modal = document.getElementById('cropper-modal');
+            if (modal) modal.dataset.cropperReady = '0';
+
             const targetImage = document.getElementById('cropper-target-image');
             targetImage.src = base64Source;
 
-            const modal = document.getElementById('cropper-modal');
             modal.classList.add('active');
 
             // Run quality diagnostic check on loaded portrait image
@@ -1924,6 +1937,9 @@
                     console.error('Cropper.js is not loaded.');
                     return;
                 }
+                if (activeCropper) {
+                    activeCropper.destroy();
+                }
                 activeCropper = new Cropper(targetImage, {
                     viewMode: 1,
                     dragMode: 'move',
@@ -1935,7 +1951,10 @@
                     cropBoxMovable: true,
                     cropBoxResizable: true,
                     toggleDragModeOnDblclick: false,
-                    aspectRatio: isAspectLocked ? 3 / 4 : NaN
+                    aspectRatio: isAspectLocked ? 3 / 4 : NaN,
+                    ready: function() {
+                        if (modal) modal.dataset.cropperReady = '1';
+                    }
                 });
             }
 
@@ -1945,7 +1964,9 @@
         // Bind Cropper UI controls
         function setupCropperControls() {
             const closeCropper = () => {
-                document.getElementById('cropper-modal').classList.remove('active');
+                const modal = document.getElementById('cropper-modal');
+                modal.classList.remove('active');
+                modal.dataset.cropperReady = '0';
                 if (activeCropper) {
                     activeCropper.destroy();
                     activeCropper = null;
@@ -1996,6 +2017,13 @@
             document.getElementById('btn-save-cropped').addEventListener('click', () => {
                 if (!activeCropper) return;
 
+                const hiResCanvas = activeCropper.getCroppedCanvas({
+                    width: 600,
+                    height: 800,
+                    imageSmoothingEnabled: true,
+                    imageSmoothingQuality: 'high'
+                });
+
                 const canvas = activeCropper.getCroppedCanvas({
                     width: 300,
                     height: 400,
@@ -2003,41 +2031,97 @@
                     imageSmoothingQuality: 'high'
                 });
 
-                base64PhotoData = canvas.toDataURL('image/jpeg', 0.85);
+                if (!canvas) {
+                    alert('Photo is still preparing. Please wait a moment and tap Crop & Save Photo again.');
+                    return;
+                }
 
-                // Run final quality diagnostic check on the saved 300x400 ID card photo
-                const finalDiag = analyzeImageQuality(canvas);
+                const baselineData = canvas.toDataURL('image/jpeg', 0.85);
+                const hiResData = (hiResCanvas || canvas).toDataURL('image/jpeg', 0.92);
+                base64PhotoData = baselineData;
 
-                // Render preview
+                // Render initial preview immediately so user never sees a blank frame
                 const previewImg = document.getElementById('photo-preview-img');
-                previewImg.src = base64PhotoData;
+                previewImg.src = baselineData;
                 previewImg.style.display = 'block';
                 document.getElementById('preview-placeholder').style.display = 'none';
 
-                // Surface Photo Attached Badge
                 const attachedBadge = document.getElementById('photo-attached-badge');
                 if (attachedBadge) {
                     attachedBadge.style.display = 'inline-flex';
                 }
 
-                // Surface Verified ID Card Quality Badge
                 const qualityBadge = document.getElementById('photo-quality-badge');
                 const qualityBadgeText = document.getElementById('photo-quality-badge-text');
-                if (qualityBadge && qualityBadgeText) {
+                const applyQualityBadge = (diag, aiApplied) => {
+                    if (!qualityBadge || !qualityBadgeText) return;
                     qualityBadge.style.display = 'inline-flex';
-                    if (finalDiag.readyForPrint) {
+                    const aiTag = aiApplied ? ' | AI White BG & Enhanced' : '';
+                    if (diag.readyForPrint) {
                         qualityBadge.className = 'photo-spec-chip pass';
-                        qualityBadgeText.textContent = '✓ ID Card Spec: 300×400 px | Lighting: Balanced | Focus: Sharp';
+                        qualityBadgeText.textContent = `✓ ID Card Spec: 300×400 px${aiTag} | Focus: Sharp`;
                     } else {
                         qualityBadge.className = 'photo-spec-chip warn';
-                        const reason = finalDiag.lighting.status === 'warn' ? 'Low Light' : (finalDiag.focus.status === 'warn' ? 'Soft Focus' : 'Check Framing');
-                        qualityBadgeText.textContent = `⚠ ID Card Spec: 300×400 px | ${reason} (Office Review Flag)`;
+                        const reason = diag.lighting.status === 'warn'
+                            ? diag.lighting.text.replace('Lighting: ', '')
+                            : (diag.focus.status === 'warn' ? 'Soft Focus' : 'Check Framing');
+                        qualityBadgeText.textContent = `⚠ ID Card Spec: 300×400 px${aiTag} | ${reason}`;
                     }
+                };
+
+                if (qualityBadge && qualityBadgeText) {
+                    qualityBadge.style.display = 'inline-flex';
+                    qualityBadge.className = 'photo-spec-chip info';
+                    qualityBadgeText.textContent = '✨ AI removing background to white & enhancing photo...';
                 }
 
+                const gen = ++photoProcessGeneration;
+                closeCropper();
                 if (window.lucide && lucide.createIcons) lucide.createIcons();
 
-                closeCropper();
+                if (window.VSAPortraitStudio && typeof window.VSAPortraitStudio.processPortrait === 'function') {
+                    pendingPhotoEnhancementPromise = window.VSAPortraitStudio.processPortrait(hiResData, {
+                        targetWidth: 300,
+                        targetHeight: 400,
+                        maxDim: 600,
+                        quality: 0.85,
+                        enhance: true,
+                        whiteBackground: true
+                    }).then((result) => {
+                        if (gen !== photoProcessGeneration || !result || !result.dataUrl) return;
+                        base64PhotoData = result.dataUrl;
+                        previewImg.src = result.dataUrl;
+
+                        const enhancedImg = new Image();
+                        enhancedImg.onload = () => {
+                            if (gen !== photoProcessGeneration) return;
+                            // Inspect inner portrait subject crop so pure #FFFFFF corners do not trigger glare false-positive
+                            const subCanvas = document.createElement('canvas');
+                            subCanvas.width = 120;
+                            subCanvas.height = 160;
+                            const sCtx = subCanvas.getContext('2d', { willReadFrequently: true });
+                            const sw = enhancedImg.naturalWidth || 300;
+                            const sh = enhancedImg.naturalHeight || 400;
+                            sCtx.drawImage(enhancedImg, sw * 0.2, sh * 0.1, sw * 0.6, sh * 0.78, 0, 0, 120, 160);
+                            applyQualityBadge(analyzeImageQuality(subCanvas), result.bgRemoved && result.enhanced);
+                        };
+                        enhancedImg.onerror = () => {
+                            if (gen !== photoProcessGeneration) return;
+                            applyQualityBadge(analyzeImageQuality(canvas), result.bgRemoved && result.enhanced);
+                        };
+                        enhancedImg.src = result.dataUrl;
+                    }).catch((err) => {
+                        console.warn('AI portrait enhancement fallback:', err);
+                        if (gen !== photoProcessGeneration) return;
+                        applyQualityBadge(analyzeImageQuality(canvas), false);
+                    }).finally(() => {
+                        if (gen === photoProcessGeneration) {
+                            pendingPhotoEnhancementPromise = null;
+                        }
+                    });
+                } else {
+                    applyQualityBadge(analyzeImageQuality(canvas), false);
+                }
             });
         }
 
@@ -2388,6 +2472,11 @@
             }
 
             btnSubmit.disabled = true;
+            if (pendingPhotoEnhancementPromise) {
+                btnSubmit.innerHTML = '<i data-lucide="sparkles" style="width: 18px; height: 18px; display:inline-block; vertical-align:middle;"></i> Finalizing AI Photo...';
+                lucide.createIcons();
+                try { await pendingPhotoEnhancementPromise; } catch (_) {}
+            }
             btnSubmit.innerHTML = '<i data-lucide="loader" class="animate-spin" style="width: 18px; height: 18px; display:inline-block; vertical-align:middle;"></i> Submitting Profile...';
             lucide.createIcons();
 
@@ -2465,6 +2554,8 @@
         // Reset form
         function resetRegistrationForm() {
             document.getElementById('registration-form').reset();
+            photoProcessGeneration++;
+            pendingPhotoEnhancementPromise = null;
             base64PhotoData = null;
             document.getElementById('photo-preview-img').style.display = 'none';
             document.getElementById('preview-placeholder').style.display = 'flex';

@@ -15,6 +15,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/lucide@0.321.0/dist/umd/lucide.min.js"></script>
+  <script src="lib/selfie_segmentation/selfie_segmentation.js"></script>
+  <script src="portrait-studio.js?v=1.0"></script>
   <style>
     :root {
       --bg-canvas: #080c14;
@@ -312,9 +314,9 @@
       Valley Security Service Agency
     </div>
     <h1>Upload ID Card Photo</h1>
-    <p class="subtitle">Please upload a clear, front-facing passport portrait for your official security identity card.</p>
+    <p class="subtitle">Upload or take a front-facing portrait. AI automatically removes the background to white and enhances photo clarity for your official ID card.</p>
 
-    <div id="msgBox" class="msg"></div>
+    <div id="msgBox" class="msg" role="status" aria-live="polite"></div>
 
     <div id="empDetails" class="emp-card" style="display:none;">
       <div class="emp-row"><span class="emp-label">Employee ID:</span><span id="dispId" class="emp-val"></span></div>
@@ -351,6 +353,8 @@
     const empId = urlParams.get('id');
     const token = urlParams.get('token');
     let selectedBase64 = null;
+    let pendingPhotoPromise = null;
+    let photoGen = 0;
 
     function showMsg(text, isError = false) {
       const box = document.getElementById('msgBox');
@@ -404,24 +408,68 @@
 
       const reader = new FileReader();
       reader.onload = function(e) {
-        selectedBase64 = e.target.result;
-        document.getElementById('previewImg').src = selectedBase64;
-        document.getElementById('previewImg').style.display = 'block';
+        const rawBase64 = e.target.result;
+        selectedBase64 = rawBase64;
+        const previewImg = document.getElementById('previewImg');
+        previewImg.src = rawBase64;
+        previewImg.style.display = 'block';
         document.getElementById('placeholderUi').style.display = 'none';
-        document.getElementById('uploadBtn').style.display = 'flex';
-        showMsg('Photo selected! Tap "Upload & Save Photo" below to submit.');
+
+        const uploadBtn = document.getElementById('uploadBtn');
+        uploadBtn.style.display = 'flex';
+        const gen = ++photoGen;
+
+        if (window.VSAPortraitStudio && typeof window.VSAPortraitStudio.processPortrait === 'function') {
+          uploadBtn.disabled = true;
+          uploadBtn.textContent = 'AI Enhancing Photo...';
+          showMsg('✨ AI removing background to white & enhancing photo quality...');
+
+          pendingPhotoPromise = window.VSAPortraitStudio.processPortrait(rawBase64, {
+            maxDim: 600,
+            outputMaxDim: 400,
+            quality: 0.9,
+            enhance: true,
+            whiteBackground: true
+          }).then(function(result) {
+            if (gen !== photoGen || !result || !result.dataUrl) return;
+            selectedBase64 = result.dataUrl;
+            previewImg.src = result.dataUrl;
+            showMsg('✨ Background turned white & photo quality enhanced! Tap "Upload & Save Photo" below to submit.');
+          }).catch(function() {
+            if (gen !== photoGen) return;
+            showMsg('Photo selected! Tap "Upload & Save Photo" below to submit.');
+          }).finally(function() {
+            if (gen === photoGen) {
+              pendingPhotoPromise = null;
+              uploadBtn.disabled = false;
+              uploadBtn.innerHTML = '<i data-lucide="check" style="width: 16px; height: 16px;"></i> Upload & Save Photo';
+              if (typeof lucide !== 'undefined') lucide.createIcons();
+            }
+          });
+        } else {
+          showMsg('Photo selected! Tap "Upload & Save Photo" below to submit.');
+        }
       };
       reader.readAsDataURL(file);
     }
 
     async function submitPhoto() {
-      if (!selectedBase64) {
+      if (!selectedBase64 && !pendingPhotoPromise) {
         showMsg('Please select a photo first.', true);
         return;
       }
 
       const btn = document.getElementById('uploadBtn');
       btn.disabled = true;
+      if (pendingPhotoPromise) {
+        btn.textContent = 'Finalizing AI Photo...';
+        try { await pendingPhotoPromise; } catch (_) {}
+      }
+      if (!selectedBase64) {
+        showMsg('Please select a photo first.', true);
+        btn.disabled = false;
+        return;
+      }
       btn.textContent = 'Saving photo...';
 
       try {
