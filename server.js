@@ -5568,6 +5568,9 @@ app.put('/api/employees/:id', authenticateToken, security.requirePermission('emp
           sourceEndpoint: 'PUT /api/employees/:id',
           client
         });
+        if (mergedEmp.canonicalStatus === 'ACTIVE' && !mergedEmp.isArchived) {
+          await cardsLib.activatePendingCardsForEmployees(empCtx, mergedEmp.id, { client });
+        }
         await client.query('COMMIT');
       } catch (txErr) {
         await client.query('ROLLBACK').catch(() => {});
@@ -5593,6 +5596,9 @@ app.put('/api/employees/:id', authenticateToken, security.requirePermission('emp
       const idx = db.employees.findIndex(e => e.id === empId);
       if (idx !== -1) {
         db.employees[idx] = mergedEmp;
+        if (mergedEmp.canonicalStatus === 'ACTIVE' && !mergedEmp.isArchived) {
+          await cardsLib.activatePendingCardsForEmployees(empCtx, mergedEmp.id, { dbRef: db });
+        }
         writeLocalDb(db);
       }
       await employeesLib.persistEmployeeNormalizedData(empCtx, mergedEmp, {
@@ -5791,11 +5797,13 @@ app.post('/api/employees/bulk-status', authenticateToken, security.requirePermis
          SET data = data || jsonb_strip_nulls(jsonb_build_object(
                'status', $1::text,
                'canonicalStatus', $2::text,
+               'verificationStatus', CASE WHEN $2::text = 'ACTIVE' AND COALESCE(canonical_status, data->>'canonicalStatus') IN ('PENDING', 'DOCUMENTS_INCOMPLETE') THEN 'VERIFIED' ELSE NULL END,
                'isArchived', $3::boolean,
                'archivedAt', CASE WHEN $3::boolean THEN to_jsonb(to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) ELSE NULL END
              )),
              status = $1::text,
              canonical_status = $2::text,
+             verification_status = CASE WHEN $2::text = 'ACTIVE' AND COALESCE(canonical_status, data->>'canonicalStatus') IN ('PENDING', 'DOCUMENTS_INCOMPLETE') THEN 'VERIFIED' ELSE verification_status END,
              is_archived = $3::boolean,
              archived_at = CASE WHEN $3::boolean THEN COALESCE(archived_at, NOW()) ELSE archived_at END,
              updated_by = $4::text,
@@ -5805,6 +5813,9 @@ app.post('/api/employees/bulk-status', authenticateToken, security.requirePermis
         [targetStatus, canonicalStatus, isArchived, actorEmail, employeeIds]
       );
       updatedCount = updRes.rowCount || 0;
+      if (canonicalStatus === 'ACTIVE' && !isArchived) {
+        await cardsLib.activatePendingCardsForEmployees({ usePostgres, pool, readLocalDb, writeLocalDb }, employeeIds);
+      }
       for (const r of prevRes.rows) {
         await pool.query(
           `INSERT INTO employee_status_history (
@@ -5820,8 +5831,12 @@ app.post('/api/employees/bulk-status', authenticateToken, security.requirePermis
       (db.employees || []).forEach(emp => {
         if (employeeIds.includes(emp.id)) {
           const prevStatus = emp.status || null;
+          const prevCanonical = emp.canonicalStatus || (prevStatus ? (employeesLib.normalizeEmployeeStatus(prevStatus).canonicalStatus || '') : '');
           emp.status = targetStatus;
           emp.canonicalStatus = canonicalStatus;
+          if (canonicalStatus === 'ACTIVE' && (prevCanonical === 'PENDING' || prevCanonical === 'DOCUMENTS_INCOMPLETE')) {
+            emp.verificationStatus = 'VERIFIED';
+          }
           if (isArchived) {
             emp.isArchived = true;
             emp.archivedAt = emp.archivedAt || nowIso;
@@ -5842,6 +5857,9 @@ app.post('/api/employees/bulk-status', authenticateToken, security.requirePermis
           updatedCount++;
         }
       });
+      if (canonicalStatus === 'ACTIVE' && !isArchived) {
+        await cardsLib.activatePendingCardsForEmployees({ usePostgres, pool, readLocalDb, writeLocalDb }, employeeIds, { dbRef: db });
+      }
       writeLocalDb(db);
     }
     await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
@@ -7775,6 +7793,7 @@ app.post('/api/deployment-projects/:id/bulk-approve', authenticateToken, securit
           sourceEndpoint: 'POST /api/deployment-projects/:id/bulk-approve',
           reason: 'DEPLOYMENT_BULK_APPROVED'
         });
+        await cardsLib.activatePendingCardsForEmployees(empCtx, row.id);
         approvedCount++;
         approvedIds.push(row.id);
 
@@ -7803,6 +7822,9 @@ app.post('/api/deployment-projects/:id/bulk-approve', authenticateToken, securit
           }
         }
       });
+      if (approvedIds.length > 0) {
+        await cardsLib.activatePendingCardsForEmployees(empCtx, approvedIds, { dbRef: db });
+      }
       writeLocalDb(db);
       for (const item of approvedTransitions) {
         await employeesLib.persistEmployeeNormalizedData(empCtx, item.updated, {
