@@ -136,7 +136,7 @@ async function generateBulkCardsPdf({
   template = {},
   outputMode = 'a4-sheet',      // 'a4-sheet' | 'cr80-single'
   layoutType = null,            // '8up' | '9up' | '10up' | '4up' | '1up'
-  duplexMode = 'duplex-mirrored', // 'duplex-mirrored' | 'front-only' | 'back-only'
+  duplexMode = 'front-only',    // 'duplex-mirrored' | 'front-only' | 'back-only'
   validityYears = null,
   issueDate = null,
   baseUrl = 'https://valley-security-system1.onrender.com',

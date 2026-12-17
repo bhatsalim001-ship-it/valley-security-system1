@@ -6325,7 +6325,7 @@ app.post('/api/cards/export-pdf', authenticateToken, security.requirePermission(
     if (body.side !== undefined && !['front', 'back', 'duplex'].includes(body.side)) {
       return res.status(400).json({ error: "Invalid side parameter. Expected 'front', 'back', or 'duplex'." });
     }
-    const side = body.side || 'duplex';
+    const side = body.side || 'front';
     if (body.orientation !== undefined && body.orientation !== null && !['portrait', 'landscape'].includes(String(body.orientation).toLowerCase())) {
       return res.status(400).json({ error: "Invalid orientation parameter. Expected 'portrait' or 'landscape'." });
     }
@@ -6436,7 +6436,7 @@ app.post('/api/bulk-jobs', authenticateToken, security.requirePermission('cards:
     if (body.duplexMode !== undefined && body.duplexMode !== null && !['duplex-mirrored', 'front-only', 'back-only'].includes(body.duplexMode)) {
       return res.status(400).json({ error: "Invalid duplexMode. Expected 'duplex-mirrored', 'front-only', or 'back-only'." });
     }
-    const duplexMode = body.duplexMode || 'duplex-mirrored';
+    const duplexMode = body.duplexMode || 'front-only';
 
     const ctx = { usePostgres, pool, readLocalDb, writeLocalDb };
     const host = req.get('host') || 'valley-security-system1.onrender.com';
@@ -6627,7 +6627,7 @@ app.post('/api/cards/export-sheet-pdf', authenticateToken, security.requirePermi
       template: tpl,
       outputMode: body.outputMode === 'cr80-single' ? 'cr80-single' : 'a4-sheet',
       layoutType: body.layoutType || null,
-      duplexMode: ['duplex-mirrored', 'front-only', 'back-only'].includes(body.duplexMode) ? body.duplexMode : 'duplex-mirrored',
+      duplexMode: ['duplex-mirrored', 'front-only', 'back-only'].includes(body.duplexMode) ? body.duplexMode : 'front-only',
       validityYears: body.validityYears || null,
       issueDate: body.issueDate || null,
       baseUrl,

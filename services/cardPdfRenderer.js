@@ -1044,10 +1044,14 @@ async function renderCardFace(doc, {
 
       case 'signature': {
         const label = p.label || 'Authorised Signatory';
-        const sigAreaH = Math.max(8, box.height - 9);
+        const labelReserve = Math.min(10, Math.max(7.5, box.height * 0.28));
+        const sigAreaH = Math.max(8, box.height - labelReserve);
+        const padX = Math.min(2, box.width * 0.04);
+        const fitW = Math.max(8, box.width - padX * 2);
+        const fitH = Math.max(6, sigAreaH - 2);
         if (sigBuf) {
           try {
-            doc.image(sigBuf, box.x, box.y, { fit: [box.width, sigAreaH], align: 'center', valign: 'center' });
+            doc.image(sigBuf, box.x + padX, box.y + 0.5, { fit: [fitW, fitH], align: 'center', valign: 'bottom' });
           } catch (_) {}
         } else {
           doc.save().lineWidth(1).strokeColor('#0f172a');
@@ -1065,10 +1069,10 @@ async function renderCardFace(doc, {
             .moveTo(box.x, box.y + sigAreaH - 0.5)
             .lineTo(box.x + box.width, box.y + sigAreaH - 0.5).stroke().restore();
         }
-        drawFittedText(doc, label, { x: box.x, y: box.y + sigAreaH + 1, width: box.width, height: 8.5 }, {
+        drawFittedText(doc, label, { x: box.x, y: box.y + sigAreaH + 0.5, width: box.width, height: labelReserve - 0.5 }, {
           font: 'Helvetica-Bold',
-          preferredPt: 4.4,
-          minPt: 3.4,
+          preferredPt: Math.min(4.4, labelReserve * 0.5),
+          minPt: 3.2,
           color: '#334155',
           align: 'center',
           lineBreak: false
@@ -1109,7 +1113,7 @@ async function renderCardFace(doc, {
 async function renderEmployeeCardPdf({
   employee = {},
   template = {},
-  side = 'duplex',
+  side = 'front',
   validityYears = 3,
   issueDate = null,
   baseUrl = 'https://valley-security-system1.onrender.com',

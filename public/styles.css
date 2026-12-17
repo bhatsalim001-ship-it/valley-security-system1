@@ -6933,7 +6933,8 @@ body::before {
 }
 
 .id-card-actions-grid .btn {
-    height: 42px;
+    min-height: 44px;
+    height: auto;
     font-size: 12px;
     font-weight: 600;
     display: inline-flex;
@@ -10456,6 +10457,61 @@ html[data-vsa-init-route] #view-dashboard {
 #employees-card-grid-container {
     min-height: 320px;
     contain: layout style;
+}
+
+/* ========================================================================
+   UNIVERSAL ID CARD SIGNATURE & EXECUTIVE NAVY BOUNDARY CONTAINMENT
+   ======================================================================== */
+.visual-id-card-render .vsa-universal-sig-img,
+.visual-id-card-render img[alt="Authorized Signature"] {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    object-position: center bottom;
+}
+
+.theme-executive-navy main {
+    grid-template-rows: minmax(0, 1fr);
+}
+
+.theme-executive-navy .id-portrait-table.vsa-exec-table tr:last-child td {
+    padding-bottom: 1px !important;
+}
+
+.theme-executive-navy .vsa-exec-sig-block {
+    flex-shrink: 0;
+}
+
+.single-card-surface-toggle .btn:focus-visible {
+    outline: 2px solid #60a5fa;
+    outline-offset: 2px;
+}
+
+#bulk-card-surface-toggle {
+    flex-wrap: wrap;
+}
+
+#bulk-card-surface-toggle .btn {
+    min-height: 36px;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+    .studio-canvas-header {
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+
+    .single-card-surface-toggle {
+        max-width: 100%;
+        flex-wrap: wrap;
+    }
+
+    .single-card-surface-toggle .btn,
+    #bulk-card-surface-toggle .btn {
+        min-height: 44px;
+        padding: 8px 12px;
+    }
 }
 
 

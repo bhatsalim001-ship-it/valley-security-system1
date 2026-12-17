@@ -298,7 +298,7 @@ async function enqueueBulkCardJob(ctx, {
   templateVersionId = null,
   outputMode = 'a4-sheet',
   layoutType = null,
-  duplexMode = 'duplex-mirrored',
+  duplexMode = 'front-only',
   validityYears = null,
   issueDate = null,
   includeBleed = false,

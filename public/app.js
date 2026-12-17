@@ -388,6 +388,9 @@ let VSA_STATE = {
     selectedEmployeeIds: [],
     deploymentProjects: [],
     activeDeploymentProjectId: null,
+    singleCardPreviewSurface: 'front',
+    directoryBulkCardSurface: 'front',
+    uiceBatchSide: 'front',
     lanIp: 'localhost:3000'
 };
 
@@ -2406,9 +2409,16 @@ async function triggerIdBulkPrint() {
     const templateId = document.getElementById('id-select-template').value;
     const template = VSA_STATE.templates.find(t => t.id === templateId) || VSA_STATE.templates[0];
     const validity = document.getElementById('id-validity-years').value;
+    const targetSurface = typeof getSelectedCardSurface === 'function'
+        ? getSelectedCardSurface()
+        : (VSA_STATE.singleCardPreviewSurface || 'front');
 
     const printContainer = document.getElementById('printable-id-bulk');
     if (!printContainer) return;
+
+    if (typeof ensureSignatureAssetsReady === 'function') {
+        await ensureSignatureAssetsReady();
+    }
 
     printContainer.innerHTML = '';
     printContainer.classList.remove('hidden');
@@ -2416,19 +2426,24 @@ async function triggerIdBulkPrint() {
     let bulkHtml = '';
     const cardsPerPage = template.layout === 'vertical' ? 9 : 8;
     const issueDateVal = document.getElementById('id-card-issue-date')?.value || null;
+    const resolvedEmps = [];
+    for (const empId of VSA_STATE.idSelectedEmployeeIds) {
+        const cached = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
+        const emp = (cached && cached._isFullRecord) ? cached : await ensureEmployeeLoaded(empId);
+        if (emp) resolvedEmps.push(emp);
+    }
 
-    for (let i = 0; i < VSA_STATE.idSelectedEmployeeIds.length; i += cardsPerPage) {
-        const pageItems = VSA_STATE.idSelectedEmployeeIds.slice(i, i + cardsPerPage);
-        let pageHtml = `<div class="a4-print-page print-layout-${template.layout}">`;
-        for (const empId of pageItems) {
-            const cached = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
-            const emp = (cached && cached._isFullRecord) ? cached : await ensureEmployeeLoaded(empId);
-            if (emp) {
-                pageHtml += generateIdCardHtml(emp, template, emp.cardValidity || validity, issueDateVal);
+    const sidesToPrint = targetSurface === 'duplex' ? ['front', 'back'] : [targetSurface === 'back' ? 'back' : 'front'];
+    for (let i = 0; i < resolvedEmps.length; i += cardsPerPage) {
+        const pageItems = resolvedEmps.slice(i, i + cardsPerPage);
+        for (const printSide of sidesToPrint) {
+            let pageHtml = `<div class="a4-print-page print-layout-${template.layout}">`;
+            for (const emp of pageItems) {
+                pageHtml += generateIdCardHtml(emp, template, emp.cardValidity || validity, issueDateVal, printSide);
             }
+            pageHtml += `</div>`;
+            bulkHtml += pageHtml;
         }
-        pageHtml += `</div>`;
-        bulkHtml += pageHtml;
     }
 
     printContainer.innerHTML = bulkHtml;
@@ -2473,6 +2488,13 @@ async function triggerIdBulkDownload() {
     const zip = new JSZip();
     let renderCount = 0;
 
+    if (typeof ensureSignatureAssetsReady === 'function') {
+        await ensureSignatureAssetsReady();
+    }
+
+    const targetSurface = typeof getSelectedCardSurface === 'function'
+        ? getSelectedCardSurface()
+        : (VSA_STATE.singleCardPreviewSurface || 'front');
     const issueDateVal = document.getElementById('id-card-issue-date')?.value || null;
 
     for (let i = 0; i < VSA_STATE.idSelectedEmployeeIds.length; i++) {
@@ -2481,7 +2503,7 @@ async function triggerIdBulkDownload() {
         const emp = (cached && cached._isFullRecord) ? cached : await ensureEmployeeLoaded(empId);
         if (!emp) continue;
 
-        bulkContainer.innerHTML = generateIdCardHtml(emp, template, emp.cardValidity || validity, issueDateVal);
+        bulkContainer.innerHTML = generateIdCardHtml(emp, template, emp.cardValidity || validity, issueDateVal, targetSurface);
         renderQrsInContainer(bulkContainer);
 
         try {
@@ -2494,59 +2516,38 @@ async function triggerIdBulkDownload() {
         await waitForCardImages(bulkContainer);
         await new Promise(resolve => setTimeout(resolve, 150));
 
-        if (template && template.isVisualTemplate) {
-            const cards = bulkContainer.querySelectorAll('.visual-id-card-render');
-            for (let idx = 0; idx < cards.length; idx++) {
-                const cardElement = cards[idx];
-                const sideName = idx === 0 ? 'Front' : 'Back';
-                try {
-                    const canvas = await html2canvas(cardElement, {
-                        scale: 4,
-                        useCORS: true,
-                        allowTaint: false,
-                        backgroundColor: '#ffffff',
-                        logging: false,
-                        letterRendering: true
-                    });
-                    
-                    const dataUrl = canvas.toDataURL('image/png');
-                    if (dataUrl && dataUrl.startsWith('data:image/png;base64,')) {
-                        const base64Data = dataUrl.split(',')[1];
-                        const filename = `VSA_ID_${emp.id}_${emp.name.replace(/\s+/g, '_')}_${sideName}.png`;
-                        zip.file(filename, base64Data, {base64: true});
-                        renderCount++;
-                    } else {
-                        console.error(`Invalid PNG data URL generated for visual card: ${emp.id}`);
-                    }
-                } catch (err) {
-                    console.error(`Failed to generate ${sideName} visual card for ${emp.id}`, err);
+        const visualCards = Array.from(bulkContainer.querySelectorAll('.visual-id-card-render'));
+        const targets = visualCards.length > 0
+            ? visualCards
+            : Array.from(bulkContainer.querySelectorAll('.id-card-portrait, .id-card-horizontal'));
+
+        const cleanEmpName = String(emp.name || emp.id || 'Employee').trim().replace(/\s+/g, '_');
+        for (let idx = 0; idx < targets.length; idx++) {
+            const cardElement = targets[idx];
+            const sideSuffix = (targetSurface === 'duplex' && targets.length > 1)
+                ? (idx === 0 ? '_Front' : '_Back')
+                : (targetSurface === 'back' ? '_Back' : '');
+            try {
+                const canvas = await html2canvas(cardElement, {
+                    scale: 4,
+                    useCORS: true,
+                    allowTaint: false,
+                    backgroundColor: '#ffffff',
+                    logging: false,
+                    letterRendering: true
+                });
+
+                const dataUrl = canvas.toDataURL('image/png');
+                if (dataUrl && dataUrl.startsWith('data:image/png;base64,')) {
+                    const base64Data = dataUrl.split(',')[1];
+                    const filename = `VSA_ID_${emp.id}_${cleanEmpName}${sideSuffix}.png`;
+                    zip.file(filename, base64Data, { base64: true });
+                    renderCount++;
+                } else {
+                    console.error(`Invalid PNG data URL generated for card: ${emp.id}`);
                 }
-            }
-        } else {
-            const cardElement = bulkContainer.querySelector('.id-card-portrait') || bulkContainer.querySelector('.id-card-horizontal');
-            if (cardElement) {
-                try {
-                    const canvas = await html2canvas(cardElement, {
-                        scale: 4,
-                        useCORS: true,
-                        allowTaint: false,
-                        backgroundColor: '#ffffff',
-                        logging: false,
-                        letterRendering: true
-                    });
-                    
-                    const dataUrl = canvas.toDataURL('image/png');
-                    if (dataUrl && dataUrl.startsWith('data:image/png;base64,')) {
-                        const base64Data = dataUrl.split(',')[1];
-                        const filename = `VSA_ID_${emp.id}_${emp.name.replace(/\s+/g, '_')}.png`;
-                        zip.file(filename, base64Data, {base64: true});
-                        renderCount++;
-                    } else {
-                        console.error(`Invalid PNG data URL generated for card: ${emp.id}`);
-                    }
-                } catch (err) {
-                    console.error(`Failed to generate image for ${emp.id}`, err);
-                }
+            } catch (err) {
+                console.error(`Failed to generate image for ${emp.id} (${sideSuffix || 'Front'})`, err);
             }
         }
     }
@@ -3050,12 +3051,15 @@ async function reassignGuard(empId, siteName) {
     }
 }
 
-// Global cache for processed signature base64 strings to ensure fast rendering
+// Global cache for processed signature base64 strings to ensure fast, deterministic rendering
 const VSA_PROCESSED_SIG_CACHE = {};
+const VSA_PROCESSED_SIG_FINAL = new Set();
+const VSA_PROCESSED_SIG_PROMISES = new Map();
 
 /**
- * Programmatically processes a signature image (removes gray background, applies
- * smooth anti-aliased transparency, and tones strokes to a realistic navy-black ink).
+ * Programmatically processes a signature image (removes gray/off-white background, applies
+ * smooth anti-aliased transparency, tones strokes to navy-black ink, and trims excess
+ * transparent margins while preserving exact aspect ratio).
  */
 function processSignatureBase64(base64Str, targetColor = {r: 16, g: 32, b: 82}) {
     return new Promise((resolve) => {
@@ -3085,41 +3089,63 @@ function processSignatureBase64(base64Str, targetColor = {r: 16, g: 32, b: 82}) 
             try {
                 const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
                 const data = imgData.data;
-                for (let i = 0; i < data.length; i += 4) {
-                    const r = data[i];
-                    const g = data[i+1];
-                    const b = data[i+2];
-                    const originalAlpha = data[i+3];
-                    
-                    // Calculate brightness (luminance)
-                    const brightness = 0.299 * r + 0.587 * g + 0.114 * b;
-                    
-                    // Thresholds for realistic ink and background removal
-                    const upperThreshold = 220; // values above this are paper background
-                    const lowerThreshold = 140; // values below this are solid ink
-                    
-                    let alphaFactor = 1.0;
-                    if (brightness >= upperThreshold) {
-                        alphaFactor = 0.0;
-                    } else if (brightness <= lowerThreshold) {
-                        alphaFactor = 1.0;
-                    } else {
-                        // Smooth transition for edge anti-aliasing
-                        alphaFactor = 1.0 - (brightness - lowerThreshold) / (upperThreshold - lowerThreshold);
+                let minX = canvas.width;
+                let minY = canvas.height;
+                let maxX = -1;
+                let maxY = -1;
+
+                for (let y = 0; y < canvas.height; y++) {
+                    for (let x = 0; x < canvas.width; x++) {
+                        const i = (y * canvas.width + x) * 4;
+                        const r = data[i];
+                        const g = data[i+1];
+                        const b = data[i+2];
+                        const originalAlpha = data[i+3];
+
+                        const brightness = 0.299 * r + 0.587 * g + 0.114 * b;
+                        const upperThreshold = 200; // Aggressively remove paper & JPEG corner artifacts
+                        const lowerThreshold = 120; // Solid ink threshold
+
+                        let alphaFactor = 1.0;
+                        if (brightness >= upperThreshold) {
+                            alphaFactor = 0.0;
+                        } else if (brightness <= lowerThreshold) {
+                            alphaFactor = 1.0;
+                        } else {
+                            alphaFactor = 1.0 - (brightness - lowerThreshold) / (upperThreshold - lowerThreshold);
+                        }
+
+                        let newAlpha = Math.round(originalAlpha * alphaFactor);
+                        if (newAlpha < 14) newAlpha = 0;
+
+                        if (newAlpha > 0) {
+                            data[i] = targetColor.r;
+                            data[i+1] = targetColor.g;
+                            data[i+2] = targetColor.b;
+                            if (x < minX) minX = x;
+                            if (x > maxX) maxX = x;
+                            if (y < minY) minY = y;
+                            if (y > maxY) maxY = y;
+                        }
+                        data[i+3] = newAlpha;
                     }
-                    
-                    const newAlpha = Math.round(originalAlpha * alphaFactor);
-                    
-                    // Check if this pixel is part of the background to avoid turning it blue/black if it's transparent
-                    if (newAlpha > 0) {
-                        // Tone ink to target realistic navy-black ink color
-                        data[i] = targetColor.r;
-                        data[i+1] = targetColor.g;
-                        data[i+2] = targetColor.b;
-                    }
-                    data[i+3] = newAlpha;
                 }
                 ctx.putImageData(imgData, 0, 0);
+
+                // Trim excess transparent padding while preserving aspect ratio
+                if (maxX >= minX && maxY >= minY) {
+                    const pad = 2;
+                    const cropW = maxX - minX + 1;
+                    const cropH = maxY - minY + 1;
+                    const trimmed = document.createElement('canvas');
+                    trimmed.width = cropW + pad * 2;
+                    trimmed.height = cropH + pad * 2;
+                    const tCtx = trimmed.getContext('2d');
+                    tCtx.drawImage(canvas, minX, minY, cropW, cropH, pad, pad, cropW, cropH);
+                    resolve(trimmed.toDataURL('image/png'));
+                    return;
+                }
+
                 resolve(canvas.toDataURL('image/png'));
             } catch (e) {
                 console.error("Signature processing failed:", e);
@@ -3137,31 +3163,54 @@ function getProcessedSignature(src) {
     if (!src || !src.startsWith('data:image/')) {
         return src;
     }
-    if (VSA_PROCESSED_SIG_CACHE[src]) {
+    if (VSA_PROCESSED_SIG_FINAL.has(src) && VSA_PROCESSED_SIG_CACHE[src]) {
         return VSA_PROCESSED_SIG_CACHE[src];
     }
-    
-    // Cache original temporarily to prevent multiple simultaneous processing requests
-    VSA_PROCESSED_SIG_CACHE[src] = src;
-    
-    processSignatureBase64(src).then(processed => {
-        VSA_PROCESSED_SIG_CACHE[src] = processed;
-        
-        // Refresh previews
-        const selectedId = document.getElementById('id-select-employee')?.value;
-        if (selectedId) {
-            loadIdCardDetails(selectedId);
+
+    if (!VSA_PROCESSED_SIG_PROMISES.has(src)) {
+        VSA_PROCESSED_SIG_CACHE[src] = src;
+        const procPromise = processSignatureBase64(src).then(processed => {
+            VSA_PROCESSED_SIG_CACHE[src] = processed;
+            VSA_PROCESSED_SIG_FINAL.add(src);
+            VSA_PROCESSED_SIG_PROMISES.delete(src);
+
+            const selectedId = document.getElementById('id-select-employee')?.value;
+            if (selectedId) {
+                loadIdCardDetails(selectedId);
+            }
+            if (typeof updateLivePreview === 'function') {
+                updateLivePreview();
+            }
+
+            const recSigEl = document.getElementById('rec-signature-img');
+            if (recSigEl && recSigEl.src === src) {
+                recSigEl.src = processed;
+            }
+            return processed;
+        }).catch(() => {
+            VSA_PROCESSED_SIG_PROMISES.delete(src);
+            return src;
+        });
+        VSA_PROCESSED_SIG_PROMISES.set(src, procPromise);
+    }
+
+    return VSA_PROCESSED_SIG_CACHE[src] || src;
+}
+
+async function ensureSignatureAssetsReady(extraSources = []) {
+    try {
+        if (typeof getVsaDefaultSig === 'function') {
+            getVsaDefaultSig();
         }
-        updateLivePreview();
-        
-        // Also update any inline previews
-        const recSigEl = document.getElementById('rec-signature-img');
-        if (recSigEl && recSigEl.src === src) {
-            recSigEl.src = processed;
+        (extraSources || []).forEach(s => {
+            if (s && typeof s === 'string' && s.startsWith('data:image/')) {
+                getProcessedSignature(s);
+            }
+        });
+        if (VSA_PROCESSED_SIG_PROMISES.size > 0) {
+            await Promise.all(Array.from(VSA_PROCESSED_SIG_PROMISES.values()));
         }
-    });
-    
-    return src;
+    } catch (_) {}
 }
 
 // Helpers to fetch the default VSA logo and signature scans from the templates array.
@@ -3419,7 +3468,7 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
         if (template.signature === 'preset-vsa-sig') {
             const vsaSig = getVsaDefaultSig();
             if (vsaSig && vsaSig.startsWith('data:image/')) {
-                sigHtml = `<img src="${vsaSig}" alt="Authorized Signature" crossorigin="anonymous" style="max-height: 100%; max-width: 100%; object-fit: contain;">`;
+                sigHtml = `<img class="vsa-universal-sig-img" src="${vsaSig}" alt="Authorized Signature" crossorigin="anonymous" style="display: block; max-height: 100%; max-width: 100%; width: auto; height: auto; object-fit: contain; object-position: center bottom;">`;
             } else {
                 sigHtml = `<svg xmlns="http://www.w3.org/2000/svg" width="150" height="40" viewBox="0 0 150 40" style="display:block; max-height:100%; max-width:100%;"><path d="M10,25 C30,10 50,35 70,15 C90,-5 110,30 130,20" fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round"/></svg>`;
             }
@@ -3429,7 +3478,7 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
             sigHtml = `<svg xmlns="http://www.w3.org/2000/svg" width="150" height="40" viewBox="0 0 150 40" style="display:block; max-height:100%; max-width:100%;"><path d="M15,20 Q40,5 65,25 T115,15" fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round"/></svg>`;
         } else {
             let sigSrc = getProcessedSignature(template.signature);
-            sigHtml = `<img src="${sigSrc}" alt="Authorized Signature" crossorigin="anonymous" style="max-height: 100%; max-width: 100%; object-fit: contain; mix-blend-mode: multiply; filter: blur(0.22px) contrast(1.4) brightness(1.02) drop-shadow(0 0 0.18px rgba(10, 25, 47, 0.45)); opacity: 0.93;">`;
+            sigHtml = `<img class="vsa-universal-sig-img" src="${sigSrc}" alt="Authorized Signature" crossorigin="anonymous" style="display: block; max-height: 100%; max-width: 100%; width: auto; height: auto; object-fit: contain; object-position: center bottom; mix-blend-mode: multiply; filter: contrast(1.25) brightness(1.01); opacity: 0.94;">`;
         }
     } else {
         sigHtml = `<svg xmlns="http://www.w3.org/2000/svg" width="150" height="40" viewBox="0 0 150 40" style="display:block; max-height:100%; max-width:100%;"><path d="M10,25 C30,10 50,35 70,15 C90,-5 110,30 130,20" fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round"/></svg>`;
@@ -4529,9 +4578,46 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
             const execQrDim = Math.max(35, Math.min(qrSize || 79, 98));
             const execRightW = Math.max(82, Math.min(112, execQrDim + 20));
             const execLeftW = Math.max(66, Math.min(145, photoWidth || 105));
+            const execHasBottomLeftSig = barcodePosition !== 'bottom-left' && showSignature;
+            const execHasBottomLeftBarcode = barcodePosition === 'bottom-left' && showBarcode;
+            const execRawRows = [];
+            finalOrder.forEach(key => {
+                if (key === 'empid' && showEmpId) execRawRows.push({ key: 'empid', label: 'STAFF ID', value: cleanTextVal(emp.id, false), wrap: false });
+                else if (key === 'father' && showFather) execRawRows.push({ key: 'father', label: emp.relationType || 'FATHER', value: cleanTextVal(emp.fatherName || '-'), wrap: false });
+                else if (key === 'department' && showDepartment) execRawRows.push({ key: 'department', label: 'DEPT', value: cleanTextVal(emp.department || '-'), wrap: true });
+                else if (key === 'blood' && showBlood) execRawRows.push({ key: 'blood', label: 'BLOOD', value: cleanTextVal(emp.bloodGroup || '-'), wrap: false });
+                else if (key === 'validity' && showValidity) execRawRows.push({ key: 'validity', label: 'VALIDITY', value: validityStr, wrap: false });
+                else if (key === 'address' && showAddress) execRawRows.push({ key: 'address', label: 'ADDRESS', value: cleanTextVal(emp.currentAddress || emp.permanentAddress || '-'), wrap: true });
+                else if (key === 'phone' && showPhone) execRawRows.push({ key: 'phone', label: 'CONTACT', value: cleanTextVal(emp.mobile || '-'), wrap: false });
+                else if (key === 'email' && showEmail) execRawRows.push({ key: 'email', label: 'EMAIL', value: emp.email || '-', wrap: true });
+            });
+            const execVisibleRows = execRawRows.filter(r => r.value && r.value !== '-');
+            const execWrappedExtra = execVisibleRows.reduce((acc, r) => acc + (r.wrap && String(r.value).length > 32 ? Math.min(2, Math.floor(String(r.value).length / 32)) : 0), 0);
+            const execGeom = computeUniversalCardLayout({
+                cardW: 500,
+                cardH: 320,
+                borderWidth: 1.5,
+                headerH: execHdrH,
+                footerH: 36,
+                mainPadTop: 9,
+                mainPadBottom: 6,
+                photoTopOffset,
+                rawPhotoW: Math.min(photoWidth || 105, execLeftW),
+                rawPhotoH: photoHeight || 134,
+                maxAllowedPhotoH: 152,
+                hasBottomLeftSlot: execHasBottomLeftSig || execHasBottomLeftBarcode,
+                sigReserveH: execHasBottomLeftSig ? 38 : (execHasBottomLeftBarcode ? 34 : 0),
+                minPhotoSigGap: 4,
+                totalRows: execVisibleRows.length,
+                wrappedLines: execWrappedExtra,
+                nameBlockEstH: (nameFontSize || 16) + (showDesignation ? (designationFontSize || 11) : 0) + 18,
+                rawRowPad: numVal(template.rowPadding, 4),
+                detailsFontSize: detailsFontSize || 10
+            });
+            const execPhotoDimCircle = Math.min(photoWidth || 105, execGeom.safePhotoH, execLeftW);
             const execPhotoShapeStyle = photoShape === 'circle'
-                ? photoContainerStyle
-                : `width: ${Math.min(photoWidth || 105, execLeftW)}px; height: ${Math.min(photoHeight || 134, 152)}px; border-radius: ${photoShape === 'squircle' ? '10px' : '4px'}; overflow: hidden; border: 1.5px solid #aeb9c6; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #e9edf1; margin-top: ${photoTopOffset}px;`;
+                ? `width: ${execPhotoDimCircle}px; height: ${execPhotoDimCircle}px; border-radius: 50%; overflow: hidden; border: 1.5px solid #aeb9c6; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #e9edf1; margin-top: ${photoTopOffset}px;`
+                : `width: ${execGeom.safePhotoW}px; height: ${execGeom.safePhotoH}px; border-radius: ${photoShape === 'squircle' ? '10px' : '4px'}; overflow: hidden; border: 1.5px solid #aeb9c6; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #e9edf1; margin-top: ${photoTopOffset}px;`;
             const execIconImg = (inner, sz = 9) => `<img src="data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="${execNavyInk}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`)}" width="${sz}" height="${sz}" alt="" style="display:block;width:100%;height:100%;">`;
             const execIconSvgs = {
                 empid: execIconImg('<rect x="3" y="5" width="18" height="14" rx="2"/><line x1="7" y1="10" x2="17" y2="10"/><line x1="7" y1="14" x2="13" y2="14"/>'),
@@ -4545,7 +4631,7 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
             };
             const execLblW = typeof template.labelWidth === 'number' ? Math.max(10, Math.min(85, template.labelWidth)) : 32;
             const execSpacing = numVal(template.labelValueSpacing, 5);
-            const execRowPad = numVal(template.rowPadding, 4);
+            const execRowPad = execGeom.safeRowPad;
             const makeExecRow = (key, label, value, wrap = false) => {
                 if (!value || value === '-') return '';
                 const valFs = wrap ? Math.max(6.2, detailsFontSize - 0.5) : detailsFontSize;
@@ -4557,23 +4643,26 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                 </tr>`;
             };
             let execRowsHtml = '';
-            finalOrder.forEach(key => {
-                if (key === 'empid' && showEmpId) execRowsHtml += makeExecRow('empid', 'STAFF ID', cleanTextVal(emp.id, false));
-                else if (key === 'father' && showFather) execRowsHtml += makeExecRow('father', emp.relationType || 'FATHER', cleanTextVal(emp.fatherName || '-'));
-                else if (key === 'department' && showDepartment) execRowsHtml += makeExecRow('department', 'DEPT', cleanTextVal(emp.department || '-'), true);
-                else if (key === 'blood' && showBlood) execRowsHtml += makeExecRow('blood', 'BLOOD', cleanTextVal(emp.bloodGroup || '-'));
-                else if (key === 'validity' && showValidity) execRowsHtml += makeExecRow('validity', 'VALIDITY', validityStr);
-                else if (key === 'address' && showAddress) execRowsHtml += makeExecRow('address', 'ADDRESS', cleanTextVal(emp.currentAddress || emp.permanentAddress || '-'), true);
-                else if (key === 'phone' && showPhone) execRowsHtml += makeExecRow('phone', 'CONTACT', cleanTextVal(emp.mobile || '-'));
-                else if (key === 'email' && showEmail) execRowsHtml += makeExecRow('email', 'EMAIL', emp.email || '-', true);
+            execVisibleRows.forEach(r => {
+                execRowsHtml += makeExecRow(r.key, r.label, r.value, r.wrap);
             });
-            const execSigBlock = showSignature ? `
-                <div style="width: 100%; margin-top: auto; padding-top: 4px; text-align: center; color: var(--vsa-navy-ink);">
-                    <div style="height: 24px; width: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden;">${sigHtml}</div>
-                    <div style="border-top: 0.75px solid ${isBgDark ? 'rgba(255,255,255,0.4)' : '#77879a'}; margin-top: 2px; padding-top: 2px; font-size: 5px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase;">Authorised Signature</div>
-                </div>` : '';
+            const execSigBlock = showSignature ? renderUniversalSignatureHtml({
+                sigHtml,
+                width: '100%',
+                heightPx: 24,
+                borderColor: isBgDark ? 'rgba(255,255,255,0.4)' : '#77879a',
+                label: 'Authorised Signature',
+                labelColor: 'var(--vsa-navy-ink)',
+                fontSize: 5,
+                letterSpacing: 0.4,
+                marginTop: 'auto',
+                paddingTop: '2px',
+                linePaddingTop: '2px',
+                lineMarginTop: '2px',
+                extraClass: 'vsa-exec-sig-block'
+            }) : '';
             const execBarcodeBlock = showBarcode ? `
-                <div style="display: flex; flex-direction: column; align-items: center; width: 100%; margin-top: 4px;">
+                <div style="display: flex; flex-direction: column; align-items: center; width: 100%; margin-top: auto; padding-top: 2px; flex-shrink: 0;">
                     ${getBarcodeHtml(`${Math.max(66, execRightW - 14)}px`, '24px')}
                     <div class="vsa-exec-barcode-label">${execEsc(emp.id || '')}</div>
                 </div>` : '';
@@ -4598,13 +4687,13 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                         </div>
                     </header>
                     ${execShowMtn ? `<img src="${execEsc(execMtnSrc)}" alt="" crossorigin="anonymous" style="position: absolute; right: 4px; bottom: 36px; width: 392px; height: 58px; object-fit: contain; object-position: right bottom; opacity: ${execMtnOpacity}; pointer-events: none; z-index: 0;">` : ''}
-                    <main style="flex: 1 1 auto; min-height: 0; position: relative; z-index: 2; display: grid; grid-template-columns: ${execLeftW}px minmax(0, 1fr) ${execRightW}px; gap: 11px; padding: 10px 14px 4px; overflow: hidden;">
-                        <section style="position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; min-width: 0;">
+                    <main style="flex: 1 1 auto; min-height: 0; position: relative; z-index: 2; display: grid; grid-template-columns: ${execLeftW}px minmax(0, 1fr) ${execRightW}px; grid-template-rows: minmax(0, 1fr); gap: 11px; padding: 9px 14px 6px; overflow: hidden;">
+                        <section style="position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; min-width: 0; min-height: 0; height: 100%; max-height: 100%; overflow: hidden;">
                             ${showPhoto ? `<div class="id-portrait-photo-box" style="${execPhotoShapeStyle}">${photoHtml}</div>` : ''}
                             ${barcodePosition === 'bottom-left' ? execBarcodeBlock : execSigBlock}
                         </section>
-                        <section style="position: relative; z-index: 2; min-width: 0; display: flex; flex-direction: column; justify-content: flex-start;">
-                            <div style="margin-bottom: 5px;">
+                        <section style="position: relative; z-index: 2; min-width: 0; min-height: 0; height: 100%; max-height: 100%; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-start;">
+                            <div style="margin-bottom: 5px; flex-shrink: 0;">
                                 ${nameBlockHtml}
                                 ${showDesignation ? `<h3 class="id-portrait-designation" style="margin: 2px 0 0 0; color: ${execNavyInk}; font-size: ${designationFontSize}px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase;">${cleanTextVal(emp.designation)}</h3>` : ''}
                                 <div style="width: 40px; height: 2px; margin-top: 4px; border-radius: 3px; background: ${execAccent};"></div>
@@ -4612,9 +4701,9 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                             <table class="id-portrait-table vsa-exec-table" style="width: 100%; border-collapse: collapse; table-layout: fixed;">
                                 ${execRowsHtml}
                             </table>
-                            ${barcodePosition === 'bottom-center' && showBarcode ? `<div style="width: 100%; display: flex; flex-direction: column; align-items: center; margin-top: auto; padding-top: 2px;">${getBarcodeHtml('140px', '18px')}<div class="vsa-exec-barcode-label">${execEsc(emp.id || '')}</div></div>` : ''}
+                            ${barcodePosition === 'bottom-center' && showBarcode ? `<div style="width: 100%; display: flex; flex-direction: column; align-items: center; margin-top: auto; padding-top: 2px; flex-shrink: 0;">${getBarcodeHtml('140px', '18px')}<div class="vsa-exec-barcode-label">${execEsc(emp.id || '')}</div></div>` : ''}
                         </section>
-                        <aside style="position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; padding-left: 9px; border-left: 0.75px solid ${isBgDark ? 'rgba(255,255,255,0.22)' : '#b8c2ce'}; min-width: 0;">
+                        <aside style="position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; padding-left: 9px; border-left: 0.75px solid ${isBgDark ? 'rgba(255,255,255,0.22)' : '#b8c2ce'}; min-width: 0; min-height: 0; height: 100%; max-height: 100%; overflow: hidden;">
                             ${showQrCode ? `${getQrHtml(execQrDim)}<div class="vsa-exec-scan">Scan to Verify</div>` : ''}
                             ${barcodePosition === 'bottom-right' ? execBarcodeBlock : (barcodePosition === 'bottom-left' ? execSigBlock : '')}
                             <div class="vsa-exec-return">VSA property.<br>Return to: ${execEsc(execReturnShort)}</div>
@@ -5338,11 +5427,23 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                 else if (key === 'phone' && showPhone) execRowsHtml += makeExecRow('phone', 'CONTACT', cleanTextVal(emp.mobile || '-'));
                 else if (key === 'email' && showEmail) execRowsHtml += makeExecRow('email', 'EMAIL', emp.email || '-', true);
             });
-            const execSigBlock = showSignature ? `
-                <div style="width: 92px; text-align: center; color: var(--vsa-navy-ink);">
-                    <div style="height: 22px; width: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden;">${sigHtml}</div>
-                    <div style="border-top: 0.75px solid ${isBgDark ? 'rgba(255,255,255,0.4)' : '#77879a'}; margin-top: 2px; padding: 1px 2px; background: var(--vsa-return-bg); border-radius: 0 0 2px 2px; font-size: 4.8px; font-weight: 700; letter-spacing: 0.35px; text-transform: uppercase;">Authorised Signature</div>
-                </div>` : '';
+            const execSigBlock = showSignature ? renderUniversalSignatureHtml({
+                sigHtml,
+                width: '92px',
+                heightPx: 22,
+                borderColor: isBgDark ? 'rgba(255,255,255,0.4)' : '#77879a',
+                label: 'Authorised Signature',
+                labelBg: 'var(--vsa-return-bg)',
+                labelColor: 'var(--vsa-navy-ink)',
+                fontSize: 4.8,
+                letterSpacing: 0.35,
+                marginTop: '0',
+                paddingTop: '0',
+                linePaddingTop: '1px',
+                lineMarginTop: '2px',
+                borderRadius: '0 0 2px 2px',
+                extraClass: 'vsa-exec-sig-block'
+            }) : '';
             const execBarcodeBlock = showBarcode ? `
                 <div style="display: flex; flex-direction: column; align-items: center;">
                     ${getBarcodeHtml('102px', '22px')}
@@ -5371,7 +5472,7 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                     ${execShowMtn ? `<img src="${execEsc(execMtnSrc)}" alt="" crossorigin="anonymous" style="position: absolute; right: 0; bottom: 38px; width: 100%; height: 58px; object-fit: contain; object-position: right bottom; opacity: ${execMtnOpacity}; pointer-events: none; z-index: 0;">` : ''}
                     <main style="flex: 1 1 auto; min-height: 0; position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; padding: 8px 14px 5px; overflow: hidden;">
                         ${showPhoto ? `<div class="id-portrait-photo-box" style="${execPhotoShapeStyle} z-index: 1;">${photoHtml}</div>` : ''}
-                        <div style="text-align: center; width: 100%; z-index: 1; margin: 5px 0 3px; display: flex; flex-direction: column; align-items: center;">
+                        <div style="text-align: center; width: 100%; z-index: 1; margin: 5px 0 3px; display: flex; flex-direction: column; align-items: center; flex-shrink: 0;">
                             ${nameBlockHtml}
                             ${showDesignation ? `<h3 class="id-portrait-designation" style="margin: 1px 0 0 0; color: ${execNavyInk}; font-size: ${designationFontSize}px; font-weight: 700; letter-spacing: 1.1px; text-transform: uppercase;">${cleanTextVal(emp.designation)}</h3>` : ''}
                             <div style="width: 44px; height: 2px; margin-top: 3px; border-radius: 3px; background: ${execAccent};"></div>
@@ -5381,7 +5482,7 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
                                 ${execRowsHtml}
                             </table>
                         </div>
-                        <div style="width: 100%; z-index: 1; margin-top: auto; padding-top: 4px; display: flex; align-items: flex-end; justify-content: space-between; gap: 8px;">
+                        <div style="width: 100%; z-index: 1; margin-top: auto; padding-top: 4px; flex-shrink: 0; display: flex; align-items: flex-end; justify-content: space-between; gap: 8px;">
                             ${showQrCode ? `<div style="display: flex; flex-direction: column; align-items: center; flex-shrink: 0;">${getQrHtml(execQrDim)}<div class="vsa-exec-scan" style="margin-bottom: 0; background: var(--vsa-return-bg); padding: 0 3px; border-radius: 2px;">Scan to Verify</div></div>` : ''}
                             ${barcodePosition === 'bottom-center' ? `<div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:3px;">${execSigBlock}${execBarcodeBlock}</div>` : `${execSigBlock}${execBarcodeBlock}`}
                         </div>
@@ -5469,6 +5570,90 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
         </div>
         `;
     }
+}
+
+/**
+ * Reusable geometric calculator anchoring card elements inside fixed card boundaries
+ * so signatures, photos, and multi-line fields never overflow or clip at card edges/footers.
+ */
+function computeUniversalCardLayout(opts = {}) {
+    const cardW = Number(opts.cardW) || 500;
+    const cardH = Number(opts.cardH) || 320;
+    const borderW = Number(opts.borderWidth) || 0;
+    const headerH = Number(opts.headerH) || 0;
+    const footerH = Number(opts.footerH) || 0;
+    const mainPadTop = Number(opts.mainPadTop) || 0;
+    const mainPadBottom = Number(opts.mainPadBottom) || 0;
+
+    const innerMainH = Math.max(80, cardH - borderW * 2 - headerH - footerH);
+    const gridContentH = Math.max(60, innerMainH - mainPadTop - mainPadBottom);
+
+    const hasBottomLeftSlot = Boolean(opts.hasBottomLeftSlot);
+    const sigReserveH = Number(opts.sigReserveH) || 38;
+    const minPhotoSigGap = Number(opts.minPhotoSigGap) || 4;
+    const photoTopOffset = Number(opts.photoTopOffset) || 0;
+    const rawPhotoH = Number(opts.rawPhotoH) || 134;
+    const maxAllowedPhotoH = Number(opts.maxAllowedPhotoH) || 152;
+
+    const maxSafePhotoH = hasBottomLeftSlot
+        ? Math.max(72, Math.floor(gridContentH - Math.max(0, photoTopOffset) - sigReserveH - minPhotoSigGap))
+        : Math.max(72, Math.floor(gridContentH - Math.max(0, photoTopOffset) - 2));
+
+    const safePhotoH = Math.max(72, Math.min(rawPhotoH, maxAllowedPhotoH, maxSafePhotoH));
+    const safePhotoW = Number(opts.rawPhotoW) || 96;
+
+    // Protect middle details column against overflowing when multi-line values wrap
+    const totalRows = Number(opts.totalRows) || 0;
+    const wrappedLines = Number(opts.wrappedLines) || 0;
+    const nameBlockEstH = Number(opts.nameBlockEstH) || 44;
+    const rawRowPad = (opts.rawRowPad !== undefined && opts.rawRowPad !== null && !Number.isNaN(Number(opts.rawRowPad)))
+        ? Math.max(0, Number(opts.rawRowPad))
+        : 4;
+    const textHeightEst = (totalRows + wrappedLines) * ((Number(opts.detailsFontSize) || 10) * 1.18);
+    const availRowBudget = Math.max(20, gridContentH - nameBlockEstH - textHeightEst);
+    const maxSafeRowPad = totalRows > 0 ? Math.max(0, (availRowBudget / (totalRows * 2))) : rawRowPad;
+    const safeRowPad = rawRowPad === 0
+        ? 0
+        : Number(Math.min(rawRowPad, Math.max(1, maxSafeRowPad)).toFixed(2));
+
+    return {
+        cardW,
+        cardH,
+        innerMainH,
+        gridContentH,
+        safePhotoW,
+        safePhotoH,
+        safeRowPad,
+        sigReserveH
+    };
+}
+
+/**
+ * Reusable fixed-geometry Authorised Signature block preventing flex/grid compression or boundary bleed.
+ */
+function renderUniversalSignatureHtml(opts = {}) {
+    const {
+        sigHtml = '',
+        width = '100%',
+        heightPx = 24,
+        borderColor = '#77879a',
+        label = 'Authorised Signature',
+        labelBg = 'transparent',
+        labelColor = 'inherit',
+        fontSize = 5,
+        letterSpacing = 0.4,
+        marginTop = 'auto',
+        paddingTop = '2px',
+        extraClass = 'vsa-exec-sig-block',
+        linePaddingTop = '2px',
+        lineMarginTop = '2px',
+        borderRadius = ''
+    } = opts;
+    return `
+        <div class="${extraClass}" style="width: ${width}; margin-top: ${marginTop}; padding-top: ${paddingTop}; text-align: center; color: ${labelColor}; flex-shrink: 0; position: relative; z-index: 2;">
+            <div style="height: ${heightPx}px; width: 100%; display: flex; align-items: flex-end; justify-content: center; overflow: hidden;">${sigHtml}</div>
+            <div style="border-top: 0.75px solid ${borderColor}; margin-top: ${lineMarginTop}; padding-top: ${linePaddingTop};${labelBg !== 'transparent' ? ` background: ${labelBg};` : ''}${borderRadius ? ` border-radius: ${borderRadius};` : ''} font-size: ${fontSize}px; font-weight: 700; letter-spacing: ${letterSpacing}px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase;">${label}</div>
+        </div>`;
 }
 
 function adjustCardTextSizes(container) {
@@ -6535,10 +6720,16 @@ async function loadIdCardDetails(empId) {
     const tplId = document.getElementById('id-select-template').value;
     const template = VSA_STATE.templates.find(t => t.id === tplId) || VSA_STATE.templates[0];
 
+    if (typeof ensureSignatureAssetsReady === 'function') {
+        await ensureSignatureAssetsReady(template?.signatureDataUrl ? [template.signatureDataUrl] : []);
+    }
+
     const validityYears = parseInt(document.getElementById('id-validity-years').value) || 3;
     const issueDateVal = document.getElementById('id-card-issue-date')?.value || null;
 
-    const activeSurface = VSA_STATE.singleCardPreviewSurface || 'front';
+    const activeSurface = typeof getSelectedCardSurface === 'function'
+        ? getSelectedCardSurface()
+        : (VSA_STATE.singleCardPreviewSurface || 'front');
     container.innerHTML = generateIdCardHtml(emp, template, validityYears, issueDateVal, activeSurface);
     renderQrsInContainer(container);
 }
@@ -7450,6 +7641,9 @@ function setupEventHandlers() {
     if (btnDownloadPdf) {
         btnDownloadPdf.addEventListener('click', function() { downloadSingleCardPdf(); });
     }
+    if (typeof setupSingleCardSurfaceToggle === 'function') {
+        setupSingleCardSurfaceToggle();
+    }
 
     // Select All Checkbox toggler in Employee directory table
     const selectAllCheck = document.getElementById('select-all-employees');
@@ -8042,8 +8236,7 @@ async function downloadSingleCardPdf(empIdOpt, sideOpt) {
     const tpl = (VSA_STATE.templates || []).find(t => t.id === tplId) || (VSA_STATE.templates && VSA_STATE.templates[0]) || {};
     const validityYears = parseInt((document.getElementById('id-validity-years') && document.getElementById('id-validity-years').value) || '3', 10) || 3;
     const issueDate = (document.getElementById('id-issue-date') && document.getElementById('id-issue-date').value) || undefined;
-    const hasBackNodes = Boolean(tpl.layouts && Object.values(tpl.layouts).some(l => l && Array.isArray(l.backElements) && l.backElements.length > 0));
-    const side = sideOpt || (hasBackNodes ? 'duplex' : (VSA_STATE.singleCardPreviewSurface || 'front'));
+    const side = sideOpt || (typeof getSelectedCardSurface === 'function' ? getSelectedCardSurface() : (VSA_STATE.singleCardPreviewSurface || 'front'));
 
     const btn = document.getElementById('btn-download-id-pdf');
     const prevHtml = btn ? btn.innerHTML : null;
@@ -8073,9 +8266,10 @@ async function downloadSingleCardPdf(empIdOpt, sideOpt) {
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);
         const safeName = String(emp.name || 'guard').replace(/[^a-z0-9-_]+/gi, '_');
+        const sideSuffix = side === 'duplex' ? 'Front_Back' : (side === 'back' ? 'Back' : 'Front');
         const link = document.createElement('a');
         link.href = url;
-        link.download = `${emp.id}_${safeName}_ID_Card.pdf`;
+        link.download = `${emp.id}_${safeName}_ID_Card_${sideSuffix}.pdf`;
         document.body.appendChild(link);
         link.click();
         link.remove();
@@ -8295,10 +8489,13 @@ async function waitForCardImages(element, timeoutMs = 3500) {
     await Promise.all(promises);
 }
 
-async function captureCardContainerAsPng(containerEl, empId) {
+async function captureCardContainerAsPng(containerEl, empId, surfaceOpt = null) {
     if (!containerEl) return 0;
     if (typeof html2canvas === 'undefined' && typeof VSA_LOAD_LIB === 'function') {
         await VSA_LOAD_LIB('html2canvas');
+    }
+    if (typeof ensureSignatureAssetsReady === 'function') {
+        await ensureSignatureAssetsReady();
     }
     try {
         if (document.fonts && document.fonts.ready) {
@@ -8313,14 +8510,17 @@ async function captureCardContainerAsPng(containerEl, empId) {
     const visualCards = containerEl.querySelectorAll('.visual-id-card-render');
     const targets = visualCards.length > 0
         ? Array.from(visualCards)
-        : Array.from(containerEl.querySelectorAll('.id-card-portrait, .id-card-horizontal')).slice(0, 1);
+        : Array.from(containerEl.querySelectorAll('.id-card-portrait, .id-card-horizontal'));
 
     if (targets.length === 0) return 0;
 
     let successCount = 0;
     for (let idx = 0; idx < targets.length; idx++) {
         const cardEl = targets[idx];
-        const sideLabel = visualCards.length > 1 ? (idx === 0 ? '_Front' : '_Back') : '';
+        const isBackFace = surfaceOpt === 'back' || cardEl.getAttribute('data-side') === 'back';
+        const sideLabel = targets.length > 1
+            ? (idx === 0 ? '_Front' : '_Back')
+            : (isBackFace ? '_Back' : '');
         await waitForCardImages(cardEl);
         const canvas = await html2canvas(cardEl, {
             scale: 4,
@@ -8353,7 +8553,10 @@ async function downloadIdCardImage() {
     }
 
     try {
-        const count = await captureCardContainerAsPng(container, selectedId);
+        const activeSurface = typeof getSelectedCardSurface === 'function'
+            ? getSelectedCardSurface()
+            : (VSA_STATE.singleCardPreviewSurface || 'front');
+        const count = await captureCardContainerAsPng(container, selectedId, activeSurface);
         if (count === 0) {
             alert('ID Card element not found.');
         }
@@ -8363,12 +8566,16 @@ async function downloadIdCardImage() {
     }
 }
 
-async function downloadIndividualCardImage(empId) {
+async function downloadIndividualCardImage(empId, sideOpt = null) {
     let emp = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
     if (!emp || !emp._isFullRecord) {
         emp = await ensureEmployeeLoaded(empId);
     }
     if (!emp) return;
+
+    if (typeof ensureSignatureAssetsReady === 'function') {
+        await ensureSignatureAssetsReady();
+    }
 
     const templateId = document.getElementById('id-select-template')?.value || document.getElementById('bulk-select-template')?.value;
     const template = (VSA_STATE.templates || []).find(t => t.id === templateId) ||
@@ -8376,8 +8583,7 @@ async function downloadIndividualCardImage(empId) {
         (VSA_STATE.templates || [])[0];
 
     const issueDateVal = document.getElementById('id-issue-date')?.value || document.getElementById('id-card-issue-date')?.value || null;
-    const hasBackNodes = Boolean(template && template.layouts && Object.values(template.layouts).some(l => l && Array.isArray(l.backElements) && l.backElements.length > 0));
-    const surface = hasBackNodes ? 'duplex' : 'front';
+    const surface = (sideOpt === 'back' || sideOpt === 'duplex' || sideOpt === 'front') ? sideOpt : 'front';
     const cardHtml = generateIdCardHtml(emp, template, emp.cardValidity || 3, issueDateVal, surface);
 
     const tempDiv = document.createElement('div');
@@ -8389,7 +8595,7 @@ async function downloadIndividualCardImage(empId) {
 
     try {
         renderQrsInContainer(tempDiv);
-        const count = await captureCardContainerAsPng(tempDiv, emp.id);
+        const count = await captureCardContainerAsPng(tempDiv, emp.id, surface);
         if (count === 0) {
             alert('Failed to download individual card as image.');
         }
@@ -9091,6 +9297,12 @@ async function triggerBulkPrint() {
         if (emp) selectedEmps.push(emp);
     }
 
+    if (typeof ensureSignatureAssetsReady === 'function') {
+        await ensureSignatureAssetsReady();
+    }
+
+    const bulkSurface = VSA_STATE.directoryBulkCardSurface || 'front';
+
     for (let i = 0; i < selectedEmps.length; i += cardsPerPage) {
         const pageCards = selectedEmps.slice(i, i + cardsPerPage);
 
@@ -9099,7 +9311,7 @@ async function triggerBulkPrint() {
         pageCards.forEach(emp => {
             bulkHtml += `
             <div class="printable-id-card-wrapper">
-                ${generateIdCardHtml(emp, template, emp.cardValidity || 3, issueDateVal)}
+                ${generateIdCardHtml(emp, template, emp.cardValidity || 3, issueDateVal, bulkSurface)}
             </div>
             `;
         });
@@ -9148,7 +9360,12 @@ async function triggerBulkDownload() {
     const zip = new JSZip();
     let renderCount = 0;
 
+    if (typeof ensureSignatureAssetsReady === 'function') {
+        await ensureSignatureAssetsReady();
+    }
+
     const bulkIssueDateVal = document.getElementById('id-card-issue-date')?.value || null;
+    const bulkSurface = VSA_STATE.directoryBulkCardSurface || 'front';
 
     for (let i = 0; i < VSA_STATE.selectedEmployeeIds.length; i++) {
         const empId = VSA_STATE.selectedEmployeeIds[i];
@@ -9156,7 +9373,7 @@ async function triggerBulkDownload() {
         const emp = (cached && cached._isFullRecord) ? cached : await ensureEmployeeLoaded(empId);
         if (!emp) continue;
 
-        bulkContainer.innerHTML = generateIdCardHtml(emp, template, emp.cardValidity || 3, bulkIssueDateVal);
+        bulkContainer.innerHTML = generateIdCardHtml(emp, template, emp.cardValidity || 3, bulkIssueDateVal, bulkSurface);
         renderQrsInContainer(bulkContainer);
 
         try {
@@ -9169,8 +9386,17 @@ async function triggerBulkDownload() {
         await waitForCardImages(bulkContainer);
         await new Promise(resolve => setTimeout(resolve, 150));
 
-        const cardElement = bulkContainer.querySelector('.id-card-portrait') || bulkContainer.querySelector('.id-card-horizontal');
-        if (cardElement) {
+        const visualCards = Array.from(bulkContainer.querySelectorAll('.visual-id-card-render'));
+        const targets = visualCards.length > 0
+            ? visualCards
+            : Array.from(bulkContainer.querySelectorAll('.id-card-portrait, .id-card-horizontal'));
+
+        const cleanEmpName = String(emp.name || emp.id || 'Employee').trim().replace(/\s+/g, '_');
+        for (let idx = 0; idx < targets.length; idx++) {
+            const cardElement = targets[idx];
+            const sideSuffix = (bulkSurface === 'duplex' && targets.length > 1)
+                ? (idx === 0 ? '_Front' : '_Back')
+                : (bulkSurface === 'back' ? '_Back' : '');
             try {
                 const canvas = await html2canvas(cardElement, {
                     scale: 4,
@@ -9180,18 +9406,18 @@ async function triggerBulkDownload() {
                     logging: false,
                     letterRendering: true
                 });
-                
+
                 const dataUrl = canvas.toDataURL('image/png');
                 if (dataUrl && dataUrl.startsWith('data:image/png;base64,')) {
                     const base64Data = dataUrl.split(',')[1];
-                    const filename = `VSA_ID_${emp.id}_${emp.name.replace(/\s+/g, '_')}.png`;
-                    zip.file(filename, base64Data, {base64: true});
+                    const filename = `VSA_ID_${emp.id}_${cleanEmpName}${sideSuffix}.png`;
+                    zip.file(filename, base64Data, { base64: true });
                     renderCount++;
                 } else {
                     console.error(`Invalid PNG data URL generated for employee ${emp.id}`);
                 }
             } catch (err) {
-                console.error(`Failed to generate image for ${emp.id}`, err);
+                console.error(`Failed to generate image for ${emp.id} (${sideSuffix || 'Front'})`, err);
             }
         }
     }
@@ -12734,11 +12960,11 @@ function renderUiceElementHtml(el, emp, validityYears = 3, issueDate = null, tem
         case 'signature': {
             const sigSrc = resolveUiceSigSrc(p.preset);
             return `
-                <div style="width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; box-sizing: border-box; pointer-events: none;">
-                    <div style="flex-grow: 1; width: 100%; display: flex; align-items: center; justify-content: center;">
+                <div style="width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; box-sizing: border-box; overflow: hidden; pointer-events: none;">
+                    <div style="flex: 1 1 0; min-height: 0; width: 100%; display: flex; align-items: flex-end; justify-content: center; overflow: hidden;">
                         ${sigSrc}
                     </div>
-                    <div style="font-size: 6px; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: 0.8px; border-top: 1px solid #94a3b8; padding-top: 2px; width: 100%; text-align: center; white-space: nowrap;">
+                    <div style="flex-shrink: 0; font-size: 6px; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: 0.8px; line-height: 1.25; border-top: 1px solid #94a3b8; padding-top: 2px; width: 100%; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
                         ${p.label || 'AUTHORITY SIGNATURE'}
                     </div>
                 </div>`;
@@ -16985,7 +17211,7 @@ async function exportUiceCardWithResolution(options = {}) {
                 employeeId: emp.id,
                 template: UICE_STATE.template,
                 templateId: UICE_STATE.template && UICE_STATE.template.id,
-                side: side || 'duplex',
+                side: side || 'front',
                 includeBleed: Boolean(includeBleed),
                 cropMarks: Boolean(includeBleed),
                 orientation: UICE_STATE.orientation || 'horizontal'
@@ -16998,7 +17224,8 @@ async function exportUiceCardWithResolution(options = {}) {
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);
         const safeEmp = String(emp.id || 'guard').replace(/[^a-z0-9-_]+/gi, '_');
-        const filename = `VSA_Master_${safeEmp}_${side || 'duplex'}.pdf`;
+        const resolvedSide = side || 'front';
+        const filename = `VSA_Master_${safeEmp}_${resolvedSide}.pdf`;
         const link = document.createElement('a');
         link.href = url;
         link.download = filename;
@@ -17006,7 +17233,7 @@ async function exportUiceCardWithResolution(options = {}) {
         link.click();
         link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
-        return { success: true, format: 'pdf', side, includeBleed, filename };
+        return { success: true, format: 'pdf', side: resolvedSide, includeBleed, filename };
     }
 
     // Determine scale factor for html2canvas
@@ -17025,11 +17252,12 @@ async function exportUiceCardWithResolution(options = {}) {
 
     const prevSelected = UICE_STATE.selectedId;
     const prevProof = UICE_STATE.showPrintProofing;
+    const prevSurface = UICE_STATE.surface || 'front';
+    const exportSides = side === 'duplex' ? ['front', 'back'] : [side === 'back' ? 'back' : 'front'];
     UICE_STATE.selectedId = null;
     if (simulateProof) {
         artboard.classList.add('uice-soft-proofing');
     }
-    renderUiceStage();
 
     try {
         if (typeof html2canvas === 'undefined' && typeof VSA_LOAD_LIB === 'function') {
@@ -17038,80 +17266,97 @@ async function exportUiceCardWithResolution(options = {}) {
         if (typeof html2canvas === 'undefined') {
             throw new Error('html2canvas library is not loaded');
         }
-
-        const canvas = await html2canvas(artboard, {
-            scale: Math.max(1, targetScale * 1.5),
-            useCORS: true,
-            allowTaint: false,
-            backgroundColor: null,
-            logging: false,
-            letterRendering: true
-        });
-
-        // Compute final output canvas with exact dimensions
-        let finalCanvas = canvas;
-        if (dpi === '300dpi') {
-            const targetW = baseW >= baseH ? 1011 : 638;
-            const targetH = baseW >= baseH ? 638 : 1011;
-            const bleedPad = includeBleed ? 35 : 0; // 3mm at 300 DPI = ~35px
-
-            const resampledCanvas = document.createElement('canvas');
-            resampledCanvas.width = targetW + (bleedPad * 2);
-            resampledCanvas.height = targetH + (bleedPad * 2);
-            const ctx = resampledCanvas.getContext('2d');
-            ctx.imageSmoothingEnabled = true;
-            ctx.imageSmoothingQuality = 'high';
-
-            // Fill background color if bleed included
-            if (includeBleed) {
-                const bg = (layout && layout.background && layout.background.color) ? layout.background.color : '#ffffff';
-                ctx.fillStyle = bg;
-                ctx.fillRect(0, 0, resampledCanvas.width, resampledCanvas.height);
-            }
-
-            ctx.drawImage(canvas, bleedPad, bleedPad, targetW, targetH);
-
-            // If bleed included, draw cut tick marks on canvas perimeter
-            if (includeBleed) {
-                ctx.strokeStyle = '#000000';
-                ctx.lineWidth = 1;
-                ctx.beginPath();
-                // TL marks
-                ctx.moveTo(bleedPad, 0); ctx.lineTo(bleedPad, bleedPad / 2);
-                ctx.moveTo(0, bleedPad); ctx.lineTo(bleedPad / 2, bleedPad);
-                // TR marks
-                ctx.moveTo(targetW + bleedPad, 0); ctx.lineTo(targetW + bleedPad, bleedPad / 2);
-                ctx.moveTo(resampledCanvas.width, bleedPad); ctx.lineTo(resampledCanvas.width - bleedPad / 2, bleedPad);
-                // BL marks
-                ctx.moveTo(bleedPad, resampledCanvas.height); ctx.lineTo(bleedPad, resampledCanvas.height - bleedPad / 2);
-                ctx.moveTo(0, targetH + bleedPad); ctx.lineTo(bleedPad / 2, targetH + bleedPad);
-                // BR marks
-                ctx.moveTo(targetW + bleedPad, resampledCanvas.height); ctx.lineTo(targetW + bleedPad, resampledCanvas.height - bleedPad / 2);
-                ctx.moveTo(resampledCanvas.width, targetH + bleedPad); ctx.lineTo(resampledCanvas.width - bleedPad / 2, targetH + bleedPad);
-                ctx.stroke();
-            }
-
-            finalCanvas = resampledCanvas;
+        if (typeof ensureSignatureAssetsReady === 'function') {
+            await ensureSignatureAssetsReady();
         }
+        try {
+            if (document.fonts && document.fonts.ready) await document.fonts.ready;
+        } catch (_) {}
 
-        const mime = format === 'jpeg' ? 'image/jpeg' : 'image/png';
-        const ext = format === 'jpeg' ? 'jpg' : 'png';
-        const empId = emp ? (emp.id || emp.employeeId || 'GUARD') : 'GUARD';
-        const tplName = (UICE_STATE.template ? UICE_STATE.template.name : 'Card').replace(/\s+/g, '_');
-        const filename = `VSA_Card_${empId}_${side.toUpperCase()}_${dpi}_${tplName}.${ext}`;
+        let lastResult = null;
+        for (const activeExportSide of exportSides) {
+            UICE_STATE.surface = activeExportSide;
+            renderUiceStage();
+            if (typeof waitForCardImages === 'function') {
+                await waitForCardImages(artboard);
+            }
+            await new Promise(r => setTimeout(r, 80));
 
-        const link = document.createElement('a');
-        link.download = filename;
-        link.href = finalCanvas.toDataURL(mime, 0.95);
-        link.click();
+            const canvas = await html2canvas(artboard, {
+                scale: Math.max(1, targetScale * 1.5),
+                useCORS: true,
+                allowTaint: false,
+                backgroundColor: null,
+                logging: false,
+                letterRendering: true
+            });
 
-        return { success: true, filename, width: finalCanvas.width, height: finalCanvas.height };
+            // Compute final output canvas with exact dimensions
+            let finalCanvas = canvas;
+            if (dpi === '300dpi') {
+                const targetW = baseW >= baseH ? 1011 : 638;
+                const targetH = baseW >= baseH ? 638 : 1011;
+                const bleedPad = includeBleed ? 35 : 0; // 3mm at 300 DPI = ~35px
+
+                const resampledCanvas = document.createElement('canvas');
+                resampledCanvas.width = targetW + (bleedPad * 2);
+                resampledCanvas.height = targetH + (bleedPad * 2);
+                const ctx = resampledCanvas.getContext('2d');
+                ctx.imageSmoothingEnabled = true;
+                ctx.imageSmoothingQuality = 'high';
+
+                // Fill background color if bleed included
+                if (includeBleed) {
+                    const bg = (layout && layout.background && layout.background.color) ? layout.background.color : '#ffffff';
+                    ctx.fillStyle = bg;
+                    ctx.fillRect(0, 0, resampledCanvas.width, resampledCanvas.height);
+                }
+
+                ctx.drawImage(canvas, bleedPad, bleedPad, targetW, targetH);
+
+                // If bleed included, draw cut tick marks on canvas perimeter
+                if (includeBleed) {
+                    ctx.strokeStyle = '#000000';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    // TL marks
+                    ctx.moveTo(bleedPad, 0); ctx.lineTo(bleedPad, bleedPad / 2);
+                    ctx.moveTo(0, bleedPad); ctx.lineTo(bleedPad / 2, bleedPad);
+                    // TR marks
+                    ctx.moveTo(targetW + bleedPad, 0); ctx.lineTo(targetW + bleedPad, bleedPad / 2);
+                    ctx.moveTo(resampledCanvas.width, bleedPad); ctx.lineTo(resampledCanvas.width - bleedPad / 2, bleedPad);
+                    // BL marks
+                    ctx.moveTo(bleedPad, resampledCanvas.height); ctx.lineTo(bleedPad, resampledCanvas.height - bleedPad / 2);
+                    ctx.moveTo(0, targetH + bleedPad); ctx.lineTo(bleedPad / 2, targetH + bleedPad);
+                    // BR marks
+                    ctx.moveTo(targetW + bleedPad, resampledCanvas.height); ctx.lineTo(targetW + bleedPad, resampledCanvas.height - bleedPad / 2);
+                    ctx.moveTo(resampledCanvas.width, targetH + bleedPad); ctx.lineTo(resampledCanvas.width - bleedPad / 2, targetH + bleedPad);
+                    ctx.stroke();
+                }
+
+                finalCanvas = resampledCanvas;
+            }
+
+            const mime = format === 'jpeg' ? 'image/jpeg' : 'image/png';
+            const ext = format === 'jpeg' ? 'jpg' : 'png';
+            const empId = emp ? (emp.id || emp.employeeId || 'GUARD') : 'GUARD';
+            const tplName = (UICE_STATE.template ? UICE_STATE.template.name : 'Card').replace(/\s+/g, '_');
+            const filename = `VSA_Card_${empId}_${activeExportSide.toUpperCase()}_${dpi}_${tplName}.${ext}`;
+
+            const link = document.createElement('a');
+            link.download = filename;
+            link.href = finalCanvas.toDataURL(mime, 0.95);
+            link.click();
+            lastResult = { success: true, filename, width: finalCanvas.width, height: finalCanvas.height };
+        }
+        return lastResult || { success: true };
     } catch (err) {
         console.error('High-DPI Export failed:', err);
         alert('Card export failed: ' + err.message);
         return { success: false, error: err.message };
     } finally {
         UICE_STATE.selectedId = prevSelected;
+        UICE_STATE.surface = prevSurface;
         if (!prevProof) {
             artboard.classList.remove('uice-soft-proofing');
         }
@@ -17208,7 +17453,7 @@ function closeUiceSheetModal() {
 function handleUiceSheetSubmit(e) {
     if (e && e.preventDefault) e.preventDefault();
     const layout = document.getElementById('uice-sheet-layout')?.value || '8up';
-    const duplex = document.getElementById('uice-sheet-duplex')?.value || 'duplex-mirrored';
+    const duplex = document.getElementById('uice-sheet-duplex')?.value || 'front-only';
     const source = document.getElementById('uice-sheet-source')?.value || 'preview';
     const cropMarks = !!document.getElementById('uice-sheet-crop-marks')?.checked;
     const crosshairs = !!document.getElementById('uice-sheet-crosshairs')?.checked;
@@ -17231,7 +17476,7 @@ function handleUiceSheetSubmit(e) {
 function printUiceSheet(options = {}) {
     const {
         layoutType = '8up',
-        duplexMode = 'duplex-mirrored',
+        duplexMode = 'front-only',
         source = 'preview',
         cropMarks = true,
         crosshairs = true,
@@ -17381,6 +17626,10 @@ function openUiceBatchModal() {
     const modal = document.getElementById('uice-batch-modal');
     if (modal) {
         modal.classList.remove('hidden');
+        if (typeof setupSingleCardSurfaceToggle === 'function') setupSingleCardSurfaceToggle();
+        if (typeof setUiceBatchSide === 'function') {
+            setUiceBatchSide(document.getElementById('uice-batch-side')?.value || VSA_STATE.uiceBatchSide || 'front');
+        }
         refreshUiceBatchPreflight();
         if (window.lucide) window.lucide.createIcons();
     }
@@ -17511,15 +17760,20 @@ async function handleUiceBatchSubmit(e) {
     if (e && e.preventDefault) e.preventDefault();
     const target = document.getElementById('uice-batch-target')?.value || 'project';
     const format = document.getElementById('uice-batch-format')?.value || 'zip-300dpi';
+    const side = document.getElementById('uice-batch-side')?.value || VSA_STATE.uiceBatchSide || 'front';
 
-    return await startUiceBatchExport({ target, format });
+    return await startUiceBatchExport({ target, format, side });
 }
 
 /**
  * Executes stream batch generation with non-blocking async yielding and ZIP compression.
  */
 async function startUiceBatchExport(options = {}) {
-    const { target = 'project', format = 'zip-300dpi' } = options;
+    const { target = 'project', format = 'zip-300dpi', side = 'front' } = options;
+    const normalizedSide = (side === 'back' || side === 'duplex' || side === 'front') ? side : 'front';
+    const resolvedDuplexMode = normalizedSide === 'duplex'
+        ? 'duplex-mirrored'
+        : (normalizedSide === 'back' ? 'back-only' : 'front-only');
     let targetGuards = resolveBatchTargetGuards(target);
 
     if (targetGuards.length === 0) {
@@ -17531,13 +17785,13 @@ async function startUiceBatchExport(options = {}) {
         return { success: false, error: 'No guards found' };
     }
 
-    // Format: A4 Sheet (respect active vertical vs horizontal orientation)
+    // Format: A4 Sheet (respect active vertical vs horizontal orientation and selected side)
     if (format === 'a4-sheet') {
         const activeOrient = (typeof UICE_STATE !== 'undefined' && (UICE_STATE.orientation || UICE_STATE.template?.layout)) || 'horizontal';
         closeUiceBatchModal();
         return printUiceSheet({
             layoutType: activeOrient === 'vertical' ? '9up' : '8up',
-            duplexMode: 'duplex-mirrored',
+            duplexMode: resolvedDuplexMode,
             candidates: targetGuards
         });
     }
@@ -17550,7 +17804,7 @@ async function startUiceBatchExport(options = {}) {
             outputMode: format === 'server-cr80-pdf' ? 'cr80-single' : 'a4-sheet',
             layoutType: activeOrient === 'vertical' ? '9up' : '8up',
             orientation: activeOrient,
-            duplexMode: 'duplex-mirrored',
+            duplexMode: resolvedDuplexMode,
             filters: typeof getIdCardUiFilterPayload === 'function' ? getIdCardUiFilterPayload() : {}
         });
     }
@@ -17568,18 +17822,30 @@ async function startUiceBatchExport(options = {}) {
     if (typeof VSA_LOAD_LIB === 'function') {
         await Promise.all([VSA_LOAD_LIB('jszip'), VSA_LOAD_LIB('html2canvas')]);
     }
+    if (typeof ensureSignatureAssetsReady === 'function') {
+        await ensureSignatureAssetsReady();
+    }
+    try {
+        if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    } catch (_) {}
 
     const zip = (typeof JSZip !== 'undefined') ? new JSZip() : null;
     const dpi = format === 'zip-300dpi' ? '300dpi' : '2x';
     const total = targetGuards.length;
-    const layout = UICE_STATE.template && UICE_STATE.template.layouts
-        ? UICE_STATE.template.layouts[UICE_STATE.orientation]
+    const activeTpl = (typeof UICE_STATE !== 'undefined' && UICE_STATE.template)
+        || (VSA_STATE.templates || []).find(t => t.isDefault)
+        || (VSA_STATE.templates || [])[0]
+        || {};
+    const layout = activeTpl && activeTpl.layouts
+        ? activeTpl.layouts[(typeof UICE_STATE !== 'undefined' && UICE_STATE.orientation) || activeTpl.layout || 'horizontal']
         : { width: 500, height: 320 };
 
-    const baseW = layout.width || 500;
-    const baseH = layout.height || 320;
+    const baseW = (layout && layout.width) || 500;
+    const baseH = (layout && layout.height) || 320;
     const isHoriz = baseW >= baseH;
     const targetScale = dpi === '300dpi' ? (isHoriz ? 1011 / baseW : 638 / baseW) : 2.0;
+    const useClassicEngine = !layout || activeTpl.renderMode === 'classic' || layout.isAutoSynthesized === true;
+    const sidesToExport = normalizedSide === 'duplex' ? ['front', 'back'] : [normalizedSide];
 
     // Temporary offscreen render container for memory-safe generation
     const offscreen = document.createElement('div');
@@ -17591,6 +17857,7 @@ async function startUiceBatchExport(options = {}) {
     document.body.appendChild(offscreen);
 
     try {
+        let renderedFiles = 0;
         for (let i = 0; i < total; i++) {
             const emp = targetGuards[i];
             const pct = Math.round(((i + 1) / total) * 100);
@@ -17599,52 +17866,62 @@ async function startUiceBatchExport(options = {}) {
             if (progressPercent) progressPercent.textContent = pct + '%';
             if (progressEmp) progressEmp.textContent = `Rendering card ${i + 1} of ${total}: ${emp.name || emp.id}...`;
 
-            // Render single card DOM
-            offscreen.innerHTML = generateUiceCardHtml(emp, layout, UICE_STATE.template || {});
-            const cardEl = offscreen.querySelector('.visual-id-card-render') || offscreen;
+            for (const batchSide of sidesToExport) {
+                offscreen.innerHTML = useClassicEngine && typeof generateIdCardHtml === 'function'
+                    ? generateIdCardHtml(emp, activeTpl, emp.cardValidity || 3, null, batchSide)
+                    : generateUiceCardHtml(emp, layout, activeTpl, emp.cardValidity || 3, null, batchSide);
+                const cardEl = offscreen.querySelector('.visual-id-card-render') || offscreen;
 
-            // Render QRs in offscreen card
-            if (typeof renderQrsInContainer === 'function') {
-                renderQrsInContainer(offscreen);
-            }
+                if (typeof renderQrsInContainer === 'function') {
+                    renderQrsInContainer(offscreen);
+                }
+                if (typeof waitForCardImages === 'function') {
+                    await waitForCardImages(offscreen);
+                }
 
-            // High-DPI canvas capture
-            const canvas = await html2canvas(cardEl, {
-                scale: Math.max(1, targetScale * 1.5),
-                useCORS: true,
-                allowTaint: false,
-                backgroundColor: null,
-                logging: false
-            });
+                // High-DPI canvas capture
+                const canvas = await html2canvas(cardEl, {
+                    scale: Math.max(1, targetScale * 1.5),
+                    useCORS: true,
+                    allowTaint: false,
+                    backgroundColor: null,
+                    logging: false,
+                    letterRendering: true
+                });
 
-            // Standardize exact CR80 size if 300dpi
-            let outCanvas = canvas;
-            if (dpi === '300dpi') {
-                const targetW = isHoriz ? 1011 : 638;
-                const targetH = isHoriz ? 638 : 1011;
-                const resampled = document.createElement('canvas');
-                resampled.width = targetW;
-                resampled.height = targetH;
-                const ctx = resampled.getContext('2d');
-                ctx.imageSmoothingEnabled = true;
-                ctx.imageSmoothingQuality = 'high';
-                ctx.drawImage(canvas, 0, 0, targetW, targetH);
-                outCanvas = resampled;
-            }
+                // Standardize exact CR80 size if 300dpi
+                let outCanvas = canvas;
+                if (dpi === '300dpi') {
+                    const targetW = isHoriz ? 1011 : 638;
+                    const targetH = isHoriz ? 638 : 1011;
+                    const resampled = document.createElement('canvas');
+                    resampled.width = targetW;
+                    resampled.height = targetH;
+                    const ctx = resampled.getContext('2d');
+                    ctx.imageSmoothingEnabled = true;
+                    ctx.imageSmoothingQuality = 'high';
+                    ctx.drawImage(canvas, 0, 0, targetW, targetH);
+                    outCanvas = resampled;
+                }
 
-            const dataUrl = outCanvas.toDataURL('image/png');
-            const cleanEmpName = (emp.name || 'Guard').replace(/[^a-zA-Z0-9_-]/g, '_');
-            const empId = emp.id || emp.employeeId || `VSA-${i + 1}`;
-            const filename = `${empId}_${cleanEmpName}_CR80_${dpi}.png`;
+                const dataUrl = outCanvas.toDataURL('image/png');
+                const cleanEmpName = (emp.name || 'Guard').replace(/[^a-zA-Z0-9_-]/g, '_');
+                const empId = emp.id || emp.employeeId || `VSA-${i + 1}`;
+                const sideTag = normalizedSide === 'duplex'
+                    ? (batchSide === 'front' ? '_Front' : '_Back')
+                    : (normalizedSide === 'back' ? '_Back' : '');
+                const filename = `${empId}_${cleanEmpName}${sideTag}_CR80_${dpi}.png`;
 
-            if (zip) {
-                const base64Data = dataUrl.replace(/^data:image\/png;base64,/, '');
-                zip.file(filename, base64Data, { base64: true });
-            } else {
-                const link = document.createElement('a');
-                link.download = filename;
-                link.href = dataUrl;
-                link.click();
+                if (zip) {
+                    const base64Data = dataUrl.replace(/^data:image\/png;base64,/, '');
+                    zip.file(filename, base64Data, { base64: true });
+                } else {
+                    const link = document.createElement('a');
+                    link.download = filename;
+                    link.href = dataUrl;
+                    link.click();
+                }
+                renderedFiles++;
             }
 
             // Non-blocking async yield to release browser thread & garbage collect canvas
@@ -17664,9 +17941,9 @@ async function startUiceBatchExport(options = {}) {
             setTimeout(() => URL.revokeObjectURL(zipUrl), 10000);
         }
 
-        if (progressEmp) progressEmp.textContent = `✅ Batch generation complete! ${total} cards exported successfully.`;
-        alert(`Successfully generated batch package containing ${total} high-DPI ID cards!`);
-        return { success: true, count: total };
+        if (progressEmp) progressEmp.textContent = `✅ Batch generation complete! ${renderedFiles} card image(s) exported successfully.`;
+        alert(`Successfully generated batch package containing ${renderedFiles} high-DPI ID card(s)!`);
+        return { success: true, count: total, filesCount: renderedFiles, side: normalizedSide };
     } catch (err) {
         console.error("Batch card generation error:", err);
         alert("Batch generation encountered an issue: " + err.message);
@@ -17893,7 +18170,7 @@ async function startServerBulkPdfJob({
     outputMode = 'a4-sheet',
     layoutType = null,
     orientation = null,
-    duplexMode = 'duplex-mirrored',
+    duplexMode = 'front-only',
     filters = {}
 } = {}) {
     const progressContainer = document.getElementById('uice-batch-progress-container');
@@ -18010,7 +18287,7 @@ async function downloadBulkJobPdf(jobId, filename) {
 async function exportUiceSheetVectorPdf() {
     const source = document.getElementById('uice-sheet-source')?.value || 'preview';
     const layoutType = document.getElementById('uice-sheet-layout')?.value || '8up';
-    const duplexMode = document.getElementById('uice-sheet-duplex')?.value || 'duplex-mirrored';
+    const duplexMode = document.getElementById('uice-sheet-duplex')?.value || 'front-only';
     const cropMarks = document.getElementById('uice-sheet-crop-marks')?.checked !== false;
     const crosshairs = document.getElementById('uice-sheet-crosshairs')?.checked !== false;
     let candidates = [];
@@ -18082,6 +18359,9 @@ function triggerIdBulkVectorPdfModal() {
     }
     if (formatSel) {
         formatSel.value = 'server-a4-pdf';
+    }
+    if (typeof setUiceBatchSide === 'function' && typeof getSelectedCardSurface === 'function') {
+        setUiceBatchSide(getSelectedCardSurface());
     }
     if (typeof refreshUiceBatchPreflight === 'function') refreshUiceBatchPreflight();
 }
@@ -18177,24 +18457,134 @@ function populateUicePreviewEmpSelect() {
     }
 }
 
-/**
- * Toggles single-card preview stage surface: front, back, or duplex.
- */
-function setSingleCardPreviewSurface(surface) {
-    VSA_STATE.singleCardPreviewSurface = surface;
+function _normalizeCardSurfaceValue(surface, fallback = 'front') {
+    const val = String(surface || '').toLowerCase();
+    if (val === 'back' || val === 'duplex' || val === 'front') return val;
+    return fallback;
+}
+
+function _setButtonLabelWithIcon(btn, text, titleText) {
+    if (!btn) return;
+    const iconEl = btn.querySelector('svg, i');
+    btn.textContent = '';
+    if (iconEl) {
+        btn.appendChild(iconEl);
+        btn.appendChild(document.createTextNode(' ' + text));
+    } else {
+        btn.textContent = text;
+    }
+    if (titleText) {
+        btn.title = titleText;
+        btn.setAttribute('aria-label', titleText);
+    }
+}
+
+function getSelectedCardSurface() {
+    return _normalizeCardSurfaceValue(VSA_STATE.singleCardPreviewSurface, 'front');
+}
+
+function _syncSingleCardSurfaceButtons(surface) {
+    const normalized = _normalizeCardSurfaceValue(surface, 'front');
     const btnFront = document.getElementById('btn-single-preview-front');
     const btnBack = document.getElementById('btn-single-preview-back');
     const btnDuplex = document.getElementById('btn-single-preview-duplex');
 
     if (btnFront) {
-        btnFront.className = surface === 'front' ? 'btn btn-primary' : 'btn btn-outline';
+        btnFront.className = normalized === 'front' ? 'btn btn-primary' : 'btn btn-outline';
+        btnFront.setAttribute('aria-pressed', normalized === 'front' ? 'true' : 'false');
     }
     if (btnBack) {
-        btnBack.className = surface === 'back' ? 'btn btn-primary' : 'btn btn-outline';
+        btnBack.className = normalized === 'back' ? 'btn btn-primary' : 'btn btn-outline';
+        btnBack.setAttribute('aria-pressed', normalized === 'back' ? 'true' : 'false');
     }
     if (btnDuplex) {
-        btnDuplex.className = surface === 'duplex' ? 'btn btn-primary' : 'btn btn-outline';
+        btnDuplex.className = normalized === 'duplex' ? 'btn btn-primary' : 'btn btn-outline';
+        btnDuplex.setAttribute('aria-pressed', normalized === 'duplex' ? 'true' : 'false');
     }
+
+    const pdfMeta = {
+        front: ['Download Vector PDF (CR80 Front Only)', 'Download Front Side CR80 Vector PDF (Default)'],
+        back: ['Download Vector PDF (CR80 Back Only)', 'Download Back Side CR80 Vector PDF'],
+        duplex: ['Download Vector PDF (CR80 Front & Back)', 'Download Duplex (Front & Back) CR80 Vector PDF']
+    }[normalized];
+    _setButtonLabelWithIcon(document.getElementById('btn-download-id-pdf'), pdfMeta[0], pdfMeta[1]);
+
+    const pngMeta = {
+        front: ['Save Preview (Front)', 'Save Front Side PNG Preview (Default)'],
+        back: ['Save Preview (Back)', 'Save Back Side PNG Preview'],
+        duplex: ['Save Preview (Both)', 'Save Front & Back PNG Previews']
+    }[normalized];
+    _setButtonLabelWithIcon(document.getElementById('btn-download-id-card'), pngMeta[0], pngMeta[1]);
+
+    const zipMeta = {
+        front: ['Download ZIP', 'Download ID Cards ZIP (Front Side Only - Default)'],
+        back: ['Download ZIP (Back)', 'Download ID Cards ZIP (Back Side Only)'],
+        duplex: ['Download ZIP (Both)', 'Download ID Cards ZIP (Both Sides)']
+    }[normalized];
+    _setButtonLabelWithIcon(document.getElementById('btn-id-bulk-download'), zipMeta[0], zipMeta[1]);
+}
+
+function setDirectoryBulkCardSurface(surface) {
+    const normalized = _normalizeCardSurfaceValue(surface, 'front');
+    VSA_STATE.directoryBulkCardSurface = normalized;
+
+    const btnFront = document.getElementById('btn-bulk-surface-front');
+    const btnBack = document.getElementById('btn-bulk-surface-back');
+    const btnDuplex = document.getElementById('btn-bulk-surface-duplex');
+
+    if (btnFront) {
+        btnFront.className = normalized === 'front' ? 'btn btn-xs btn-primary' : 'btn btn-xs btn-outline';
+        btnFront.setAttribute('aria-pressed', normalized === 'front' ? 'true' : 'false');
+    }
+    if (btnBack) {
+        btnBack.className = normalized === 'back' ? 'btn btn-xs btn-primary' : 'btn btn-xs btn-outline';
+        btnBack.setAttribute('aria-pressed', normalized === 'back' ? 'true' : 'false');
+    }
+    if (btnDuplex) {
+        btnDuplex.className = normalized === 'duplex' ? 'btn btn-xs btn-primary' : 'btn btn-xs btn-outline';
+        btnDuplex.setAttribute('aria-pressed', normalized === 'duplex' ? 'true' : 'false');
+    }
+
+    const bulkMeta = {
+        front: ['Bulk Card ZIP', 'Download Selected Cards ZIP (Front Side Only - Default)'],
+        back: ['Bulk Card ZIP (Back)', 'Download Selected Cards ZIP (Back Side Only)'],
+        duplex: ['Bulk Card ZIP (Both)', 'Download Selected Cards ZIP (Both Sides)']
+    }[normalized];
+    _setButtonLabelWithIcon(document.getElementById('btn-bulk-download'), bulkMeta[0], bulkMeta[1]);
+}
+
+function setUiceBatchSide(side) {
+    const normalized = _normalizeCardSurfaceValue(side, 'front');
+    VSA_STATE.uiceBatchSide = normalized;
+
+    const hiddenInput = document.getElementById('uice-batch-side');
+    if (hiddenInput) hiddenInput.value = normalized;
+
+    const btnFront = document.getElementById('btn-uice-batch-front');
+    const btnBack = document.getElementById('btn-uice-batch-back');
+    const btnDuplex = document.getElementById('btn-uice-batch-duplex');
+
+    if (btnFront) {
+        btnFront.className = normalized === 'front' ? 'btn btn-primary' : 'btn btn-outline';
+        btnFront.setAttribute('aria-pressed', normalized === 'front' ? 'true' : 'false');
+    }
+    if (btnBack) {
+        btnBack.className = normalized === 'back' ? 'btn btn-primary' : 'btn btn-outline';
+        btnBack.setAttribute('aria-pressed', normalized === 'back' ? 'true' : 'false');
+    }
+    if (btnDuplex) {
+        btnDuplex.className = normalized === 'duplex' ? 'btn btn-primary' : 'btn btn-outline';
+        btnDuplex.setAttribute('aria-pressed', normalized === 'duplex' ? 'true' : 'false');
+    }
+}
+
+/**
+ * Toggles single-card preview stage & default download surface: front (default), back, or duplex.
+ */
+function setSingleCardPreviewSurface(surface) {
+    const normalized = _normalizeCardSurfaceValue(surface, 'front');
+    VSA_STATE.singleCardPreviewSurface = normalized;
+    _syncSingleCardSurfaceButtons(normalized);
 
     const selectedEmpId = document.getElementById('id-select-employee')?.value;
     if (selectedEmpId) {
@@ -18219,6 +18609,44 @@ function setupSingleCardSurfaceToggle() {
         btnDuplex._bound = true;
         btnDuplex.addEventListener('click', () => setSingleCardPreviewSurface('duplex'));
     }
+
+    const bulkFront = document.getElementById('btn-bulk-surface-front');
+    const bulkBack = document.getElementById('btn-bulk-surface-back');
+    const bulkDuplex = document.getElementById('btn-bulk-surface-duplex');
+
+    if (bulkFront && !bulkFront._bound) {
+        bulkFront._bound = true;
+        bulkFront.addEventListener('click', () => setDirectoryBulkCardSurface('front'));
+    }
+    if (bulkBack && !bulkBack._bound) {
+        bulkBack._bound = true;
+        bulkBack.addEventListener('click', () => setDirectoryBulkCardSurface('back'));
+    }
+    if (bulkDuplex && !bulkDuplex._bound) {
+        bulkDuplex._bound = true;
+        bulkDuplex.addEventListener('click', () => setDirectoryBulkCardSurface('duplex'));
+    }
+
+    const batchFront = document.getElementById('btn-uice-batch-front');
+    const batchBack = document.getElementById('btn-uice-batch-back');
+    const batchDuplex = document.getElementById('btn-uice-batch-duplex');
+
+    if (batchFront && !batchFront._bound) {
+        batchFront._bound = true;
+        batchFront.addEventListener('click', () => setUiceBatchSide('front'));
+    }
+    if (batchBack && !batchBack._bound) {
+        batchBack._bound = true;
+        batchBack.addEventListener('click', () => setUiceBatchSide('back'));
+    }
+    if (batchDuplex && !batchDuplex._bound) {
+        batchDuplex._bound = true;
+        batchDuplex.addEventListener('click', () => setUiceBatchSide('duplex'));
+    }
+
+    _syncSingleCardSurfaceButtons(getSelectedCardSurface());
+    setDirectoryBulkCardSurface(VSA_STATE.directoryBulkCardSurface || 'front');
+    setUiceBatchSide(document.getElementById('uice-batch-side')?.value || VSA_STATE.uiceBatchSide || 'front');
 }
 
     // Phase 9 Security Overlays & Token Binding Exports
@@ -18228,6 +18656,9 @@ function setupSingleCardSurfaceToggle() {
     window.generateMicrotextLineHtml = generateMicrotextLineHtml;
     window.generateSecurityWatermarkHtml = generateSecurityWatermarkHtml;
     window.populateUicePreviewEmpSelect = populateUicePreviewEmpSelect;
+    window.getSelectedCardSurface = getSelectedCardSurface;
+    window.setDirectoryBulkCardSurface = setDirectoryBulkCardSurface;
+    window.setUiceBatchSide = setUiceBatchSide;
     window.setSingleCardPreviewSurface = setSingleCardPreviewSurface;
     window.setupSingleCardSurfaceToggle = setupSingleCardSurfaceToggle;
 

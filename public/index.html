@@ -625,11 +625,16 @@
                                     <!-- Populated dynamically with templates -->
                                 </select>
                             </div>
+                            <div class="single-card-surface-toggle" id="bulk-card-surface-toggle" role="group" aria-label="Bulk Download Card Side" style="display:inline-flex; align-items:center; gap:4px; margin:0 2px;">
+                                <button type="button" class="btn btn-xs btn-primary" id="btn-bulk-surface-front" data-surface="front" title="Download Front Side Only (Default)">Front (Default)</button>
+                                <button type="button" class="btn btn-xs btn-outline" id="btn-bulk-surface-back" data-surface="back" title="Download Back Side Only">Back</button>
+                                <button type="button" class="btn btn-xs btn-outline" id="btn-bulk-surface-duplex" data-surface="duplex" title="Download Both Sides">Both</button>
+                            </div>
                             <button class="btn btn-xs btn-bulk-action btn-bulk-print" id="btn-bulk-print">
                                 <i data-lucide="printer"></i> Bulk Print
                             </button>
                             <button class="btn btn-xs btn-bulk-action btn-bulk-download" id="btn-bulk-download">
-                                <i data-lucide="download"></i> Bulk Photo Download
+                                <i data-lucide="download"></i> Bulk Card ZIP
                             </button>
                             <button class="btn btn-xs btn-bulk-action" id="btn-bulk-approve" onclick="bulkUpdateEmployeeStatus('Active')" style="background: rgba(16,185,129,0.15); color: #34d399; border-color: rgba(16,185,129,0.4);" title="Accept and set all selected guards to Active">
                                 <i data-lucide="check"></i> Accept Selected
@@ -1310,7 +1315,7 @@
                                         <i data-lucide="printer"></i> Print Preview
                                     </button>
                                     <button type="button" class="btn btn-primary" id="btn-download-id-pdf" style="grid-column: 1 / -1; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px;">
-                                        <i data-lucide="file-text"></i> Download Vector PDF (CR80 Front &amp; Back)
+                                        <i data-lucide="file-text"></i> Download Vector PDF (CR80 Front Only)
                                     </button>
                                     <button type="button" class="btn btn-primary" id="btn-id-bulk-pdf" style="grid-column: 1 / -1; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: #0f172a; border-color: #0f172a; color: #ffffff;">
                                         <i data-lucide="layers"></i> Bulk Vector PDF (Print-Ready A4 / CR80 Job)
@@ -1329,10 +1334,10 @@
                                     <i data-lucide="credit-card"></i>
                                     <h3>ID Card Preview (Print Size)</h3>
                                 </div>
-                                <div class="single-card-surface-toggle" id="single-card-surface-toggle">
-                                    <button type="button" class="btn btn-primary" id="btn-single-preview-front" data-surface="front">Front</button>
-                                    <button type="button" class="btn btn-outline" id="btn-single-preview-back" data-surface="back">Back</button>
-                                    <button type="button" class="btn btn-outline" id="btn-single-preview-duplex" data-surface="duplex">Both</button>
+                                <div class="single-card-surface-toggle" id="single-card-surface-toggle" role="group" aria-label="Download and Preview Card Side" style="display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px;">
+                                    <button type="button" class="btn btn-primary" id="btn-single-preview-front" data-surface="front" style="min-height: 44px;">Front Side (Default)</button>
+                                    <button type="button" class="btn btn-outline" id="btn-single-preview-back" data-surface="back" style="min-height: 44px;">Back Side</button>
+                                    <button type="button" class="btn btn-outline" id="btn-single-preview-duplex" data-surface="duplex" style="min-height: 44px;">Both Sides</button>
                                 </div>
                             </div>
                             <div class="card-body studio-canvas-stage">
@@ -4765,11 +4770,11 @@
                             </select>
                         </div>
                         <div class="form-group">
-                            <label for="uice-sheet-duplex" style="font-size: 12px; font-weight: 700; color: #cbd5e1; margin-bottom: 6px; display: block;">Duplex Alignment Mode</label>
-                            <select id="uice-sheet-duplex" class="form-control" style="font-size: 12px;">
-                                <option value="front-only">Front Side Only</option>
-                                <option value="duplex-mirrored" selected>Duplex (Long-Edge Mirrored Backs)</option>
-                                <option value="back-only">Back Side Only</option>
+                            <label for="uice-sheet-duplex" style="font-size: 12px; font-weight: 700; color: #cbd5e1; margin-bottom: 6px; display: block;">Card Output Side / Duplex Mode</label>
+                            <select id="uice-sheet-duplex" class="form-control" style="font-size: 12px; min-height: 44px;">
+                                <option value="front-only" selected>Front Side Only (Default)</option>
+                                <option value="back-only">Back Side Only (Optional)</option>
+                                <option value="duplex-mirrored">Both Sides — Duplex Mirrored (Optional)</option>
                             </select>
                         </div>
                     </div>
@@ -4871,6 +4876,15 @@
                                 <option value="server-cr80-pdf">Server Vector PDF (CR80 Cards Batch)</option>
                                 <option value="zip-2x">2x Retina PNG Archive (.ZIP @ 192 DPI)</option>
                             </select>
+                        </div>
+                    </div>
+                    <div class="form-group" style="margin-bottom: 16px;">
+                        <label style="font-size: 12px; font-weight: 700; color: #cbd5e1; margin-bottom: 6px; display: block;">Card Side Output</label>
+                        <div class="single-card-surface-toggle" id="uice-batch-side-toggle" role="group" aria-label="Batch Card Side Output" style="display: flex; flex-wrap: wrap; gap: 8px;">
+                            <input type="hidden" id="uice-batch-side" value="front">
+                            <button type="button" class="btn btn-primary" id="btn-uice-batch-front" data-batch-side="front" style="flex: 1 1 auto; min-height: 44px;">Front Side (Default)</button>
+                            <button type="button" class="btn btn-outline" id="btn-uice-batch-back" data-batch-side="back" style="flex: 1 1 auto; min-height: 44px;">Back Side (Optional)</button>
+                            <button type="button" class="btn btn-outline" id="btn-uice-batch-duplex" data-batch-side="duplex" style="flex: 1 1 auto; min-height: 44px;">Both Sides (Optional)</button>
                         </div>
                     </div>
 
