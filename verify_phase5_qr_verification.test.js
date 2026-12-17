@@ -384,8 +384,8 @@ async function runApiAndBrowserChecks() {
     const vNotFoundRes = await fetch(`${BASE_URL}/api/verify-card?id=VSA-999999&token=abc`);
     const vNotFound = await vNotFoundRes.json();
     check(
-      vNotFoundRes.status === 404 && vNotFound.verdict === 'NOT_FOUND',
-      'GET /api/verify-card returns 404 NOT_FOUND for unknown employee ID'
+      vNotFoundRes.status === 401 && vNotFound.verdict === 'UNAUTHORIZED' && !vNotFound.guard,
+      'GET /api/verify-card conceals unknown IDs using the same 401 response'
     );
 
     const vTamperRes = await fetch(`${BASE_URL}/api/verify-card?id=VSA-5001&token=forged-tamper-token`);

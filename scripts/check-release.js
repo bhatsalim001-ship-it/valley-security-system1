@@ -1,0 +1,30 @@
+'use strict';
+// This project serves static browser files and runs directly in Node. No transpilation.
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const {assets}=require('../lib/browserAssets');
+const sources=['server.js','formProcessor.js'];
+for (const folder of ['lib','services','public','scripts','tests','benchmarks']) {
+  for(const f of fs.readdirSync(folder,{recursive:folder!=='public'})){
+    if(f.endsWith('.js')) sources.push(path.join(folder,f));
+  }
+}
+for(const f of fs.readdirSync('.')) if(f.endsWith('.test.js')) sources.push(f);
+for (const file of sources) new vm.Script(fs.readFileSync(file,'utf8'),{filename:file});
+let inline=0;
+for(const name of fs.readdirSync('public').filter(f=>f.endsWith('.html'))) {
+  const html=fs.readFileSync(path.join('public',name),'utf8');
+  for(const [,code] of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/ig)) {
+    if(code.trim()){new vm.Script(code,{filename:name});inline++;}
+  }
+  for (const [,url] of html.matchAll(/<(?:script|link)\b[^>]*?\b(?:src|href)="([^"]+)"/ig)) {
+    const file=url.split('?')[0].replace(/^\//,'');
+    if (file.startsWith('https:')) continue;
+    if (file.startsWith('assets/')? !assets.has(file.slice(7)) : !fs.existsSync(path.join('public',file))) throw Error('Missing asset in '+name+' '+url);
+  }
+}
+for(const file of assets.values())fs.accessSync(file,fs.constants.R_OK);
+for(const name of Object.keys(require('../package.json').dependencies))require.resolve(name);
+require('bcrypt');require('sharp');
+console.log('Release validation passed',sources.length,'JS files,',inline,'inline scripts,',assets.size,'package assets and native module loading.');

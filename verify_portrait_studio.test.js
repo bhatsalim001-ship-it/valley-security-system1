@@ -183,16 +183,16 @@ async function main() {
 
     const auth = await loginApi(env.baseUrl, 'admin11@valleysecurity.in', env.passes.admin);
 
-    // 2.0 Startup cleanup: verify seeded legacy red PNG on public_register row was scrubbed
+    // A web-server restart must never mutate records. Old placeholders need operator review.
     const scrubbedEmpRes = await fetch(`${env.baseUrl}/api/employees/VSA-9000`, { headers: auth.headers });
     const scrubbedEmp = await scrubbedEmpRes.json();
     check(
-      scrubbedEmp.photoStatus === 'Missing' && !scrubbedEmp.documents?.photo,
-      `Startup migration cleared legacy 1x1 red placeholder PNG on VSA-9000 (photoStatus=${scrubbedEmp.photoStatus})`
+      scrubbedEmp.photoStatus === 'Available' && !!scrubbedEmp.documents?.photo,
+      `Startup preserved legacy 1x1 red placeholder PNG on VSA-9000 (photoStatus=${scrubbedEmp.photoStatus})`
     );
     const scrubbedPhotoRes = await fetch(`${env.baseUrl}/api/employees/VSA-9000/photo?token=tok-red-9000`);
     const scrubbedCt = scrubbedPhotoRes.headers.get('content-type') || '';
-    check(scrubbedPhotoRes.status === 200 && scrubbedCt.includes('svg'), `Cleared legacy row serves clean avatar SVG rather than red PNG (${scrubbedCt})`);
+    check(scrubbedPhotoRes.status === 401 && scrubbedCt.includes('json'), 'Pending portrait denied to public QR');
 
     // 2.0b Direct API call without photo must NEVER write 1x1 red PNG
     const noPhotoApiRes = await fetch(`${env.baseUrl}/api/public/register`, {
@@ -293,7 +293,7 @@ async function main() {
     const photoUrl = empJson.documents?.photo || empJson.photo;
     check(Boolean(photoUrl), `Registered candidate has photo URL (${photoUrl})`);
 
-    const storedPhotoRes = await fetch(`${env.baseUrl}${photoUrl}${photoUrl.includes('?') ? '' : `?token=${empJson.secureToken || ''}`}`);
+    const storedPhotoRes = await fetch(env.baseUrl+photoUrl,{headers:auth.headers});
     check(storedPhotoRes.status === 200, 'Server serves stored portrait HTTP 200');
     const storedBuf = Buffer.from(await storedPhotoRes.arrayBuffer());
     const { data: storedRaw, info: storedMeta } = await sharp(storedBuf).removeAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -319,10 +319,14 @@ async function main() {
     await page.waitForFunction(`Boolean(base64PhotoData && base64PhotoData.startsWith('data:image/jpeg'))`, { timeoutMs: 12000 });
     check(true, 'Cover-crop fallback succeeds even when Cropper CDN is unavailable');
 
-    // 2B. Test /upload-photo.html?id=VSA-9001&token=tok-upload-9001
-    await page.goto(`${env.baseUrl}/upload-photo.html?id=VSA-9001&token=tok-upload-9001`, {
+    // Use a real invitation issued by authorized staff.
+    const inviteRes = await fetch(env.baseUrl+'/api/employees/VSA-9001/photo-invitation',{method:'POST',headers:auth.headers});
+    const invitation = await inviteRes.json();
+    check(inviteRes.status===200 && !!invitation.url,'Staff issued a photo invitation');
+    await page.goto(invitation.url, {
       waitSelector: '#uploadBtn'
     });
+    await page.waitForFunction(`!document.getElementById('photoInput').disabled`,{timeoutMs:5000});
     await page.uploadFile('#photoInput', portraitFile);
     await page.waitForFunction(`(() => {
       const btn = document.querySelector('#uploadBtn');

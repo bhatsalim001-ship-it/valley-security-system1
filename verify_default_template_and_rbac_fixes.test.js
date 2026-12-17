@@ -208,10 +208,10 @@ test('public/app.js protects Standard Luxury Security Badge on save & guards Gem
   assert(appJs.includes("toggleElPerm('btn-tpl-save', 'templates:write')"), 'Missing UI RBAC guard for template save');
 });
 
-test('server.js accepts x-forwarded-host in isTrustedOrigin & supports RBAC Google login lookup', () => {
-  assert(serverJs.includes("function isTrustedOrigin(originHeader, reqHostHeader = '', forwardedHostHeader = '')"));
-  assert(serverJs.includes("req.headers['x-forwarded-host']"), 'CSRF/CORS must forward x-forwarded-host');
-  assert(!serverJs.includes("const allowedEmail = 'vllscrtservice@gmail.com';\n    if (payload.email !== allowedEmail)"), 'Hardcoded single Google email block should be replaced by RBAC users lookup');
+test('server.js uses an explicit production origin and requires a registered staff account', () => {
+  assert(serverJs.includes('if (production) return trustedProdOrigins.has(origin);'));
+  assert(!serverJs.includes("req.headers['x-forwarded-host']"), 'No untrusted forwarded host for cookie origin validation');
+  assert(serverJs.includes('if (!dbUserRow || !dbUserRow.data?.role)') && !serverJs.includes('ownerEmail'));
 });
 
 test('public/index.html requires deliberate RBAC role choice when creating staff users', () => {
@@ -337,7 +337,7 @@ test('Classic Template Studio controls apply across creative-social, wave, tech,
     assert.strictEqual(templatesLib.isLuxuryMountainBackTemplate({ id: 'tpl-1781781482530', name: 'GUARDS' }), false);
     assert.strictEqual(templatesLib.isLuxuryMountainBackTemplate({ id: 'tpl-custom', name: 'Custom Badge' }), false);
 
-    const empBack = { id: 'VSA-1039', name: 'Salim Bhat', bloodGroup: 'O+', cardIssueDate: '2025-06-01', cardValidity: 1 };
+    const empBack = { id: 'VSA-1039', name: 'Example Person', bloodGroup: 'O+', cardIssueDate: '2025-06-01', cardValidity: 1 };
     const offPdf = await cardPdfRenderer.renderEmployeeCardPdf({ employee: empBack, template: { id: 'tpl-office', name: 'office', layout: 'horizontal' }, side: 'back', validityYears: 1, issueDate: '2025-06-01' });
     const stdPdf = await cardPdfRenderer.renderEmployeeCardPdf({ employee: empBack, template: { id: 'tpl-default', name: 'Standard Luxury Security Badge', layout: 'horizontal' }, side: 'back', validityYears: 3, issueDate: '2025-06-01' });
     const grdPdf = await cardPdfRenderer.renderEmployeeCardPdf({ employee: empBack, template: { id: 'tpl-1781781482530', name: 'GUARDS', layout: 'horizontal' }, side: 'back', validityYears: 3, issueDate: '2025-06-01' });

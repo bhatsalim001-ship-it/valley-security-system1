@@ -1,30 +1,10 @@
-/**
- * Phase 12 PostgreSQL 18.7 Isolated Schema Scale Benchmark (`100` -> `10,000` synthetic rows)
- * Strictly isolates all synthetic tables/indexes inside temporary schema `phase12_scale_bench_<ts>`.
- * Never inserts synthetic employees into `public`, never uses `public` sequences, and cleans up
- * with `DROP SCHEMA IF EXISTS ... CASCADE` while asserting `public` counts remain untouched.
- */
+// Synthetic measurements on temporary tables in an explicit local test fixture only.
 const fs = require('fs');
 const path = require('path');
 const { performance } = require('perf_hooks');
 
 const ROOT = path.resolve(__dirname, '..');
 const { Pool } = require(path.join(ROOT, 'node_modules', 'pg'));
-
-function loadDotEnv() {
-  const envPath = path.join(ROOT, '.env');
-  if (!fs.existsSync(envPath)) return;
-  for (const line of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
-    const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
-    if (m && !process.env[m[1]]) {
-      let val = m[2].trim();
-      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-        val = val.slice(1, -1);
-      }
-      process.env[m[1]] = val;
-    }
-  }
-}
 
 function median(arr) {
   const s = [...arr].sort((a, b) => a - b);
@@ -33,39 +13,20 @@ function median(arr) {
 }
 
 async function main() {
-  loadDotEnv();
-  let dbUrl = process.env.DATABASE_URL;
-  if (!dbUrl) {
-    console.log('SKIP_PG_BENCH: DATABASE_URL not present in .env');
-    process.exit(0);
+  if (process.env.NODE_ENV !== 'test' || process.env.VSA_TEST_MODE !== '1' || !process.env.TEST_DATABASE_URL) {
+    throw Error('A disposable loopback TEST_DATABASE_URL is required.');
   }
-  if (dbUrl.includes('sslmode=require') && !dbUrl.includes('uselibpqcompat=')) {
-    dbUrl += '&uselibpqcompat=true';
-  }
-
-  const pool = new Pool({ connectionString: dbUrl, ssl: { rejectUnauthorized: false }, max: 3 });
-  const schemaName = `phase12_scale_bench_${Date.now()}`;
-  const client = await pool.connect();
-
+  const {url}=require('../lib/security').resolveDatabaseUrlForRuntime();
+  const pool = new Pool({ connectionString:url, max:1 });
+  const schemaName='pg_temp';
+  const client=await pool.connect();
   try {
-    // 1. Read-only pre-flight snapshot of live public schema
-    await client.query('BEGIN TRANSACTION READ ONLY');
-    const preEmp = (await client.query('SELECT COUNT(*)::int AS n FROM public.employees')).rows[0].n;
-    const preCards = (await client.query('SELECT COUNT(*)::int AS n FROM public.id_cards')).rows[0].n;
-    const preDocs = (await client.query('SELECT COUNT(*)::int AS n FROM public.employee_documents')).rows[0].n;
-    const pgVer = (await client.query('SHOW server_version')).rows[0].server_version;
-    await client.query('COMMIT');
-    console.log(`Neon PostgreSQL ${pgVer} baseline read-only: public.employees=${preEmp}, id_cards=${preCards}, employee_documents=${preDocs}`);
-
-    // 2. Create isolated empty schema with exact production indexes/constraints (without copying rows or linking public sequences)
-    await client.query(`DROP SCHEMA IF EXISTS ${schemaName} CASCADE`);
-    await client.query(`CREATE SCHEMA ${schemaName}`);
-
+    const pgVer=(await client.query('SHOW server_version')).rows[0].server_version;
+    console.log('PostgreSQL fixture version',pgVer);
     await client.query(`
       BEGIN;
-      SET LOCAL search_path TO ${schemaName}, public;
-      CREATE TABLE employees (LIKE public.employees INCLUDING CONSTRAINTS INCLUDING INDEXES);
-      CREATE TABLE employee_addresses (
+      CREATE TEMP TABLE employees (LIKE public.employees INCLUDING CONSTRAINTS INCLUDING INDEXES);
+      CREATE TEMP TABLE employee_addresses (
         id INTEGER PRIMARY KEY,
         employee_id TEXT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
         address_type TEXT NOT NULL,
@@ -76,7 +37,7 @@ async function main() {
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
       CREATE INDEX idx_p12_addr_emp ON employee_addresses (employee_id);
-      CREATE TABLE id_cards (
+      CREATE TEMP TABLE id_cards (
         id INTEGER PRIMARY KEY,
         card_uid TEXT NOT NULL,
         employee_id TEXT NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
@@ -101,7 +62,7 @@ async function main() {
       if (targetCount > currentInserted) {
         const startIdx = currentInserted + 1;
         await client.query('BEGIN');
-        await client.query(`SET LOCAL search_path TO ${schemaName}, public`);
+        await client.query(`SET LOCAL search_path TO pg_temp, pg_catalog`);
         await client.query(
           `INSERT INTO employees (id, employee_code, full_name, father_or_guardian_name, department, designation, mobile_normalized, work_location, status, canonical_status, is_archived, duplicate_flag, duplicate_match_ids, record_version, secure_token, created_at, updated_at, data)
            SELECT
@@ -160,7 +121,7 @@ async function main() {
         for (let r = 0; r < runs; r++) {
           const t0 = performance.now();
           await client.query('BEGIN TRANSACTION READ ONLY');
-          await client.query(`SET LOCAL search_path TO ${schemaName}, public`);
+          await client.query(`SET LOCAL search_path TO pg_temp, pg_catalog`);
           await client.query(sql, params);
           await client.query('COMMIT');
           times.push(performance.now() - t0);
@@ -193,7 +154,7 @@ async function main() {
       if (targetCount === 10000) {
         const runExplain = async (sql, params = [], writeMode = false) => {
           await client.query(writeMode ? 'BEGIN' : 'BEGIN TRANSACTION READ ONLY');
-          await client.query(`SET LOCAL search_path TO ${schemaName}, public`);
+          await client.query(`SET LOCAL search_path TO pg_temp, pg_catalog`);
           const ex = await client.query(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${sql}`, params);
           await client.query(writeMode ? 'ROLLBACK' : 'COMMIT');
           const p = ex.rows[0]?.['QUERY PLAN']?.[0];
@@ -241,20 +202,9 @@ async function main() {
       fs.writeFileSync(path.resolve(process.env.PHASE12_PG_OUT_JSON), JSON.stringify({ pgVersion: pgVer, results }, null, 2));
     }
   } finally {
-    // Rollback any open failed tx before dropping isolated schema & verifying public counts
     await client.query('ROLLBACK').catch(() => {});
-    await client.query(`DROP SCHEMA IF EXISTS ${schemaName} CASCADE`).catch(() => {});
-    const postEmp = (await client.query('SELECT COUNT(*)::int AS n FROM public.employees')).rows[0].n;
-    const postCards = (await client.query('SELECT COUNT(*)::int AS n FROM public.id_cards')).rows[0].n;
-    const postDocs = (await client.query('SELECT COUNT(*)::int AS n FROM public.employee_documents')).rows[0].n;
-    const schemaCheck = (await client.query('SELECT 1 FROM information_schema.schemata WHERE schema_name = $1', [schemaName])).rows.length;
-    console.log(`Cleanup verified: tempSchemaExists=${schemaCheck}, public.employees=${postEmp}, id_cards=${postCards}, employee_documents=${postDocs}`);
-    client.release();
+    client.release(true);
     await pool.end();
   }
 }
-
-main().catch((err) => {
-  console.error('PG scale benchmark failed:', err);
-  process.exit(1);
-});
+main().catch((err)=>{ console.error('Local benchmark stopped.',err.message);process.exitCode=1; });

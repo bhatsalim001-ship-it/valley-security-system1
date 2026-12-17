@@ -105,7 +105,9 @@ async function createCdpPage(wsUrl) {
       if (p.response.status === 503 && url.includes('/api/ai/dashboard-insights')) {
         optionalAi503Urls.push(`${p.response.status} ${url}`);
       } else {
-        server5xxUrls.push(`${p.response.status} ${url}`);
+        const target=new URL(url);
+        console.error('5xx',p.response.status,target.hostname,target.pathname);
+        server5xxUrls.push(`${p.response.status} ${target.pathname}`);
       }
     }
   });

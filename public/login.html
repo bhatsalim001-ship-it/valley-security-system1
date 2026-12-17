@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <meta name="robots" content="noindex, nofollow, noarchive">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title id="login-page-title">Login - Employee ID System</title>
@@ -30,22 +31,8 @@
 
     <!-- ⚙️ FIRM CONFIG — load FIRST -->
     <script defer src="firm-config.js"></script>
-    <script>
-        window.initGoogleSignIn = function() {
-            if (typeof window._initGoogleSignInImpl === 'function') {
-                window._initGoogleSignInImpl();
-            } else {
-                window._gsiReady = true;
-            }
-        };
-    </script>
-    <script src="https://accounts.google.com/gsi/client" async defer onload="window.initGoogleSignIn()"></script>
     <link rel="stylesheet" href="/fonts/fonts.css">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-    <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
-    <script defer src="https://cdn.jsdelivr.net/npm/lucide@0.321.0/dist/umd/lucide.min.js" crossorigin="anonymous"></script>
+    <script defer src="/assets/lucide.min.js" crossorigin="anonymous"></script>
     <style>
         :root {
             --bg-canvas: #080c14;
@@ -482,6 +469,7 @@
             }
         }
     </style>
+    <link rel="stylesheet" href="/accessibility.css?v=1">
 </head>
 <body>
 
@@ -522,7 +510,7 @@
                     <input 
                         type="email" 
                         id="email" 
-                        placeholder="admin@yourfirm.com"
+                        placeholder="Work email address"
                         required
                         autocomplete="email"
                     >
@@ -545,7 +533,7 @@
                 </div>
             </div>
 
-            <button type="submit" class="login-button" aria-label="Authenticate admin access">
+            <button type="submit" class="login-button" >
                 <div class="button-content">
                     <span>Authenticate</span>
                     <i data-lucide="arrow-right" style="width: 16px; height: 16px;"></i>
@@ -566,7 +554,7 @@
         <div class="security-notice">
             <div class="security-badge">
                 <i data-lucide="shield-check" style="width: 13px; height: 13px;"></i>
-                Secured Infrastructure
+                Staff access only
             </div>
             <p style="font-size: 11px; color: var(--text-muted);" id="login-firm-footer-sub">Valley Security Service Agency</p>
         </div>
@@ -599,7 +587,7 @@
             const logoLetter = document.getElementById('login-logo-letter');
             if (logoLetter) logoLetter.innerText = C.nameShort.charAt(0).toUpperCase();
             const emailInput = document.getElementById('email');
-            if (emailInput && C.adminEmail) emailInput.placeholder = C.adminEmail;
+
         });
 
         const loginForm = document.getElementById('login-form');
@@ -613,9 +601,7 @@
             errorMsg.textContent = msg;
             errorMsg.style.display = 'block';
             successMsg.style.display = 'none';
-            setTimeout(() => {
-                errorMsg.style.display = 'none';
-            }, 6000);
+
         }
 
         function showSuccess(msg) {
@@ -628,6 +614,8 @@
             e.preventDefault();
             errorMsg.style.display = 'none';
             spinner.style.display = 'inline-block';
+            const submit = loginForm.querySelector('[type=submit]');
+            submit.disabled = true;
 
             try {
                 const response = await fetch('/api/login', {
@@ -653,7 +641,7 @@
             } catch (err) {
                 showError('Connection error. Unable to reach security gateway.');
                 spinner.style.display = 'none';
-            }
+            } finally { submit.disabled = false; }
         });
 
         // Clear old user session when on the login page to prevent redirect loops
@@ -693,6 +681,13 @@
                 const configRes = await fetch('/api/auth/google-client-id');
                 const configData = await configRes.json();
                 if (configData.clientId) {
+                    await new Promise((resolve,reject) => {
+                        const script = document.createElement('script');
+                        script.src = 'https://accounts.google.com/gsi/client';
+                        script.onload = resolve;
+                        script.onerror = reject;
+                        document.head.append(script);
+                    });
                     const container = document.getElementById('google-signin-container');
                     if (container) container.style.display = 'flex';
                     
@@ -703,17 +698,14 @@
                     
                     google.accounts.id.renderButton(
                         document.getElementById("google-signin-btn"),
-                        { theme: "outline", size: "large", width: 340, shape: "pill" }
+                        { theme: "outline", size: "large", width: Math.min(340,container.clientWidth), shape: "pill" }
                     );
                 }
             } catch (err) {
                 console.error("Failed to initialize Google Sign-In:", err);
             }
         }
-        window._initGoogleSignInImpl = initGoogleSignIn;
-        if (window._gsiReady) {
-            initGoogleSignIn();
-        }
+        initGoogleSignIn();
 
         // Register Service Worker for PWA
         if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {

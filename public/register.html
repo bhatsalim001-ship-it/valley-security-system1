@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <meta name="robots" content="noindex, nofollow, noarchive">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Employee Self-Registration - Valley Security Service Agency</title>
@@ -15,16 +16,12 @@
     
     <!-- Fonts -->
     <link rel="stylesheet" href="/fonts/fonts.css">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-    <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
-    <script defer src="https://cdn.jsdelivr.net/npm/lucide@0.321.0/dist/umd/lucide.min.js"></script>
+    <script defer src="/assets/lucide.min.js"></script>
     
     <!-- Cropper.js for image sizing & cropping -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.css" media="print" onload="this.media='all'">
-    <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.css"></noscript>
-    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.js"></script>
+    <link rel="stylesheet" href="/assets/cropper.min.css" media="print" onload="this.media='all'">
+    <noscript><link rel="stylesheet" href="/assets/cropper.min.css"></noscript>
+    <script defer src="/assets/cropper.min.js"></script>
     <!-- AI Portrait Background Removal & Quality Enhancement -->
     <script defer src="lib/selfie_segmentation/selfie_segmentation.js"></script>
     <script defer src="portrait-studio.js?v=1.1"></script>
@@ -1266,6 +1263,7 @@
             }
         }
     </style>
+    <link rel="stylesheet" href="/accessibility.css?v=1">
 </head>
 <body>
     <div class="ambient-glow">
@@ -2716,7 +2714,7 @@
 
         function getStoredApplicationReceipt() {
             try {
-                const raw = localStorage.getItem(VSA_RECEIPT_STORAGE_KEY);
+                const raw = sessionStorage.getItem(VSA_RECEIPT_STORAGE_KEY);
                 if (!raw) return null;
                 const parsed = JSON.parse(raw);
                 return (parsed && parsed.employeeId) ? parsed : null;
@@ -2728,7 +2726,7 @@
         function saveStoredApplicationReceipt(receipt) {
             try {
                 if (receipt && receipt.employeeId) {
-                    localStorage.setItem(VSA_RECEIPT_STORAGE_KEY, JSON.stringify({
+                    sessionStorage.setItem(VSA_RECEIPT_STORAGE_KEY, JSON.stringify({
                         ...receipt,
                         savedAt: new Date().toISOString()
                     }));

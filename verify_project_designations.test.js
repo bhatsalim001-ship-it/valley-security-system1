@@ -54,6 +54,7 @@ async function waitForHealth(maxAttempts = 40) {
 
 function findChromeExecutable() {
   const candidates = [
+    process.env.CHROME_PATH,
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',

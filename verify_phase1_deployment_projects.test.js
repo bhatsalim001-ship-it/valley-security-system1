@@ -7,30 +7,7 @@ const fs = require('fs');
 const TEST_PORT = 3892;
 const BASE_URL = `http://127.0.0.1:${TEST_PORT}`;
 
-// Load JWT secret from .env if present
-let jwtSecret = 'default-dev-secret-replace-in-production-min32chars';
-const envPath = path.resolve(__dirname, '.env');
-if (fs.existsSync(envPath)) {
-  const envContent = fs.readFileSync(envPath, 'utf8');
-  const match = envContent.match(/JWT_SECRET\s*=\s*(.+)/);
-  if (match) {
-    jwtSecret = match[1].trim().replace(/^['"]|['"]$/g, '');
-  }
-}
-
-// Generate Admin JWT Token
-const adminToken = jwt.sign(
-  { email: 'admin@valleysecurity.in', name: 'Super Admin', role: 'admin' },
-  jwtSecret,
-  { expiresIn: '1h' }
-);
-
-const authHeader = {
-  'Authorization': `Bearer ${adminToken}`,
-  'Content-Type': 'application/json'
-};
-
-let serverProcess = null;
+let authHeader;
 
 async function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -234,11 +211,11 @@ async function runTests() {
     console.log('================================================================\n');
 
     if (failedTests > 0) {
-      process.exit(1);
+      process.exitCode = 1;
     }
   } catch (err) {
     console.error('💥 Test execution failed with exception:', err);
-    process.exit(1);
+    process.exitCode = 1;
   } finally {
     console.log('\n🧹 Cleaning up test artifacts from database...');
     try {
@@ -255,25 +232,14 @@ async function runTests() {
     } catch (cleanErr) {
       console.warn('⚠️ Cleanup warning:', cleanErr.message);
     }
-    if (serverProcess) {
-      serverProcess.kill('SIGTERM');
-      console.log('🧹 Cleaned up test server process.');
-    }
+    // Fixture cleanup is handled by the outer test scope.
   }
 }
 
-// Start test server process and run tests
-console.log(`🚀 Spawning test server process on PORT=${TEST_PORT}...`);
-serverProcess = spawn('node', ['server.js'], {
-  env: { ...process.env, PORT: TEST_PORT },
-  stdio: 'inherit'
-});
-
-waitForServerReady()
-  .then(runTests)
-  .then(() => process.exit(0))
-  .catch(err => {
-    console.error(err);
-    if (serverProcess) serverProcess.kill('SIGTERM');
-    process.exit(1);
-  });
+(async()=>{
+  const fixture=await require('./tests/lib/testEnv').startIsolatedServer({port:TEST_PORT});
+  try {
+    authHeader=(await require('./tests/lib/testEnv').loginApi(BASE_URL,fixture.users[0].email,fixture.passes.superAdmin)).headers;
+    await runTests();
+  } finally {await fixture.stop();}
+})().catch(err=>{console.error(err.message);process.exitCode=1;});

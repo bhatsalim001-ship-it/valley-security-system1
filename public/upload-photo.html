@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <meta name="robots" content="noindex, nofollow, noarchive">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
   <title>Upload ID Card Photo - Valley Security Service Agency</title>
@@ -12,11 +13,7 @@
   <meta name="apple-mobile-web-app-title" content="VSA Portal">
   <link rel="apple-touch-icon" href="/favicon.png">
   <link rel="stylesheet" href="/fonts/fonts.css">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-  <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
-  <script defer src="https://cdn.jsdelivr.net/npm/lucide@0.321.0/dist/umd/lucide.min.js"></script>
+  <script defer src="/assets/lucide.min.js"></script>
   <script defer src="lib/selfie_segmentation/selfie_segmentation.js"></script>
   <script defer src="portrait-studio.js?v=1.1"></script>
   <style>
@@ -307,6 +304,7 @@
       }
     }
   </style>
+    <link rel="stylesheet" href="/accessibility.css?v=1">
 </head>
 <body>
 
@@ -326,7 +324,7 @@
       <div class="emp-row"><span class="emp-label">Department:</span><span id="dispDept" class="emp-val"></span></div>
     </div>
 
-    <div class="photo-preview-box" onclick="document.getElementById('photoInput').click()" title="Click to choose or capture photo">
+    <div class="photo-preview-box" role="button" tabindex="0" aria-label="Tap to Select or Take Photo" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" onclick="document.getElementById('photoInput').click()" title="Click to choose or capture photo">
       <div id="placeholderUi">
         <div class="upload-icon">
           <i data-lucide="camera" style="width: 36px; height: 36px; stroke-width: 1.5;"></i>
@@ -336,7 +334,7 @@
       <img id="previewImg" alt="Selected Photo Preview">
     </div>
 
-    <input type="file" id="photoInput" accept="image/*" capture="user" onchange="handleFileSelect(event)">
+    <input type="file" id="photoInput" aria-label="Select portrait" accept="image/png,image/jpeg,image/webp" capture="user" onchange="handleFileSelect(event)">
 
     <button id="chooseBtn" class="btn btn-secondary" onclick="document.getElementById('photoInput').click()">
       <i data-lucide="folder-up" style="width: 16px; height: 16px;"></i>
@@ -353,10 +351,18 @@
   <script>
     const urlParams = new URLSearchParams(window.location.search);
     const empId = urlParams.get('id');
-    const token = urlParams.get('token');
+    const token = new URLSearchParams(location.hash.slice(1)).get('token');
+    if (location.hash || location.search) history.replaceState(null,'',location.pathname);
     let selectedBase64 = null;
     let pendingPhotoPromise = null;
     let photoGen = 0;
+    function setPhotoControls(enabled) {
+      document.getElementById('chooseBtn').hidden = !enabled;
+      document.getElementById('chooseBtn').style.display = enabled ? '' : 'none';
+      document.getElementById('photoInput').disabled = !enabled;
+      document.querySelector('.photo-preview-box').style.display = enabled ? '' : 'none';
+    }
+    setPhotoControls(false);
 
     function showMsg(text, isError = false) {
       const box = document.getElementById('msgBox');
@@ -377,9 +383,10 @@
       }
 
       try {
-        const res = await fetch(`/api/get-employee-by-token?id=${encodeURIComponent(empId)}&token=${encodeURIComponent(token)}`);
+        const res = await fetch(`/api/get-employee-by-token?id=${encodeURIComponent(empId)}`,{headers:{'X-Photo-Invitation':token}});
         const data = await res.json();
         if (data.success) {
+          setPhotoControls(true);
           document.getElementById('dispId').textContent = data.id;
           document.getElementById('dispName').textContent = data.name;
           document.getElementById('dispDept').textContent = data.department || 'General Duty';
@@ -486,9 +493,9 @@
         });
         const data = await res.json();
         if (data.success) {
-          showMsg('✅ Photo saved successfully! Your official ID card is updated.');
+          showMsg('✅ Photo saved successfully. This link has been used.');
           btn.style.display = 'none';
-          document.getElementById('chooseBtn').innerHTML = '<i data-lucide="check" style="width: 16px; height: 16px;"></i> Change Photo';
+          setPhotoControls(false);
           if (typeof lucide !== 'undefined') lucide.createIcons();
         } else {
           showMsg(data.error || 'Failed to save photo. Try again.', true);

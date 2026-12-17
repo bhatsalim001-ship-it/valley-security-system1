@@ -207,6 +207,7 @@ function httpGetJson(url) {
 
 function findChromeExecutable() {
   const candidates = [
+    process.env.CHROME_PATH,
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -415,7 +416,7 @@ async function runIntegrationAndBrowserChecks() {
       headers: authHeaders,
       body: JSON.stringify({
         name: 'Shabir Ahmad Khan',
-        fatherName: 'Bashir Ahmad',
+        fatherName: 'Example Person',
         dob: '1995-03-15',
         gender: 'Male',
         mobile: '9906887766',

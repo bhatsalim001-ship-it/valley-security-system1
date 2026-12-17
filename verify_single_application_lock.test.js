@@ -61,7 +61,7 @@ async function main() {
         name: 'Riyaz Ahmad Khan',
         mobile: '9810001122',
         dob: '1994-05-10',
-        guardianName: 'Bashir Ahmad Khan',
+        guardianName: 'Example Person Khan',
         designation: 'Sanitation Worker',
         deploymentProjectSlug: 'kashmir-university',
         clientDeviceId: 'device_token_000123456',
@@ -103,8 +103,8 @@ async function main() {
     });
     const dDev = await resDev.json();
     check(
-      resDev.status === 409 && dDev.code === 'ALREADY_APPLIED' && dDev.receipt?.employeeId === d1.employeeId,
-      `Same clientDeviceId rejected 409 with verified receipt (${dDev.receipt?.employeeId})`
+      resDev.status === 409 && dDev.code === 'ALREADY_APPLIED' && !dDev.receipt,
+      `Same clientDeviceId rejected 409 without returning personal information`
     );
 
     // 4. Same signed cookie (cleared clientDeviceId) rejected 409
@@ -246,7 +246,7 @@ async function main() {
     check(reloadTitle === 'Application Already Submitted' && formDisplay === 'none', `Reload locks repeat form (${reloadTitle}, form display=${formDisplay})`);
 
     // Even if user wipes localStorage, HttpOnly vsa_reg_lock cookie + backend still reject repeat submission
-    await page.evaluate(`localStorage.clear();`);
+    await page.evaluate(`localStorage.clear();sessionStorage.clear();`);
     await page.goto(`${env.baseUrl}/register.html?project=kashmir-university`, {
       waitSelector: '#registration-form'
     });

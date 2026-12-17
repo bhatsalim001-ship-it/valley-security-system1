@@ -41,9 +41,8 @@ window.FIRM_CONFIG = {
   /** PSARA / business license number, shown on letterhead and verification page */
   licenseNo:     'PSA | L | 99 | JK |2024 | DEC | 3| 62',
 
-  // ── DEFAULT ADMIN CREDENTIALS ───────────────────────────────
-  /** Admin email (also shown as login placeholder hint in login.html) */
-  adminEmail:    'vllscrtservice@gmail.com',
+  // Set true only after reviewing third-party requests for custom template typefaces.
+  allowRemoteFonts: false,
 
   // ── DEFAULT BADGE HEADER ────────────────────────────────────
   /** Default text pre-filled in the ID badge header text field */

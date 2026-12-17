@@ -1,19 +1,16 @@
 @echo off
-title Valley Security Local Server Launcher
+setlocal
 cd /d "%~dp0"
-echo =========================================================
-echo       Valley Security Service Agency - Local Launcher
-echo =========================================================
-echo.
-echo Starting web server on http://localhost:3000...
-echo.
-echo Press Ctrl+C in this window to stop the server.
-echo.
-"C:\Program Files\nodejs\node.exe" server.js
-if %errorlevel% neq 0 (
-    echo.
-    echo [ERROR] Failed to start Node server. Please ensure Node.js is installed at:
-    echo "C:\Program Files\nodejs\node.exe"
-    echo.
-    pause
-)
+if not exist node_modules call npm ci
+if errorlevel 1 goto failed
+call npm run build
+if errorlevel 1 goto failed
+if not exist .env if not exist db.json if not defined DATABASE_URL call npm run init:local
+if errorlevel 1 goto failed
+call npm start
+if errorlevel 1 goto failed
+exit /b 0
+:failed
+echo Setup stopped. Check README.md and the error above.
+pause
+exit /b 1

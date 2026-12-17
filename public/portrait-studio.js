@@ -1,3 +1,4 @@
+/* global module */
 /**
  * Valley Security System - AI Portrait Studio
  * Unified client-side portrait pipeline:

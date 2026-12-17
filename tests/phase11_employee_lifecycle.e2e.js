@@ -248,7 +248,7 @@ async function run({ check }) {
 
     check(
       Boolean(cr80Inspect.decodedQr && cr80Inspect.decodedQr.includes('/verification.html?') && cr80Inspect.decodedQr.includes(`id=${empId}`)),
-      `Step 16: Real jsQR decode from rasterized PDF extracted live QR URL (${cr80Inspect.decodedQr})`
+      `Step 16: Real jsQR decode from rasterized PDF extracted verification URL (token omitted)`
     );
 
     // Also export & validate A4 8-up sheet PDF

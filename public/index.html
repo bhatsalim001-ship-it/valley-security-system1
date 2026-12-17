@@ -1,10 +1,8 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <meta name="robots" content="noindex, nofollow, noarchive">
     <script>
-        if (!sessionStorage.getItem('currentUser')) {
-            window.location.replace('/login.html');
-        }
         try {
             const _initHash = (window.location.hash || '').slice(1).split('?')[0];
             if (_initHash && _initHash !== 'dashboard') {
@@ -77,17 +75,15 @@
     </script>
     <!-- Local Typography First (Zero External Render-Block) -->
     <link rel="stylesheet" href="/fonts/fonts.css">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-    <noscript><link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
     <!-- Core Deferred Icons, QR & Studio Loader (Heavy designer/export libs lazy-loaded on demand via VSA_LOAD_LIB) -->
-    <script defer src="https://cdn.jsdelivr.net/npm/lucide@0.321.0/dist/umd/lucide.min.js" integrity="sha384-aJfHqBavS1aacXcEyVdrpsQFv5tPDRMgKADGce8H4sxm+Z+fgvJu/+WvZOHoR98/" crossorigin="anonymous"></script>
-    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js" integrity="sha384-Dr98ddmUw2QkdCarNQ+OL7xLty7cSxgR0T7v1tq4UErS/qLV0132sBYTolRAFuOV" crossorigin="anonymous"></script>
+    <script defer src="/assets/lucide.min.js" crossorigin="anonymous"></script>
+    <script defer src="/assets/qrious.min.js" crossorigin="anonymous"></script>
     <script defer src="portrait-studio.js?v=1.1"></script>
     <link rel="stylesheet" href="styles.css?v=23.0">
+    <link rel="stylesheet" href="/accessibility.css?v=1">
 </head>
 <body>
+    <a class="skip" href="#workspace" onclick="event.preventDefault();document.getElementById('workspace').focus()">Skip to main content</a>
     <!-- Accessibility Skip Link (WCAG 2.1 AA 2.4.1) -->
     <a href="#view-viewport" class="skip-to-content">Skip to main content</a>
 
@@ -167,7 +163,7 @@
         </aside>
 
         <!-- Main Workspace -->
-        <main class="main-content">
+        <main class="main-content" id="workspace" tabindex="-1">
             <!-- Ethereal Shadow Animated Background -->
             <div class="ethereal-shadow-bg" aria-hidden="true" style="background: #030304; z-index: -1;">
                 <div class="noise-grain-overlay"></div>
@@ -241,7 +237,7 @@
                     </div>
 
                     <!-- AI Operations Advisor Panel -->
-                    <div class="dashboard-row" id="ai-advisor-row">
+                    <div class="dashboard-row hidden" id="ai-advisor-row">
                         <div class="dashboard-card col-12 ai-advisor-card">
                             <div class="card-header ai-advisor-header">
                                 <h3 class="ai-advisor-title">
@@ -444,7 +440,7 @@
                                 <button class="btn btn-outline nav-shortcut" data-target="employees">View All Personnel</button>
                             </div>
                             <div class="card-body">
-                                <div class="table-responsive">
+                                <div tabindex="0" class="table-responsive">
                                     <table class="table">
                                         <thead>
                                             <tr>
@@ -660,7 +656,7 @@
 
                     <!-- List Table (Hidden by default) -->
                     <div id="employees-list-table-container" class="dashboard-card hidden">
-                        <div class="table-responsive">
+                        <div tabindex="0" class="table-responsive">
                             <table class="table">
                                 <thead>
                                     <tr>
@@ -780,7 +776,7 @@
                             <input type="text" id="deployments-search-input" placeholder="Search tenders by project name, client, or location..." oninput="filterDeploymentProjects()" style="width: 100%; padding: 10px 14px; border-radius: 10px; background: var(--vs-surface-1); border: 1px solid var(--vs-border-subtle); color: var(--vs-text-primary); font-size: 13px;">
                         </div>
                         <div style="display: flex; gap: 8px; align-items: center;">
-                            <select id="deployments-status-filter" onchange="filterDeploymentProjects()" style="padding: 10px 14px; border-radius: 10px; background: var(--vs-surface-1); border: 1px solid var(--vs-border-subtle); color: var(--vs-text-primary); font-size: 13px;">
+                            <select id="deployments-status-filter" aria-label="Filter deployments by status" onchange="filterDeploymentProjects()" style="padding: 10px 14px; border-radius: 10px; background: var(--vs-surface-1); border: 1px solid var(--vs-border-subtle); color: var(--vs-text-primary); font-size: 13px;">
                                 <option value="All">All Statuses</option>
                                 <option value="Active" selected>Active Only</option>
                                 <option value="Completed">Completed</option>
@@ -1457,7 +1453,7 @@
                         <!-- 1. UNIVERSAL INTELLIGENT CANVAS ENGINE (UICE) VISUAL WORKSPACE -->
                         <div id="uice-visual-workspace">
                             <!-- Command Bar Above Stage -->
-                            <div class="uice-command-bar">
+                            <div class="uice-command-bar" aria-label="Design tools" role="region" tabindex="0">
                                 <div class="uice-cmd-group">
                                     <button type="button" class="uice-tool-btn" id="btn-uice-undo" title="Undo (Ctrl+Z)" disabled>
                                         <i data-lucide="undo-2"></i> Undo
@@ -1701,7 +1697,7 @@
 
                                 <!-- CENTER COLUMN: Interactive Canvas Stage & Pixel Rulers -->
                                 <div class="uice-col-panel uice-center-stage">
-                                    <div class="uice-viewport-wrapper" id="uice-viewport">
+                                    <div class="uice-viewport-wrapper" id="uice-viewport" tabindex="0" role="region" aria-label="Card canvas">
                                         <div class="uice-rulers-box">
                                             <div class="uice-ruler-corner">PX</div>
                                             <div class="uice-ruler-top" id="uice-ruler-top-container">
@@ -2988,7 +2984,7 @@
                                     <h3><i data-lucide="list"></i> Available Layout Designs</h3>
                                 </div>
                                 <div class="card-body">
-                                    <div class="table-responsive">
+                                    <div tabindex="0" class="table-responsive">
                                         <table class="table">
                                             <thead>
                                                 <tr>
@@ -3356,18 +3352,18 @@
                             <div class="settings-card-header">
                                 <h3 class="settings-card-title">
                                     <i data-lucide="database" style="width: 18px; height: 18px; color: var(--brand-primary);"></i>
-                                    Database Cloud Backups
+                                    Employee data export
                                 </h3>
                                 <span class="settings-badge">Snapshots</span>
                             </div>
-                            <p class="text-muted mb-4" id="backup-desc">Export or import the full database file. Portable and safe for migrations, off-site archives, or offline backup.</p>
+                            <p class="text-muted mb-4" id="backup-desc">This export contains personal data. Store it securely. Full recovery requires a PostgreSQL backup and private document storage.</p>
                             <div class="backup-actions-container">
                                 <button type="button" class="btn-backup-export" id="btn-backup-download">
                                     <i data-lucide="download-cloud" style="width: 17px; height: 17px; color: var(--brand-primary);"></i>
-                                    Export Full Backup JSON File
+                                    Export records as JSON
                                 </button>
                                 
-                                <div class="backup-import-container">
+                                <div class="backup-import-container hidden" hidden>
                                     <label for="file-backup-import" class="backup-import-label">
                                         <i data-lucide="upload-cloud" style="width: 17px; height: 17px;"></i>
                                         Import Database Backup File...
@@ -3388,15 +3384,15 @@
                             </div>
                             <form id="settings-company-form" class="settings-company-group">
                                 <div class="settings-field">
-                                    <label class="settings-field-label">Agency Name</label>
+                                    <label for="settings-firm-name" class="settings-field-label">Agency Name</label>
                                     <input type="text" id="settings-firm-name" class="settings-field-input" value="Valley Security Service Agency" disabled>
                                 </div>
                                 <div class="settings-field">
-                                    <label class="settings-field-label">Corporate Head Office Address</label>
+                                    <label for="settings-firm-address" class="settings-field-label">Corporate Head Office Address</label>
                                     <input type="text" id="settings-firm-address" class="settings-field-input" value="SHAHEED GUNJ NATH COMPLEX SRINAGAR 190001" disabled>
                                 </div>
                                 <div class="settings-field">
-                                    <label class="settings-field-label">Licence / PSARA Registration Number</label>
+                                    <label for="settings-firm-license" class="settings-field-label">Licence / PSARA Registration Number</label>
                                     <input type="text" id="settings-firm-license" class="settings-field-input" value="PSA | L | 99 | JK |2024 | DEC | 3| 62" disabled>
                                 </div>
                                 <div class="settings-info-callout">
@@ -3518,7 +3514,7 @@
                                 </div>
                                 <div class="sysinfo-row">
                                     <span class="sysinfo-label">System Architecture</span>
-                                    <span class="sysinfo-value">1.0.0 Enterprise Omega</span>
+                                    <span class="sysinfo-value">1.0.2</span>
                                 </div>
                                 <div class="sysinfo-row">
                                     <span class="sysinfo-label">Security Protocol</span>
@@ -3587,7 +3583,7 @@
                                     <i data-lucide="user-plus" style="width: 15px; height: 15px;"></i> Create Staff Account
                                 </button>
                             </form>
-                            <div class="table-responsive" style="max-height: 280px; overflow: auto;">
+                            <div tabindex="0" class="table-responsive" style="max-height: 280px; overflow: auto;">
                                 <table class="table" aria-label="RBAC Users Table">
                                     <thead>
                                         <tr>
@@ -3611,7 +3607,7 @@
                                 <span class="settings-badge">Least Privilege</span>
                             </div>
                             <p class="text-muted mb-4">Authoritative server-enforced permission matrix derived live from <code>GET /api/roles</code>.</p>
-                            <div id="rbac-roles-container" style="display: flex; flex-direction: column; gap: 10px; max-height: 380px; overflow: auto;"></div>
+                            <div id="rbac-roles-container" tabindex="0" role="region" aria-label="Role permissions" style="display: flex; flex-direction: column; gap: 10px; max-height: 380px; overflow: auto;"></div>
                         </div>
 
                         <div class="settings-card" id="rbac-audit-card">
@@ -3631,7 +3627,7 @@
                                 </select>
                                 <input type="search" id="audit-filter-search" class="settings-field-input" aria-label="Search audit logs" placeholder="Search actor, target, or details..." style="min-height: 46px; flex: 1.5; min-width: 190px; box-sizing: border-box;">
                             </div>
-                            <div class="table-responsive" style="max-height: 360px; overflow: auto;">
+                            <div tabindex="0" class="table-responsive" style="max-height: 360px; overflow: auto;">
                                 <table class="table" aria-label="Security Audit Log Table">
                                     <thead>
                                         <tr>
@@ -3778,8 +3774,8 @@
                     <button class="btn btn-outline" id="btn-bulk-reject-project" onclick="bulkRejectCurrentProject()" style="background: rgba(245,158,11,0.1); color: #f59e0b; border-color: rgba(245,158,11,0.4); min-height: 44px;" title="Reject all pending candidates in this deployment">
                         <i data-lucide="x-circle"></i> Bulk Reject Pending
                     </button>
-                    <button class="btn btn-outline" id="btn-bulk-delete-project" onclick="bulkDeleteCurrentProjectCandidates()" style="background: rgba(239,68,68,0.1); color: #ef4444; border-color: rgba(239,68,68,0.4); min-height: 44px;" title="Delete rejected or pending candidates">
-                        <i data-lucide="trash-2"></i> Bulk Delete
+                    <button class="btn btn-outline" id="btn-bulk-delete-project" onclick="bulkDeleteCurrentProjectCandidates()" style="background: rgba(239,68,68,0.1); color: #ef4444; border-color: rgba(239,68,68,0.4); min-height: 44px;" title="Delete rejected candidates only">
+                        <i data-lucide="trash-2"></i> Delete rejected
                     </button>
                     <button class="btn btn-outline" id="btn-export-project-roster" onclick="exportProjectCandidatesRoster()" style="min-height: 44px; display: inline-flex; align-items: center; gap: 6px;" title="Export candidate roster to CSV">
                         <i data-lucide="download"></i> Export Roster
@@ -4279,7 +4275,7 @@
                             Approve All Visible
                         </button>
                     </div>
-                    <div class="table-responsive" style="max-height: 420px; overflow-y: auto;">
+                    <div tabindex="0" class="table-responsive" style="max-height: 420px; overflow-y: auto;">
                         <table class="table" style="width: 100%; border-collapse: collapse;">
                             <thead>
                                 <tr style="border-bottom: 1px solid var(--border-default); text-align: left;">
@@ -4301,7 +4297,7 @@
 
                 <!-- REJECTED VIEW -->
                 <div id="inbox-rejected-section" class="hidden">
-                    <div class="table-responsive" style="max-height: 420px; overflow-y: auto;">
+                    <div tabindex="0" class="table-responsive" style="max-height: 420px; overflow-y: auto;">
                         <table class="table" style="width: 100%; border-collapse: collapse;">
                             <thead>
                                 <tr style="border-bottom: 1px solid var(--border-default); text-align: left;">
@@ -4491,7 +4487,8 @@
                         </div>
                     </div>
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                        <button type="button" class="btn btn-outline" id="btn-profile-edit" style="min-height: 44px;">
+                        <button type="button" class="btn btn-outline hidden" id="btn-photo-invitation">Create photo link</button>
+                        <button type="button" class="btn btn-outline" id="btn-profile-edit"  style="min-height: 44px;">
                             <i data-lucide="edit-3"></i> Edit
                         </button>
                         <button type="button" class="btn btn-outline" id="btn-profile-idcard" style="min-height: 44px;">
@@ -4967,6 +4964,6 @@
     <div id="printable-id-bulk" class="hidden"></div>
 
     <!-- Script Entrypoint -->
-    <script defer src="app.js?v=29.0"></script>
+    <script defer src="app.js?v=30.0"></script>
 </body>
 </html>

@@ -1,223 +1,62 @@
-# Valley Security System - Professional Employee Management & ID Card Generation
+# Valley Verify | Local evaluation build
 
-Valley Security Service Agency's comprehensive, modern office management system. Replace pen-and-paper registration with a professional digital solution. Generate instant, print-ready ID cards with QR codes for instant verification.
+This is the repaired Express and PostgreSQL application from the supplied archive. The administrator interface is a static JavaScript application. Use this copy only for local evaluation and isolated staging until the production checks below are complete. No staff data, populated environment file, historical exports, account or production database comes with it.
 
----
+## GitHub snapshot and printing update
 
-## 🚀 Quick Start (Deploy Locally on Windows/Mac/Linux)
+Version 1.0.3 combines the earlier local repairs with the six differing application files from the supplied GitHub snapshot. Open audit-evidence/Comparison.md for the change summary, component hashes, retests and deployment cautions. This package supersedes version 1.0.2 for local testing.
 
-### Prerequisites
-* **Node.js**: Download from [nodejs.org](https://nodejs.org/) (free, required on host computer only)
+Print jobs now default to the front side. Select Both Sides when printing a two-sided card. Existing API integrations that omit the side should explicitly request duplex for single cards or duplex-mirrored for A4 sheets and bulk jobs when both faces are required. Test alignment with a sample physical card before issuing badges.
 
-### Launch the Server
+## Start on a clean computer
 
-1. **Open Terminal/Command Prompt** on your computer
-2. **Navigate to the project folder**:
-   ```bash
-   cd valley-security-system
-   ```
-3. **Install dependencies** (first time only):
-   ```bash
-   npm install
-   ```
-4. **Start the server**:
-   ```bash
-   npm start
-   ```
+Use Node.js 24 with npm. Testing used Linux, Node.js 24.24.0 and npm 11.21.3. Extract the ZIP to a new folder. Open a terminal in the folder containing package.json. Use a clean shell without a database URL, project environment variables or an existing .env file.
 
-You should see:
-```
-================================================================
- VALLEY SECURITY AGENCY - EMPLOYEE MANAGEMENT & ID SYSTEM SERVER
-================================================================
-[Local Server] Running locally at: http://localhost:3000
-[LAN Office Network] Access from other computers at: http://192.168.x.x:3000
-================================================================
+```sh
+npm ci
+npm run build
+npm run init:local
+npm start
 ```
 
-5. **Open your browser** and go to: `http://localhost:3000`
+Enter your own local administrator email and a new password when prompted. Input is hidden. Use at least 12 characters and at most 72 UTF-8 bytes. The setup creates one local SUPER_ADMIN with a bcrypt hash. It refuses to replace an existing store. Open http://127.0.0.1:3000 and sign in. Use synthetic records. Stop with Ctrl+C. After the first launch use only `npm start`. Without persistent secrets, restarting invalidates locally issued sessions and photo invitations. Windows users can run the npm commands in PowerShell. The optional batch launcher was inspected on Linux only.
 
----
+Do not copy data or .env from the old archive into this directory. Keep original records in restricted, encrypted storage. Replace the exposed password and all bundled credentials at their issuers. Check staff access to the old archive and repositories.
 
-## 💻 Access from Other Computers in Your Office
+## Verify a clean test copy
 
-All computers must be connected to the **same Wi-Fi/Network**:
-
-1. On another computer, open **Google Chrome** or any browser
-2. Enter the **LAN address** from the console (e.g., `http://192.168.1.50:3000`)
-3. The system loads automatically - all computers sync to the same database!
-
----
-
-## ✨ Key Features
-
-### 1. **Professional Employee Registration Form**
-- **Fill Once, Use Forever**: Register new employees with one comprehensive form
-- **All Details Captured**: Name, Father's Name, Address, Phone, Blood Group, Designation, Place of Work, Emergency Contact
-- **Photo & Signature Upload**: Upload passport-size photos and signature scans directly
-- **Document Status Tracking**: Aadhaar, PAN, and Police Clearance verification status
-- **Auto-Population**: Fill the form once, and all ID cards automatically populate
-
-### 2. **Instant ID Card Generation**
-- **Single-Sided, Print-Ready**: Professional 850x540px layout ready to print
-- **Auto-Populated Fields**:
-  - All employee details from registration
-  - Company logo and branding
-  - Employee photo
-  - QR code for verification
-  - Valid from/to dates
-  - Blood group
-  - Signature
-- **No Manual Entry**: All data pulls directly from registration form
-
-### 3. **Smart QR Code Verification**
-- **Scannable with Any Phone**: Use Google Chrome camera or QR scanner app
-- **Instant ID Verification**: Click the link to verify employee details
-- **Security Ready**: Links to built-in verification page
-
-### 4. **Print & Download Options**
-- **Print Directly**: Use Ctrl+P → Print to PDF to save as image
-- **Professional Quality**: Print on standard A4 paper or ID card stock
-- **Color-Accurate**: High-quality color output for photo printing
-
-### 5. **Professional Dashboard**
-- **Dark Professional Theme**: Easy on the eyes, modern office look
-- **Employee Directory**: Search, filter, and manage all employees
-- **Client Site Management**: Track where each employee is deployed
-- **Asset Tracking**: Uniform, equipment, and asset management
-- **Backup & Export**: Export database as JSON for backups
-
----
-
-## 📋 Workflow: From Registration to ID Card
-
-1. **Click "Register New Employee"** in the Employees section
-2. **Fill the comprehensive form** with all employee details
-3. **Upload photo and signature**
-4. **Click "Save & Generate ID Card"**
-5. **Review the single-sided ID card preview**
-6. **Print using Ctrl+P or download as PDF**
-7. **Done!** - No manual ID card creation needed
-
----
-
-## 🎨 UI Customizations
-
-### Professional Office Theme
-- Dark blue/navy background with gold accents
-- Clean, minimal sidebar navigation
-- Responsive cards and forms
-- Professional typography
-
-### Responsive Design
-- Works on desktop computers
-- Optimized for tablets (iPad, Android)
-- Mobile-friendly interface
-- Accessible color contrast
-
----
-
-## 💾 Data Management
-
-### Automatic Storage
-- Database automatically saves to `db.json` in the project folder
-- All computers access the same central database
-- No internet required - completely offline
-
-### Backup & Restore
-- **Export**: Download complete database as JSON file
-- **Import**: Restore from backup file
-- Located in Settings section
-
----
-
-## 🔧 File Structure
-
-```
-valley-security-system/
-├── server.js                 # Node.js express server
-├── db.json                   # Employee database (auto-created)
-├── package.json              # Dependencies
-├── README.md                 # This file
-└── public/
-    ├── index.html            # Main app (improved UI)
-    ├── styles.css            # Professional styling
-    ├── app.js                # Frontend logic
-    └── verification.html     # QR verification page
+```sh
+npm run lint
+npm run build
+npm test
+npm run test:security
+npm run test:audit
+npm run test:print
+npm run test:phase11
+npm audit
 ```
 
----
+Set CHROME_PATH to a compatible Chrome or Chromium executable for browser suites. Additional npm targets run from test:phase2 through test:phase10. The optional benchmark:phase12 creates up to 10,000 synthetic records and large PDF batches. Use adequate memory. All test commands should run from a clean copy without live settings. The npm test runner strips inherited provider variables. Keep raw test logs private.
 
-## 🎯 Use Cases
+The build validates JavaScript syntax, script and asset paths, dependencies and native modules. There is no compilation or TypeScript project. The audited files and fixture results are in audit-evidence. The route CSV lists visible middleware from declarations only. It cannot certify permissions.
 
-✅ **Security Guards** - Track all personnel  
-✅ **Deployment Management** - Monitor who works where  
-✅ **ID Card Generation** - Professional, instant ID cards  
-✅ **Asset Tracking** - Uniforms, equipment, tools  
-✅ **Emergency Contacts** - Quick access to contact information  
-✅ **Document Verification Status** - Track Aadhaar, PAN, Police clearance  
+### Isolated PostgreSQL replication
 
----
+An operator can run `node tests/audit-regression.js` directly with NODE_ENV=test, VSA_TEST_MODE=1, VSA_EMPTY_FIXTURE=1 and TEST_DATABASE_URL pointing only to a new, empty disposable PostgreSQL cluster at 127.0.0.1, a database name starting with vsa_test_ and only sslmode=disable in the query. Use a throwaway local role and no live secrets. Leave DATABASE_URL unset. The script creates tables and writes and removes synthetic rows. The resulting database is a test fixture. It omits the legacy cleanup statements and does not create a production migration ledger. The separate pg_scale_bench.js uses temporary tables inside this test environment. Do not use these scripts for provisioning.
 
-## 📱 Accessing from Employees' Phones
+## Operational changes
 
-Employees can verify ID card validity by:
-1. **Scanning the QR code** on the ID card with their phone camera
-2. **Clicking the link** shown
-3. **Viewing their verified details** on the verification page
+- Plaintext logins are refused. Re-provision affected accounts offline with new passwords. A legacy admin receives ADMIN privileges. Check that an approved, active SUPER_ADMIN can sign in before cutover. The product has no self-service account recovery.
+- Logout invalidates sessions for the account on other devices too. Employee QR codes are for verification only. Replace previous photo upload links with a new staff-issued invitation. It lasts 24 hours, is bound to one employee and is accepted only while the photo is missing. Treat it as private.
+- HR and approved administrators manage status. Active, non-archived records map to VERIFIED, rejected records to REJECTED and other records to PENDING. Card expiry, suspension and revocation impose separate checks. Confirm this business rule with the agency before release.
+- For retention, prefer archiving. Hard deletion can cascade to child records. Department, district, state, work location and deployment fields are available. A separate city catalogue is outside this version.
+- Online restore is blocked for production and PostgreSQL. A portal export lacks a complete database, credential and file backup. Leave the development restore override disabled.
 
----
+## Production release gates
 
-## 🛑 Troubleshooting
-
-### "Cannot find module" error
-```bash
-# Solution: Install dependencies
-npm install
-```
-
-### Port 3000 already in use
-```bash
-# Try a different port
-node server.js --port 3001
-```
-
-### Connection from other computers fails
-- Ensure both computers are on **same Wi-Fi network**
-- Check if firewall is blocking port 3000 (Windows Defender, antivirus)
-- Disable VPN if using one
-
-### QR Code verification page not appearing
-- Keep the system server running
-- Use the exact URL from the QR code (including `http://` and IP address)
-
----
-
-## 📞 Support
-
-All employee data stored locally. No cloud service. Completely free and offline!
-
-**For Questions**: Review the in-app help text or check the database structure in `db.json`
-
----
-
-## 📄 License
-
-ISC - Valley Security Service Agency, 2026
-* **3D Tilting**: Stat cards and ID badges tilt in 3D perspective as your mouse moves over them.
-
-### 2. ID Card Generation
-1. Select an employee from the dropdown list.
-2. Choose an accent theme (Brushed Gold, Electric Blue, Crimson, or Emerald).
-3. Set the validity period (default is 3 years).
-4. Review the double-sided badge (use "Flip Card View" to look at the back side).
-5. Click **Download / Print** to output the badge directly to your card printer (styled for standard CR-80 card sizes).
-
-### 3. QR Verification System
-* Every generated badge includes a QR code printed on the back.
-* Scanning the QR code with any smartphone will open the public-facing `verification.html` portal showing their verified status, designation, and location.
-
-### 4. Backups and Settings
-* Navigate to the **Settings** view in the sidebar.
-* Use **Export Backup JSON** to save a complete file copy of all employee records, documents, deployments, and assets.
-* Use **Import Backup File** to restore data or migrate to a new main host computer instantly.
+1. Use a separate staging environment and rotated credentials in a managed secret store. Set NODE_ENV=production, DATABASE_URL, an exact HTTPS PUBLIC_ORIGIN, and distinct random JWT_SECRET and KILL_SWITCH_KEY values with at least 32 characters each. Validate the database CA chain. Keep TRUST_PROXY_HOPS=0 unless an authorized operator confirms exactly one trusted reverse proxy. Verify origin, TLS and secure cookies at that edge.
+2. Provision restricted persistent volumes outside public for VSA_DOCS_DIR and VSA_BULK_ARTIFACTS_DIR. Test storage across restart. Apply malware screening, access policies, retention rules, encrypted backups and a documented recovery drill. Restrict database networking and grants. Inspect real RLS, schema exposure and API grants if a separate Supabase project exists.
+3. Compare the schema and schema_migrations ledger with lib/migrator.js and versions 001 through 005. Preserve original line endings. Production startup requires exact checksums. No automatic bootstrap is included. Never populate a ledger to bypass a mismatch. The original migration 001 contains index removal and orphan cleanup. Obtain a reviewed plan with a restored backup and approval before any schema operation.
+4. Review the existing render.yaml manually. It has no PUBLIC_ORIGIN or volume declaration. Check the fixed canonical host in public/verification.html, robots.txt and sitemap.xml against the actual host. Verify the actual printed QR destination. Confirm private responses are never cached and redact verification queries from logs.
+5. Keep optional Google sign-in, Gemini and messaging providers disabled until data processing is approved and tested in staging. Verify access by role, proxy limits, backup recovery, devices, print accuracy, screen readers and field performance. Reconcile the historical status fields and possible duplicates manually. For more than one instance, move rate limits and control sessions to shared storage and coordinate caches and background jobs.
+6. Release only after signed acceptance and a rollback rehearsal. Keep the last known good application and a tested backup together. If a staging smoke test fails, stop rollout, preserve logs without tokens, and restore the reviewed application build. Restore data only through an approved offline procedure.

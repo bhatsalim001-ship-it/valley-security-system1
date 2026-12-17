@@ -27,15 +27,6 @@ const jwt = require('jsonwebtoken');
 
 const TEST_PORT = 3895;
 const baseUrl = `http://127.0.0.1:${TEST_PORT}`;
-let JWT_SECRET = 'default-dev-secret-replace-in-production-min32chars';
-const envPath = path.resolve(__dirname, '.env');
-if (fs.existsSync(envPath)) {
-  const envContent = fs.readFileSync(envPath, 'utf8');
-  const match = envContent.match(/JWT_SECRET\s*=\s*(.+)/);
-  if (match) {
-    JWT_SECRET = match[1].trim().replace(/^['"]|['"]$/g, '');
-  }
-}
 
 let testsPassed = 0;
 let testsFailed = 0;
@@ -162,34 +153,11 @@ async function runTests() {
   // --- PART 3: LIVE SERVER E2E INTEGRATION ---
   console.log(`\n=== 3. LIVE SERVER E2E WORKFLOW TESTS ===`);
 
-  const serverProcess = spawn('node', ['server.js'], {
-    env: { ...process.env, PORT: String(TEST_PORT) },
-    stdio: 'ignore'
-  });
-
-  let serverReady = false;
-  for (let i = 0; i < 30; i++) {
-    try {
-      const res = await fetch(`${baseUrl}/api/system-version`);
-      if (res.ok) {
-        serverReady = true;
-        break;
-      }
-    } catch (e) {}
-    await sleep(400);
-  }
-  assert(serverReady, `Test server started on port ${TEST_PORT}`);
-
-  const adminToken = jwt.sign(
-    { id: 'admin-phase3-tester', username: 'admin', role: 'admin' },
-    JWT_SECRET,
-    { expiresIn: '1h' }
-  );
-
-  const authHeaders = {
-    'Authorization': `Bearer ${adminToken}`,
-    'Content-Type': 'application/json'
-  };
+  const fixture = await require('./tests/lib/testEnv').startIsolatedServer({port:TEST_PORT});
+  const session = await require('./tests/lib/testEnv').loginApi(fixture.baseUrl,fixture.users[0].email,fixture.passes.superAdmin);
+  const authHeaders = session.headers;
+  const serverProcess = fixture.serverProc;
+  assert(true === Boolean(session.user), 'Test server accepts a real staff login');
 
   const validPhotoBase64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
@@ -229,7 +197,7 @@ async function runTests() {
     const candPayload = {
       name: 'Gulzar Ahmad Mir',
       mobile: '9797123456',
-      guardianName: 'Bashir Ahmad Mir',
+      guardianName: 'Example Person Mir',
       relationType: 'Father',
       dob: '1995-04-10',
       bloodGroup: 'B+',
@@ -321,7 +289,7 @@ async function runTests() {
     } catch (cleanErr) {
       console.warn('⚠️ Cleanup warning:', cleanErr.message);
     }
-    serverProcess.kill('SIGTERM');
+    await fixture.stop();
   }
 
   console.log(`\n======================================================`);

@@ -25,23 +25,18 @@ const { BoundedLruCache } = require('./lib/cache');
 
 // Load environment variables from .env file (skip production DATABASE_URL in test isolation mode)
 const envPath = path.join(__dirname, '.env');
-if (fs.existsSync(envPath)) {
-  const isTestIsolation = process.env.VSA_TEST_MODE === '1' || process.env.NODE_ENV === 'test';
-  const envContent = fs.readFileSync(envPath, 'utf8');
-  envContent.split(/\r?\n/).forEach(line => {
-    const parts = line.split('=');
-    if (parts.length >= 2) {
-      const key = parts[0].trim();
-      const value = parts.slice(1).join('=').trim().replace(/^['"]|['"]$/g, '');
-      if (isTestIsolation && key === 'DATABASE_URL' && process.env.VSA_ALLOW_PROD_DB_IN_TEST !== 'true') {
-        return;
-      }
-      if (key && !key.startsWith('#') && process.env[key] === undefined) {
-        process.env[key] = value;
-      }
-    }
-  });
+const isolated = process.env.VSA_TEST_MODE === '1' || process.env.NODE_ENV === 'test';
+if (!isolated && fs.existsSync(envPath)) process.loadEnvFile(envPath);
+if (isolated) {
+  // Even direct invocations with no fixture path must never touch local business records.
+  if (!process.env.VSA_TEST_DB_PATH || !process.env.VSA_TEST_PHOTOS_PATH) {
+    const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'valley-fixture-'));
+    process.env.VSA_TEST_DB_PATH ||= path.join(tmp,'db.json');
+    process.env.VSA_TEST_PHOTOS_PATH ||= path.join(tmp,'photos.json');
+  }
+  for (const key of ['CALLMEBOT_API_KEY','TELEGRAM_BOT_TOKEN','GOOGLE_CLIENT_ID','GEMINI_API_KEY']) delete process.env[key];
 }
+if (isolated && process.env.NODE_ENV === 'production') throw new Error('Refusing production test mode.');
 
 // ---------------------------------------------------------------------------
 // SECURITY: check environment variables – warn but use safe fallback if missing
@@ -118,10 +113,10 @@ const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '24h';
 const BCRYPT_COST = parseInt(process.env.BCRYPT_COST || '12', 10);
 const PORT = process.env.PORT || 3000;
 const NODE_ENV = process.env.NODE_ENV || 'development';
-const DB_PATH = (process.env.VSA_TEST_MODE === '1' && process.env.VSA_TEST_DB_PATH)
+const DB_PATH = (isolated && process.env.VSA_TEST_DB_PATH)
   ? path.resolve(process.env.VSA_TEST_DB_PATH)
   : path.join(__dirname, 'db.json');
-const PHOTOS_DB_PATH = (process.env.VSA_TEST_MODE === '1' && process.env.VSA_TEST_PHOTOS_PATH)
+const PHOTOS_DB_PATH = (isolated && process.env.VSA_TEST_PHOTOS_PATH)
   ? path.resolve(process.env.VSA_TEST_PHOTOS_PATH)
   : path.join(__dirname, 'photos.json');
 
@@ -133,29 +128,59 @@ if (dbResolution.mode === 'isolated_test_fallback') {
   console.log('🛡️ Test safety guard active: isolated local fallback database (production Neon DB protected).');
 }
 
-if (NODE_ENV === 'production') {
-  if (!dbUrl) {
-    console.warn('⚠️ WARNING: DATABASE_URL is missing in production! Falling back to local db.json database.');
-    console.warn('👉 To connect PostgreSQL, configure DATABASE_URL in your Render Environment Variables.');
-  }
-  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32 || process.env.JWT_SECRET === devEphemeralSecret) {
-    console.warn('⚠️ WARNING: JWT_SECRET is missing or using default fallback in production mode.');
-  }
-  if (!process.env.KILL_SWITCH_KEY || process.env.KILL_SWITCH_KEY === 'VSA-SALIM-MASTER-2024') {
-    console.warn('⚠️ WARNING: KILL_SWITCH_KEY is missing or using default fallback in production mode.');
-  }
+if (process.env.NODE_ENV==='production' && process.env.VSA_TEST_MODE==='1') throw Error('Invalid production environment.');
+const production = NODE_ENV === 'production';
+const configuredOriginRaw = (process.env.PUBLIC_ORIGIN || process.env.RENDER_EXTERNAL_URL || '').trim();
+const publicOrigin = new URL(configuredOriginRaw || 'https://valleysecurityserviceagency.in');
+const trustedProdOrigins = new Set([publicOrigin.origin]);
+for (const extraOriginRaw of [process.env.RENDER_EXTERNAL_URL, ...(process.env.ALLOWED_ORIGINS || '').split(',')]) {
+  const candidate = String(extraOriginRaw || '').trim();
+  if (!candidate) continue;
+  try {
+    const u = new URL(candidate);
+    if (u.protocol === 'https:') trustedProdOrigins.add(u.origin);
+  } catch (_) {}
 }
+if (!process.env.PUBLIC_ORIGIN && process.env.RENDER === 'true') {
+  trustedProdOrigins.add('https://valleysecurityserviceagency.in');
+  trustedProdOrigins.add('https://www.valleysecurityserviceagency.in');
+}
+if (publicOrigin.hostname === 'valleysecurityserviceagency.in') {
+  trustedProdOrigins.add('https://www.valleysecurityserviceagency.in');
+}
+if (production) {
+  for (const key of ['VSA_DOCS_DIR','VSA_BULK_ARTIFACTS_DIR']) {
+    if (process.env[key]) {
+      const dir = fs.realpathSync(process.env[key]);
+      const root = fs.realpathSync(path.join(__dirname,'public'));
+      if (dir===root || dir.startsWith(root+path.sep)) throw Error('Private storage cannot reside in public.');
+      fs.accessSync(dir,fs.constants.R_OK | fs.constants.W_OK);
+    }
+  }
+  if (!dbUrl || JWT_SECRET === devEphemeralSecret || JWT_SECRET.trim().length < 32 ||
+      publicOrigin.protocol !== 'https:' || !configuredOriginRaw) {
+    throw new Error('Production requires DATABASE_URL, an HTTPS PUBLIC_ORIGIN and distinct secrets of at least 32 characters.');
+  }
+  if (process.env.KILL_SWITCH_KEY && process.env.KILL_SWITCH_KEY.trim() === JWT_SECRET) {
+    throw new Error('KILL_SWITCH_KEY must be distinct from JWT_SECRET.');
+  }
+  if (!Number.isInteger(BCRYPT_COST) || BCRYPT_COST < 10 || BCRYPT_COST > 15) throw new Error('Invalid password cost.');
+}
+function cardOrigin(req) {
+  return production || process.env.PUBLIC_ORIGIN ? publicOrigin.origin : req.protocol + '://' + req.get('host');
+}
+
 
 if (usePostgres) {
   try {
     const { Pool } = require('pg');
-    let finalDbUrl = dbUrl;
-    if (finalDbUrl && finalDbUrl.includes('sslmode=require') && !finalDbUrl.includes('uselibpqcompat=')) {
-      finalDbUrl += '&uselibpqcompat=true';
+    const target = new URL(dbUrl);
+    if (production) {
+      for (const k of ['ssl','sslmode','uselibpqcompat','sslcert','sslkey','sslrootcert','host','port']) target.searchParams.delete(k);
     }
     pool = new Pool({
-      connectionString: finalDbUrl,
-      ssl: { rejectUnauthorized: process.env.PG_ALLOW_INSECURE_SSL === 'true' ? false : (NODE_ENV === 'production') },
+      connectionString: target.toString(),
+      ssl: production ? { rejectUnauthorized: true } : (target.searchParams.get('sslmode') === 'disable' ? false : { rejectUnauthorized: true }),
       max: parseInt(process.env.PG_MAX_POOL || '20', 10),
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 10000
@@ -189,7 +214,7 @@ if (usePostgres) {
       }
 
       let attempts = 0;
-      const maxAttempts = 3;
+      const maxAttempts = typeof queryTextOrConfig === 'string' && /^\s*SELECT\s+1\s*;?\s*$/i.test(queryTextOrConfig) ? 3 : 1;
       while (attempts < maxAttempts) {
         try {
           return await rawQuery(queryTextOrConfig, values);
@@ -206,10 +231,10 @@ if (usePostgres) {
       }
     };
 
-    console.log('✅ PostgreSQL Connection Initialized with Resilient Query Retry');
+    console.log('PostgreSQL pool initialized.');
   } catch (e) {
     console.error('❌ PostgreSQL Initialization Error:', e.message);
-    usePostgres = false;
+    throw new Error('Cannot initialize PostgreSQL.');
   }
 }
 
@@ -234,7 +259,7 @@ function readLocalDb() {
       return JSON.parse(data);
     }
   } catch (e) {
-    console.error('Error reading local JSON database:', e);
+    throw new Error('Local database unreadable. Writes refused.', {cause: e});
   }
   return { employees: [], clients: [], assetsCatalog: [], departments: [], designations: [], manpowerTypes: [], templates: [], users: [], deployment_projects: [] };
 }
@@ -258,13 +283,14 @@ function readLocalDbSnapshot() {
   }
 }
 
+function atomicJsonWrite(destination, data) {
+  const temp = destination + '.' + crypto.randomUUID() + '.tmp';
+  fs.writeFileSync(temp, JSON.stringify(data, null, 2), {flag:'wx', mode:0o600});
+  fs.renameSync(temp, destination);
+}
 function writeLocalDb(data) {
   invalidateLocalDbReadCache();
-  try {
-    fs.writeFileSync(DB_PATH, JSON.stringify(data, null, 2), 'utf8');
-  } catch (e) {
-    console.error('Error writing local JSON database:', e);
-  }
+  atomicJsonWrite(DB_PATH, data);
 }
 
 function readPhotosDb() {
@@ -274,7 +300,7 @@ function readPhotosDb() {
       return JSON.parse(data);
     }
   } catch (e) {
-    console.error('Error reading local photos JSON database:', e);
+    throw new Error('Local media database unreadable.', {cause: e});
   }
   return {};
 }
@@ -300,11 +326,7 @@ function readPhotosDbSnapshot() {
 
 function writePhotosDb(data) {
   invalidatePhotosDbReadCache();
-  try {
-    fs.writeFileSync(PHOTOS_DB_PATH, JSON.stringify(data, null, 2), 'utf8');
-  } catch (e) {
-    console.error('Error writing local photos JSON database:', e);
-  }
+  atomicJsonWrite(PHOTOS_DB_PATH, data);
 }
 
 // Slug generator for clean project URLs
@@ -521,6 +543,10 @@ async function compressImageBase64(base64Str, width, height, fit = 'cover') {
     throw err;
   }
 
+  if (!metadata.width || !metadata.height || metadata.width * metadata.height > 25000000 || (metadata.pages || 1) > 1) {
+    throw Object.assign(new Error('Use a single image up to 25 megapixels.'),{statusCode:400});
+  }
+
   // Compress to JPEG for photo or PNG for transparent sig
   let outputBuffer;
   let outputMime = 'image/jpeg';
@@ -547,12 +573,20 @@ async function compressImageBase64(base64Str, width, height, fit = 'cover') {
   return `data:${outputMime};base64,${outputBuffer.toString('base64')}`;
 }
 
+// Hash exactly the inline scripts deployed in the static HTML, with HTML newline normalization.
+const scriptHashes = new Set();
+for (const name of fs.readdirSync(path.join(__dirname,'public')).filter(n=>n.endsWith('.html'))) {
+  const html=fs.readFileSync(path.join(__dirname,'public',name),'utf8').replace(/\r\n?/g,'\n');
+  for (const [,body] of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/ig)) {
+    if (body.trim()) scriptHashes.add("'sha256-"+crypto.createHash('sha256').update(body).digest('base64')+"'");
+  }
+}
 const app = express();
 
-// SECURITY: trust exactly 1 proxy hop (Render's edge / Cloudflare in front of us).
+// SECURITY: trust exactly 1 proxy hop when explicitly configured or hosted on Render.
 // Without this, express-rate-limit cannot read the real client IP from X-Forwarded-For
 // and throws ERR_ERL_UNEXPECTED_X_FORWARDED_FOR on every /api/* request.
-app.set('trust proxy', 1);
+app.set('trust proxy', (process.env.TRUST_PROXY_HOPS === '1' || (process.env.RENDER === 'true' && process.env.TRUST_PROXY_HOPS !== '0')) ? 1 : false);
 
 // SECURITY: disable framework fingerprint leak
 app.disable('x-powered-by');
@@ -563,18 +597,15 @@ app.use(helmet({
     useDefaults: true,
     directives: {
       "default-src": ["'self'"],
-      // Frontend loads: lucide (unpkg), jsbarcode (jsdelivr), qrious/html2canvas/jszip/cropperjs (cdnjs), Google GSI
+      // Package assets are served locally. Google sign-in is optional.
       "script-src": [
-        "'self'", "'unsafe-inline'", "'unsafe-eval'", "'wasm-unsafe-eval'",
-        "https://cdnjs.cloudflare.com",
-        "https://cdn.jsdelivr.net",
-        "https://unpkg.com",
+        "'self'", ...scriptHashes, "'wasm-unsafe-eval'",
         "https://accounts.google.com"
       ],
       // The legacy vanilla-JS frontend uses inline onclick/onsubmit/onload handlers throughout.
       // Without this, every button in the dashboard stops working.
       "script-src-attr": ["'unsafe-inline'"],
-      "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://cdnjs.cloudflare.com", "https://unpkg.com", "https://accounts.google.com/gsi/style"],
+      "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://accounts.google.com/gsi/style"],
       "font-src": ["'self'", "https://fonts.gstatic.com", "data:"],
       "img-src": ["'self'", "data:", "blob:", "https:"],
       "connect-src": ["'self'", "https://accounts.google.com", "https://oauth2.googleapis.com"],
@@ -591,83 +622,39 @@ app.use(helmet({
   crossOriginResourcePolicy: { policy: "cross-origin" },
   // Google Sign-In needs to open its own popup/iframe – relax COOP from default
   crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" },
-  referrerPolicy: { policy: "strict-origin-when-cross-origin" },
+  referrerPolicy: { policy: "no-referrer" },
   frameguard: { action: "deny" },
   hsts: NODE_ENV === 'production' ? { maxAge: 31536000, includeSubDomains: true, preload: true } : false
 }));
 
 // SECURITY: Permissions-Policy header
 app.use((req, res, next) => {
+  if (/^\/(api\/|kill-switch)/i.test(req.path) || /\.(csv|vcf)$/i.test(req.path)) res.set('Cache-Control','private, no-store');
+  if (req.path !== '/verification.html' || req.originalUrl.includes('?')) res.set('X-Robots-Tag','noindex, nofollow, noarchive');
+  if (production) {
+    const sendJson = res.json.bind(res);
+    res.json = data => res.statusCode >= 500 && req.path !== '/api/health'
+      ? sendJson({success:false,error:'Service unavailable. Please retry.'}) : sendJson(data);
+  }
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
   next();
 });
 
-// SECURITY: Explicit CORS & CSRF Origin Allowlist (shared dynamic Render/env helper)
-const DEFAULT_TRUSTED_HOSTS = new Set([
-  'valleysecurityserviceagency.in',
-  'www.valleysecurityserviceagency.in',
-  'valley-security-system1.onrender.com',
-  'valley-security-system.onrender.com',
-  'localhost',
-  '127.0.0.1'
-]);
-
-function normalizeHostEntry(raw) {
-  const val = String(raw || '').trim().replace(/\/+$/, '');
-  if (!val) return '';
+// SECURITY: Explicit CORS & CSRF Origin Allowlist (never trusting raw Host/X-Forwarded-Host headers in production)
+function isTrustedOrigin(source, host) {
   try {
-    if (val.includes('://')) {
-      return new URL(val).hostname.toLowerCase();
-    }
-  } catch (_) {}
-  return val.replace(/^https?:\/\//i, '').split('/')[0].split(':')[0].toLowerCase();
+    const origin = new URL(source).origin;
+    if (production) return trustedProdOrigins.has(origin);
+    const extra = [process.env.RENDER_EXTERNAL_URL, ...(process.env.ALLOWED_ORIGINS || '').split(',')];
+    if (process.env.RENDER_EXTERNAL_HOSTNAME) extra.push('https://' + process.env.RENDER_EXTERNAL_HOSTNAME.replace(/^https?:\/\//i,''));
+    return ['http://'+host, 'https://'+host, ...extra.map(x=>String(x || '').trim().replace(/\/$/,''))].includes(origin);
+  } catch { return false; }
 }
 
-function isTrustedOrigin(originHeader, reqHostHeader = '', forwardedHostHeader = '') {
-  if (!originHeader || typeof originHeader !== 'string') return false;
-  let originUrl;
-  try {
-    originUrl = new URL(originHeader.trim());
-  } catch (_) {
-    return false;
-  }
-  if (!['http:', 'https:'].includes(originUrl.protocol)) return false;
-
-  const originNorm = originUrl.origin.toLowerCase();
-  const originHost = originUrl.hostname.toLowerCase();
-  const reqHost = normalizeHostEntry(reqHostHeader);
-  const fwdHost = normalizeHostEntry(String(forwardedHostHeader || '').split(',')[0]);
-
-  if (reqHost && originHost === reqHost) return true;
-  if (fwdHost && originHost === fwdHost) return true;
-  if (DEFAULT_TRUSTED_HOSTS.has(originHost)) return true;
-
-  const renderHost = normalizeHostEntry(process.env.RENDER_EXTERNAL_HOSTNAME);
-  if (renderHost && originHost === renderHost) return true;
-
-  const renderUrlHost = normalizeHostEntry(process.env.RENDER_EXTERNAL_URL);
-  if (renderUrlHost && originHost === renderUrlHost) return true;
-
-  const envEntries = String(process.env.ALLOWED_ORIGINS || '')
-    .split(',')
-    .map(s => s.trim().replace(/\/+$/, ''))
-    .filter(Boolean);
-
-  for (const entry of envEntries) {
-    if (entry.includes('://')) {
-      try {
-        if (new URL(entry).origin.toLowerCase() === originNorm) return true;
-      } catch (_) {}
-    } else if (normalizeHostEntry(entry) === originHost) {
-      return true;
-    }
-  }
-  return false;
-}
 
 app.use(cors((req, callback) => {
   const origin = req.headers.origin;
-  const allow = !origin || isTrustedOrigin(origin, req.headers.host, req.headers['x-forwarded-host']);
+  const allow = !origin || isTrustedOrigin(origin, req.headers.host);
   callback(null, {
     origin: allow,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
@@ -718,18 +705,15 @@ function validateStringIdArray(ids, { min = 1, max = 500, label = 'employeeIds' 
 }
 
 // SECURITY: Same-Origin CSRF guard for cookie-authenticated state-changing requests
-app.use((req, res, next) => {
-  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
-  const hasBearer = req.headers?.authorization && req.headers.authorization.startsWith('Bearer ');
-  if (!req.cookies?.auth_token || hasBearer) return next();
-
-  const sourceHeader = req.headers.origin || req.headers.referer;
-  if (!sourceHeader) return next();
-
-  if (isTrustedOrigin(sourceHeader, req.headers.host, req.headers['x-forwarded-host'])) {
-    return next();
+app.use((req,res,next) => {
+  if (['GET','HEAD','OPTIONS'].includes(req.method)) return next();
+  const source = req.headers.origin || req.headers.referer;
+  const cookie = req.cookies.auth_token || req.cookies.vsa_kill_session;
+  if ((source && !isTrustedOrigin(source, req.headers.host)) ||
+      (production && cookie && !source) || req.headers['sec-fetch-site'] === 'cross-site') {
+    return res.status(403).json({success:false,error:'Untrusted request origin.'});
   }
-  return res.status(403).json({ success: false, error: 'CSRF validation failed: untrusted request origin.' });
+  next();
 });
 
 // SECURITY: HTTP Parameter Pollution (HPP) & prototype-key query defense
@@ -773,12 +757,15 @@ function sanitizeInput(obj) {
 
 app.use((req, res, next) => {
   if (req.body !== undefined) {
+    const password = req.body?.password;
     req.body = sanitizeInput(req.body);
+    if (typeof password === 'string') req.body.password = password;
   }
   next();
 });
 
 // SECURITY: rate limiters
+const controlLimiter = rateLimit({ windowMs: 900000, limit: 8, standardHeaders:true, legacyHeaders:false });
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,   // 15 minutes
   max: 5,                     // 5 failed attempts per IP
@@ -823,8 +810,7 @@ const verificationLimiter = rateLimit({
 // Apply general API limiter to /api/* routes, but exclude binary media assets and dedicated verification endpoint
 app.use('/api/', (req, res, next) => {
   if (
-    req.path.endsWith('/photo') ||
-    req.path.endsWith('/signature') ||
+    (req.cookies.auth_token && (req.path.endsWith('/photo') || req.path.endsWith('/signature'))) ||
     req.path.includes('default-avatar') ||
     req.path.includes('/logo') ||
     req.path === '/verify-card' ||
@@ -840,7 +826,14 @@ app.use('/api/', (req, res, next) => {
 // KILL SWITCH — Site Enable/Disable State
 // --------------------------------------------------------------------------
 const devEphemeralKillKey = crypto.randomBytes(32).toString('hex');
-const KILL_SWITCH_KEY = checkEnv('KILL_SWITCH_KEY', { fallback: devEphemeralKillKey });
+const KILL_SWITCH_KEY = checkEnv('KILL_SWITCH_KEY', { minLength: 32, fallback: devEphemeralKillKey });
+const KILL_SWITCH_ENABLED = typeof process.env.KILL_SWITCH_KEY === 'string' &&
+  process.env.KILL_SWITCH_KEY.trim().length >= 32 &&
+  process.env.KILL_SWITCH_KEY.trim() !== JWT_SECRET &&
+  process.env.KILL_SWITCH_KEY.trim() !== 'VSA-SALIM-MASTER-2024';
+if (production && !KILL_SWITCH_ENABLED) {
+  console.warn('⚠️ KILL_SWITCH_KEY is missing, <32 chars, or not distinct from JWT_SECRET; /kill-switch login is disabled.');
+}
 let _siteEnabled = true; // in-memory flag (loaded from DB on startup)
 
 async function loadSiteEnabledFromDb() {
@@ -850,49 +843,38 @@ async function loadSiteEnabledFromDb() {
     if (res.rows.length > 0) {
       _siteEnabled = res.rows[0].value === true || res.rows[0].value === 'true';
     } else {
-      await pool.query('INSERT INTO settings (key, "value") VALUES ($1, $2) ON CONFLICT (key) DO NOTHING', ['site_enabled', JSON.stringify(true)]);
+      // Default enabled until explicitly changed.
       _siteEnabled = true;
     }
     console.log(`🔌 Kill Switch loaded — Site is ${_siteEnabled ? '✅ ENABLED' : '🔴 DISABLED'}`);
   } catch (e) {
-    console.warn('⚠️ Could not load kill switch state from DB:', e.message);
+    throw e;
   }
 }
 
 async function setSiteEnabled(value) {
-  _siteEnabled = value;
   if (usePostgres && pool) {
     try {
       await pool.query('INSERT INTO settings (key, "value") VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET "value" = EXCLUDED."value"', ['site_enabled', JSON.stringify(value)]);
     } catch (e) {
-      console.warn('⚠️ Could not persist kill switch state to DB:', e.message);
+      return false;
     }
   }
+  _siteEnabled = value;
+  return true;
 }
 
-// Generate a signed kill-switch session token (HMAC-SHA256 of a nonce)
+// Control sessions expire after four hours and are invalidated on logout.
+const controlSessions = new Map();
 function generateKillSwitchSession() {
-  const nonce = crypto.randomBytes(32).toString('hex');
-  const sig = crypto.createHmac('sha256', KILL_SWITCH_KEY).update(nonce).digest('hex');
-  return `${nonce}.${sig}`;
+  const now = Date.now();
+  for (const [key,expiry] of controlSessions) if (expiry <= now) controlSessions.delete(key);
+  const token = crypto.randomBytes(32).toString('hex');
+  controlSessions.set(token,now + 4*60*60*1000);
+  return token;
 }
-
-// Verify the signed session token — never stores the raw key in the cookie
 function isKillSwitchAuthenticated(req) {
-  const session = req.cookies ? req.cookies.vsa_kill_session : null;
-  if (!session || !session.includes('.')) return false;
-
-  try {
-    const dotIdx = session.lastIndexOf('.');
-    const nonce = session.substring(0, dotIdx);
-    const providedSig = session.substring(dotIdx + 1);
-    const expectedSig = crypto.createHmac('sha256', KILL_SWITCH_KEY).update(nonce).digest('hex');
-
-    // Timing-safe comparison of HMAC signatures
-    return timingSafeTokenMatch(expectedSig, providedSig);
-  } catch (err) {
-    return false;
-  }
+  return controlSessions.get(req.cookies?.vsa_kill_session) > Date.now();
 }
 
 // Kill switch control portal
@@ -907,11 +889,11 @@ app.get('/kill-switch', async (req, res) => {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VSA Access Portal</title>
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/fonts/fonts.css">
   <style>
     *{margin:0;padding:0;box-sizing:border-box;}
     body{
-      font-family:'Outfit',sans-serif;
+      font-family:'Plus Jakarta Sans',sans-serif;
       min-height:100vh;
       display:flex;
       align-items:center;
@@ -947,7 +929,7 @@ app.get('/kill-switch', async (req, res) => {
       border-radius:12px;
       color:#fff;
       font-size:15px;
-      font-family:'Outfit',sans-serif;
+      font-family:'Plus Jakarta Sans',sans-serif;
       transition:all 0.25s ease;
     }
     input:focus{
@@ -966,7 +948,7 @@ app.get('/kill-switch', async (req, res) => {
       font-weight:700;
       color:#fff;
       cursor:pointer;
-      font-family:'Outfit',sans-serif;
+      font-family:'Plus Jakarta Sans',sans-serif;
       box-shadow:0 6px 20px rgba(200,16,46,0.3);
       transition:transform 0.15s, box-shadow 0.15s;
     }
@@ -1049,11 +1031,11 @@ app.get('/kill-switch', async (req, res) => {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>VSA Control Panel</title>
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/fonts/fonts.css">
   <style>
     *{margin:0;padding:0;box-sizing:border-box;}
     body{
-      font-family:'Outfit',sans-serif;
+      font-family:'Plus Jakarta Sans',sans-serif;
       min-height:100vh;
       display:flex;
       align-items:center;
@@ -1105,7 +1087,7 @@ app.get('/kill-switch', async (req, res) => {
       border-radius:14px;
       font-size:17px;
       font-weight:800;
-      font-family:'Outfit',sans-serif;
+      font-family:'Plus Jakarta Sans',sans-serif;
       cursor:pointer;
       transition:transform 0.15s,box-shadow 0.15s;
       color:#fff;
@@ -1188,7 +1170,10 @@ app.get('/kill-switch', async (req, res) => {
 });
 
 // Process login to kill-switch portal
-app.post('/kill-switch/login', authLimiter, async (req, res) => {
+app.post('/kill-switch/login', controlLimiter, async (req, res) => {
+  if (!KILL_SWITCH_ENABLED) {
+    return res.status(503).send('Kill switch disabled until a distinct 32+ character KILL_SWITCH_KEY is configured.');
+  }
   const { key } = req.body;
   if (!key) {
     return res.redirect('/kill-switch?error=invalid');
@@ -1214,6 +1199,7 @@ app.post('/kill-switch/login', authLimiter, async (req, res) => {
 
 // Process logout of kill-switch portal
 app.post('/kill-switch/logout', (req, res) => {
+  controlSessions.delete(req.cookies.vsa_kill_session);
   res.clearCookie('vsa_kill_session');
   res.redirect('/kill-switch');
 });
@@ -1224,7 +1210,8 @@ app.post('/kill-switch/set', async (req, res) => {
     return res.status(401).send('Unauthorized access to kill switch actions.');
   }
   const enableValue = req.query.enable === 'true';
-  await setSiteEnabled(enableValue);
+  if (!['true','false'].includes(req.query.enable)) return res.status(400).send('Invalid setting.');
+  if (!await setSiteEnabled(enableValue)) return res.status(503).send('Change could not be saved.');
   console.log(`🔌 Kill Switch SET — Site is now ${_siteEnabled ? '✅ ENABLED' : '🔴 DISABLED'}`);
   res.redirect('/kill-switch');
 });
@@ -1234,11 +1221,11 @@ app.post('/kill-switch/toggle', async (req, res) => {
   if (!isKillSwitchAuthenticated(req)) {
     return res.status(401).send('Unauthorized access to kill switch actions.');
   }
-  await setSiteEnabled(!_siteEnabled);
+  if (!await setSiteEnabled(!_siteEnabled)) return res.status(503).send('Change could not be saved.');
   res.redirect('/kill-switch');
 });
 
-// Kill switch middleware — destroy connection for ALL traffic when site is disabled
+// Return a temporary outage response while the site is disabled.
 function killSwitchMiddleware(req, res, next) {
   // Always let through: control page & its session routes
   if (
@@ -1250,9 +1237,8 @@ function killSwitchMiddleware(req, res, next) {
   ) {
     return next();
   }
-  // Site is disabled — forcibly close TCP connection with no response
   if (!_siteEnabled) {
-    return req.socket.destroy();
+    return res.status(503).set('Retry-After','300').send('Service temporarily unavailable.');
   }
   next();
 }
@@ -1263,45 +1249,25 @@ app.use(killSwitchMiddleware);
 // AUTHENTICATION & RBAC MIDDLEWARE
 // --------------------------------------------------------------------------
 async function resolveAuthenticatedUser(token) {
-  const verified = jwt.verify(token, JWT_SECRET);
-  let canonicalRole = security.normalizeRole(verified.role);
-
-  if (verified && verified.email) {
-    try {
-      let dbUserRow = null;
-      if (usePostgres && pool) {
-        const res = await pool.query('SELECT email, data, is_active FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1', [verified.email]).catch(async () => {
-          return await pool.query('SELECT email, data FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1', [verified.email]);
-        });
-        if (res.rows.length > 0) dbUserRow = res.rows[0];
-      } else {
-        const localDb = readLocalDb();
-        const found = (localDb.users || []).find(u => u.email && u.email.toLowerCase() === String(verified.email).toLowerCase());
-        if (found) dbUserRow = { email: found.email, data: { role: found.role, name: found.name, active: found.active }, is_active: found.active };
-      }
-
-      if (dbUserRow) {
-        const uData = typeof dbUserRow.data === 'string' ? JSON.parse(dbUserRow.data) : (dbUserRow.data || {});
-        if (dbUserRow.is_active === false || uData.active === false) {
-          const err = new Error('User account is deactivated.');
-          err.statusCode = 401;
-          throw err;
-        }
-        if (uData.role) {
-          canonicalRole = security.normalizeRole(uData.role);
-        }
-      }
-    } catch (lookupErr) {
-      if (lookupErr.statusCode === 401) throw lookupErr;
-    }
+  const session = jwt.verify(token, JWT_SECRET, {algorithms:['HS256'], audience:'staff'});
+  if (!session.email || !session.jti || !session.exp) throw new Error('Invalid staff session.');
+  const email = String(session.email).toLowerCase();
+  let account;
+  if (usePostgres) {
+    const {rows} = await pool.query('SELECT id, email, data, is_active FROM users WHERE LOWER(email)=$1 LIMIT 2',[email]);
+    if (rows.length === 1 && rows[0].is_active === true) account = {...rows[0].data, id:rows[0].id};
+  } else {
+    const matches = (readLocalDbSnapshot().users || []).filter(u=>u.email?.toLowerCase()===email);
+    if (matches.length === 1) account = matches[0];
   }
-
-  return {
-    ...verified,
-    role: verified.role || canonicalRole,
-    canonicalRole,
-    permissions: security.getPermissionsForRole(canonicalRole)
-  };
+  if (!account?.role || account.active === false || String(account.id || '') !== String(session.id || '') ||
+      (account.sessionVersion || '') !== session.sessionVersion) throw new Error('Session no longer valid.');
+  const role = security.normalizeRole(account.role);
+  return {id:account.id, email, name:account.name || session.name, role, canonicalRole:role, permissions:security.getPermissionsForRole(role)};
+}
+function issueSession(user, version) {
+  return jwt.sign({id:user.id, email:user.email, name:user.name, sessionVersion:version || ''}, JWT_SECRET,
+    {expiresIn:JWT_EXPIRES_IN, jwtid:crypto.randomUUID(), audience:'staff', algorithm:'HS256'});
 }
 
 async function authenticateToken(req, res, next) {
@@ -1379,7 +1345,7 @@ app.get('/IUST_Employees.csv', authenticateToken, security.requirePermission('em
     emps.forEach(e => {
       const mobile = e.mobile ? String(e.mobile).replace(/\D/g, '') : '';
       const formattedPhone = mobile.length === 10 ? `+91${mobile}` : (mobile ? `+${mobile}` : '');
-      const uploadLink = `https://valleysecurityserviceagency.in/upload-photo.html?id=${encodeURIComponent(e.id || '')}`;
+      const uploadLink = photoInvitation(req,e);
       csvContent += [
         escapeCsvCell(e.id),
         escapeCsvCell(e.name),
@@ -1408,7 +1374,7 @@ app.get('/IUST_Employees.csv', authenticateToken, security.requirePermission('em
 });
 
 // Redirect middleware for static HTML pages and asset protection
-function protectHtmlPages(req, res, next) {
+async function protectHtmlPages(req, res, next) {
   const reqPathLower = (req.path || '').toLowerCase();
 
   // Block any attempt to access hidden dot-files or sensitive server extensions
@@ -1423,7 +1389,7 @@ function protectHtmlPages(req, res, next) {
       return res.status(401).json({ error: 'Unauthorized file access.' });
     }
     try {
-      jwt.verify(token, JWT_SECRET);
+      await resolveAuthenticatedUser(token);
       return next();
     } catch (e) {
       return res.status(401).json({ error: 'Unauthorized file access.' });
@@ -1446,7 +1412,7 @@ function protectHtmlPages(req, res, next) {
 
   const publicPages = [
     '/login.html', '/register.html', '/upload-photo.html', '/verification.html', '/offline.html',
-    '/firm-config.js', '/portrait-studio.js', '/styles.css', '/developer.jpg', '/favicon.png',
+    '/firm-config.js', '/portrait-studio.js', '/styles.css', '/accessibility.css', '/developer.jpg', '/favicon.png',
     '/manifest.json', '/sw.js',
     '/robots.txt', '/sitemap.xml'
   ];
@@ -1462,7 +1428,7 @@ function protectHtmlPages(req, res, next) {
   }
 
   try {
-    jwt.verify(token, JWT_SECRET);
+    await resolveAuthenticatedUser(token);
     next();
   } catch (err) {
     res.clearCookie('auth_token');
@@ -1483,14 +1449,14 @@ const noCacheOptions = {
   }
 };
 
-app.get('/', (req, res) => {
+app.get('/', async (req, res) => {
   const token = req.cookies.auth_token;
   if (!token) {
     return res.sendFile(path.join(__dirname, 'public', 'login.html'), noCacheOptions);
   }
 
   try {
-    jwt.verify(token, JWT_SECRET);
+    await resolveAuthenticatedUser(token);
     res.sendFile(path.join(__dirname, 'public', 'index.html'), noCacheOptions);
   } catch (err) {
     res.clearCookie('auth_token');
@@ -1503,6 +1469,7 @@ app.get('/index.html', protectHtmlPages, (req, res) => {
 });
 
 // Serve public login and other static assets with absolute no-cache headers
+app.get('/assets/:file',require('./lib/browserAssets').serve);
 app.use(protectHtmlPages);
 app.use(express.static(path.join(__dirname, 'public'), {
   etag: true,
@@ -1517,7 +1484,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
       res.setHeader('Content-Type', 'application/manifest+json; charset=UTF-8');
       res.setHeader('Cache-Control', 'public, max-age=3600');
     } else if (ext === '.html') {
-      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      res.setHeader('Cache-Control', 'private, no-store');
     } else if (['.woff2', '.woff', '.ttf', '.eot'].includes(ext) || filePath.includes(path.sep + 'fonts' + path.sep) || filePath.includes(path.sep + 'lib' + path.sep)) {
       res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=2592000');
     } else if (['.png', '.jpg', '.jpeg', '.webp', '.svg', '.ico'].includes(ext)) {
@@ -1684,29 +1651,22 @@ async function runImageMigration() {
 // POSTGRESQL TABLE INIT & AUTO-MIGRATION
 // --------------------------------------------------------------------------
 async function initDatabase() {
-  if (!usePostgres || !pool) return;
-  let connected = false;
-  let lastErr = null;
-  for (let attempt = 1; attempt <= 4; attempt++) {
-    try {
-      await pool.query('SELECT 1');
-      connected = true;
-      break;
-    } catch (err) {
-      lastErr = err;
-      if (attempt < 4) {
-        const waitMs = attempt * 1500;
-        console.warn(`⚠️ PostgreSQL startup probe attempt ${attempt}/4 failed (${err.message}). Retrying in ${waitMs}ms...`);
-        await new Promise(r => setTimeout(r, waitMs));
+  if (!usePostgres) return;
+  await pool.query('SELECT 1');
+  // The web process never migrates or seeds a live database during startup.
+  if (!isolated || process.env.VSA_EMPTY_FIXTURE !== '1') {
+    const rows = (await pool.query('SELECT version, checksum FROM schema_migrations')).rows;
+    for (const migration of migrator.discoverMigrations()) {
+      if (!rows.some(r => r.version === migration.version && r.checksum === migration.checksum)) {
+        throw new Error('Unapplied or changed migration ' + migration.version + '. Review schema offline.');
       }
     }
-  }
-  if (!connected) {
-    console.warn('⚠️ PostgreSQL is offline/unreachable. Falling back to local db.json database.');
-    console.warn(`Reason: ${lastErr ? lastErr.message : 'unknown'}`);
-    usePostgres = false;
+    await pool.query('SELECT email, is_active FROM users LIMIT 0');
+    await pool.query('SELECT id, canonical_status FROM employees LIMIT 0');
     return;
   }
+  const empty = await pool.query("SELECT COUNT(*) AS n FROM pg_tables WHERE schemaname='public'");
+  if (Number(empty.rows[0].n) !== 0) throw new Error('Requires a fresh, empty test database.');
   console.log('✅ PostgreSQL Connection Verified Online');
 
   try {
@@ -1827,209 +1787,12 @@ async function initDatabase() {
 
     console.log('✅ PostgreSQL Database Tables & Indexes Verified/Initialized');
 
-    // Run versioned, idempotent SQL migrations (Phase 2 canonical schema & future migrations)
-    await migrator.migrateUp(pool, { logger: console });
-
-    // Check if initial seeding has already been performed in the past
-    const seedCheck = await pool.query('SELECT "value" FROM settings WHERE key = \'initial_seeding_done\'');
-    if (seedCheck.rows.length > 0 && (seedCheck.rows[0].value === true || seedCheck.rows[0].value === 'true')) {
-      console.log('✅ Database already seeded. Skipping initial migration seeding.');
-      return;
-    }
-
-    console.log('🔄 Seeding database for the first time...');
-    const localDb = readLocalDb();
-
-    // 1. Seed settings classifications
-    const settingsCheck = await pool.query('SELECT COUNT(*) FROM settings');
-    if (parseInt(settingsCheck.rows[0].count, 10) === 0) {
-      console.log('🔄 Seeding settings classifications...');
-      if (localDb.departments) await pool.query('INSERT INTO settings (key, "value") VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET "value" = EXCLUDED."value"', ['departments', JSON.stringify(localDb.departments)]);
-      if (localDb.designations) await pool.query('INSERT INTO settings (key, "value") VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET "value" = EXCLUDED."value"', ['designations', JSON.stringify(localDb.designations)]);
-      if (localDb.manpowerTypes) await pool.query('INSERT INTO settings (key, "value") VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET "value" = EXCLUDED."value"', ['manpowerTypes', JSON.stringify(localDb.manpowerTypes)]);
-    }
-
-    // 2. Seed users
-    const userCheck = await pool.query('SELECT COUNT(*) FROM users');
-    if (parseInt(userCheck.rows[0].count, 10) === 0) {
-      console.log('🔄 Seeding admin users...');
-      for (const u of (localDb.users || [])) {
-        let hash = u.password;
-        if (!hash.startsWith('$2')) {
-          hash = await bcrypt.hash(u.password, BCRYPT_COST);
-        }
-        await pool.query('INSERT INTO users (email, password, data) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [
-          u.email,
-          hash,
-          JSON.stringify({ name: u.name, role: u.role, createdAt: u.createdAt })
-        ]);
-      }
-    }
-
-    // 3. Seed templates
-    console.log('🔄 Seeding badge templates...');
-    for (const t of (localDb.templates || [])) {
-      await pool.query('INSERT INTO templates (id, data) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING', [t.id, JSON.stringify(t)]);
-    }
-
-    // Seed NIFT template if not present
-    const niftCheck = await pool.query("SELECT id FROM templates WHERE id = 'tpl-nift'");
-    if (niftCheck.rows.length === 0) {
-      console.log('🔄 Seeding NIFT Srinagar badge template...');
-      const defaultTplRes = await pool.query("SELECT data FROM templates WHERE id = 'tpl-default'");
-      let defaultLogo = 'preset-vsa-logo';
-      let defaultSig = 'preset-vsa-sig';
-      if (defaultTplRes.rows.length > 0) {
-        const defaultData = typeof defaultTplRes.rows[0].data === 'string' 
-          ? JSON.parse(defaultTplRes.rows[0].data) 
-          : defaultTplRes.rows[0].data;
-        defaultLogo = defaultData.logo || defaultLogo;
-        defaultSig = defaultData.signature || defaultSig;
-      }
-      const niftTemplate = {
-        id: 'tpl-nift',
-        name: 'NIFT Srinagar Template',
-        layout: 'vertical',
-        font: "'Plus Jakarta Sans', sans-serif",
-        backgroundColor: '#ffffff',
-        headerBgColor: '#0c2340', // Navy blue
-        accentColor: '#dfba5f',   // Gold
-        headerText: 'VALLEY SECURITY AGENCY',
-        subheaderText: 'NIFT SRINAGAR CAMPUS',
-        logoSize: 50,
-        headerHeight: 90,
-        headerFontSize: 14,
-        photoWidth: 85,
-        photoHeight: 105,
-        qrSize: 70,
-        detailsFontSize: 8,
-        backgroundImage: '',
-        logo: defaultLogo,
-        signature: defaultSig,
-        fields: {
-          photo: true,
-          name: false,
-          designation: false,
-          department: false,
-          empid: false,
-          father: false,
-          phone: false,
-          email: false,
-          blood: false,
-          address: false,
-          signature: true,
-          qrcode: true,
-          barcode: true,
-          validity: false
-        },
-        isVisualTemplate: true
-      };
-      await pool.query('INSERT INTO templates (id, data) VALUES ($1, $2)', ['tpl-nift', JSON.stringify(niftTemplate)]);
-    }
-
-    // Seed office template if not present
-    const officeCheck = await pool.query("SELECT id FROM templates WHERE id = 'tpl-office'");
-    if (officeCheck.rows.length === 0) {
-      console.log('🔄 Seeding Office Staff Pass (office) badge template...');
-      const officeTemplate = {
-        id: 'tpl-office',
-        name: 'office',
-        cardTitle: 'ADMIN',
-        layout: 'horizontal',
-        cardTheme: 'organic-wave',
-        photoShape: 'circle',
-        nameStyle: 'clean',
-        barcodePosition: 'bottom-center',
-        font: "'Playfair Display', 'Georgia', serif",
-        backgroundColor: '#ffffff',
-        headerBgColor: '#7a0c0c',
-        accentColor: '#c8102e',
-        labelColor: '#64748b',
-        valueColor: '#c8102e',
-        headerText: 'VALLEY SECURITY AGENCY',
-        subheaderText: 'SHAHIDGUNJ SRINAGAR 7889311608',
-        logoSize: 42,
-        headerHeight: 65,
-        headerFontSize: 12,
-        photoWidth: 115,
-        photoHeight: 115,
-        photoTopOffset: 12,
-        qrSize: 62,
-        detailsFontSize: 8.5,
-        nameFontSize: 18,
-        designationFontSize: 11,
-        rowPadding: 2,
-        labelWidth: 38,
-        labelValueSpacing: 6,
-        logo: 'preset-vsa-logo',
-        signature: 'preset-vsa-sig',
-        fields: {
-          photo: true,
-          name: true,
-          designation: true,
-          department: true,
-          empid: true,
-          father: true,
-          phone: true,
-          email: false,
-          blood: true,
-          address: true,
-          signature: true,
-          qrcode: true,
-          barcode: true,
-          validity: true
-        },
-        fieldOrder: ['empid', 'father', 'department', 'blood', 'validity', 'address', 'phone'],
-        isVisualTemplate: true
-      };
-      await pool.query('INSERT INTO templates (id, data) VALUES ($1, $2)', ['tpl-office', JSON.stringify(officeTemplate)]);
-    }
-
-    // Auto-compress oversized inline template images (e.g., 580KB tpl-default logo) cleanly with sharp
-    try {
-      const optRes = await templatesLib.optimizeOversizedTemplates({ usePostgres, pool, readLocalDb, writeLocalDb }, sharp);
-      if (optRes.compressedCount > 0) {
-        console.log(`⚡ Compressed ${optRes.compressedCount} oversized template asset(s), saved ${Math.round(optRes.savedBytes / 1024)} KB.`);
-      }
-    } catch (err) {
-      console.warn('⚠️ Could not auto-compress PostgreSQL templates:', err.message);
-    }
-
-    // 4. Seed clients
-    const clientsCheck = await pool.query('SELECT COUNT(*) FROM clients');
-    if (parseInt(clientsCheck.rows[0].count, 10) === 0) {
-      console.log('🔄 Seeding clients...');
-      for (const c of (localDb.clients || [])) {
-        await pool.query('INSERT INTO clients (name, data) VALUES ($1, $2) ON CONFLICT DO NOTHING', [c.name, JSON.stringify(c)]);
-      }
-    }
-
-    // 5. Seed employees
-    const employeesCheck = await pool.query('SELECT COUNT(*) FROM employees');
-    if (parseInt(employeesCheck.rows[0].count, 10) === 0) {
-      console.log('🔄 Seeding employees...');
-      for (const emp of (localDb.employees || [])) {
-        await pool.query('INSERT INTO employees (id, data) VALUES ($1, $2) ON CONFLICT DO NOTHING', [emp.id, JSON.stringify(emp)]);
-      }
-    }
-
-    // Clean up target phone number in templates, settings, and employees in PostgreSQL
-    await pool.query("UPDATE templates SET data = REPLACE(data::text, '6006495505', '7889311608')::jsonb");
-    await pool.query("UPDATE employees SET data = REPLACE(data::text, '6006495505', '7889311608')::jsonb");
-    await pool.query('UPDATE settings SET "value" = REPLACE("value"::text, \'6006495505\', \'7889311608\')::jsonb');
-    console.log('✅ PostgreSQL database records cleaned (phone number updated)');
-
-    // Mark initial seeding as completed
-    await pool.query('INSERT INTO settings (key, "value") VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET "value" = EXCLUDED."value"', ['initial_seeding_done', JSON.stringify(true)]);
-    console.log('✅ Initial database seeding marked completed.');
+    // Local synthetic fixture only. Never run legacy cleanup SQL on startup.
+    await require('./tests/lib/fixtureSchema')(pool, migrator);
   } catch (err) {
-    console.error('❌ PostgreSQL Initialization Error:', err.message);
+    throw err;
   }
 }
-
-// --------------------------------------------------------------------------
-// API ENDPOINTS
-// --------------------------------------------------------------------------
 
 // (Kill switch endpoints are handled above via /kill-switch secret URL)
 
@@ -2216,12 +1979,16 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
     } = req.body || {};
     const rawPhoto = photoBase64 || (req.body && req.body.photo);
     
-    if (!name || !mobile) {
+    const fields = [name,mobile,guardianName,relationType,dob,bloodGroup,department,designation,gender,currentAddress,deploymentProjectId,deploymentProjectSlug,projectSlug,projectId,clientDeviceId,submissionNonce];
+    if (fields.some(v=>v != null && (typeof v !== 'string' || v.length>512 || /[<>\u0000-\u001f]/.test(v)))) {
+      return res.status(400).json({error:'Invalid registration fields.'});
+    }
+    if (!name || !mobile || name.length>120) {
       return res.status(400).json({ error: 'Name and Mobile number are required.' });
     }
 
     const cleanMobile = String(mobile).replace(/\D/g, '');
-    if (cleanMobile.length < 5) {
+    if (!/^[+()0-9 -]+$/.test(mobile) || !/^(91)?[0-9]{10}$/.test(cleanMobile)) {
       return res.status(400).json({ error: 'Please enter a valid mobile number.' });
     }
 
@@ -2230,6 +1997,7 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
     let matchedProject = null;
     if (targetProjectIdent) {
       matchedProject = await getDeploymentProject(String(targetProjectIdent));
+      if (!matchedProject || /^(archived|closed|inactive)$/i.test(matchedProject.data?.status || '')) return res.status(404).json({error:'Project unavailable.'});
     }
 
     const allowedProjectDesignations = matchedProject ? resolveProjectAllowedDesignations(matchedProject) : [];
@@ -2249,9 +2017,9 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
       }
     }
 
-    const validDept = department || (matchedProject && matchedProject.data?.department) || (matchedProject && matchedProject.name) || 'Islamic University of Science and Technology';
-    const validGender = gender || 'Male';
-    const validBlood = bloodGroup || 'O+';
+    const validDept = matchedProject?.data?.department || matchedProject?.name || department || '';
+    const validGender = gender || '';
+    const validBlood = bloodGroup || '';
 
     const cleanDeviceId = String(clientDeviceId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
     const cleanNonce = String(submissionNonce || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
@@ -2302,7 +2070,7 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
       cookieEmpId
     });
     if (priorApplication) {
-      const { existing, matchedByCookieOrDevice } = priorApplication;
+      const { existing } = priorApplication;
       await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
         actorEmail: 'public-portal',
         actorRole: 'PUBLIC',
@@ -2317,7 +2085,7 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
         code: 'ALREADY_APPLIED',
         error: 'You have already submitted an application. Only one application per person is allowed.'
       };
-      if (matchedByCookieOrDevice) {
+      if (cookieEmpId && cookieEmpId === existing.id) {
         responsePayload.receipt = {
           employeeId: existing.id,
           name: existing.name || '',
@@ -2512,107 +2280,87 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
   }
 });
 
-// PUBLIC TOKEN-BASED EMPLOYEE LOOKUP
-app.get('/api/get-employee-by-token', apiLimiter, async (req, res) => {
+// Invitation tokens have a separate audience and signing key. Card QR codes are read-only.
+const photoKey = crypto.createHmac('sha256',JWT_SECRET).update('photo-intake-v1').digest();
+function needsPhoto(emp) {
+  return !!emp?.secureToken && !emp.isArchived && !emp.documents?.photo && !emp.photo && emp.photoStatus !== 'Available' &&
+    ['ACTIVE','PENDING','DOCUMENTS_INCOMPLETE'].includes(employeesLib.normalizeEmployeeStatus(emp.status || 'Inactive').canonicalStatus);
+}
+function photoInvitation(req,emp) {
+  if (!needsPhoto(emp)) return '';
+  const token = jwt.sign({sub:emp.id,binding:crypto.createHash('sha256').update(emp.secureToken).digest('hex')},photoKey,
+    {audience:'photo-intake',algorithm:'HS256',expiresIn:'24h'});
+  return `${cardOrigin(req)}/upload-photo.html?id=${encodeURIComponent(emp.id)}#token=${encodeURIComponent(token)}`;
+}
+function canSubmitPhoto(emp, token) {
+  if (!needsPhoto(emp) || typeof token!=='string' || token.length>1024) return false;
   try {
-    const { id, token } = req.query || {};
-    if (!id || !token) {
-      return res.status(400).json({ error: 'Missing employee ID or token.' });
-    }
-
-    let emp = null;
-    if (usePostgres && pool) {
-      const dbRes = await pool.query('SELECT data FROM employees WHERE id = $1', [id]);
-      if (dbRes.rows.length > 0) {
-        emp = typeof dbRes.rows[0].data === 'string' ? JSON.parse(dbRes.rows[0].data) : dbRes.rows[0].data;
-      }
-    } else {
-      const db = readLocalDb();
-      emp = db.employees.find(e => e.id === id);
-    }
-
-    if (!emp || !timingSafeTokenMatch(emp.secureToken, token)) {
-      return res.status(404).json({ error: 'Employee not found or invalid token.' });
-    }
-
-    return res.json({
-      success: true,
-      id: emp.id,
-      name: emp.name,
-      fatherName: emp.fatherName,
-      department: emp.department,
-      designation: emp.designation,
-      photo: emp.documents?.photo ? `${emp.documents.photo}?token=${emp.secureToken}` : '',
-      hasPhoto: emp.photoStatus === 'Available'
-    });
-  } catch (err) {
-    return res.status(500).json({ error: 'Error fetching employee details.' });
-  }
+    const ticket=jwt.verify(token,photoKey,{audience:'photo-intake',subject:emp.id,algorithms:['HS256']});
+    return timingSafeTokenMatch(ticket.binding,crypto.createHash('sha256').update(emp.secureToken).digest('hex'));
+  } catch {return false;}
+}
+async function lookupEmployee(id,client=null) {
+  if (typeof id !== 'string' || !/^[a-z0-9_-]{3,40}$/i.test(id)) return null;
+  if (!usePostgres) return readLocalDb().employees.find(e=>e.id===id);
+  const q = client || pool;
+  return (await q.query('SELECT data FROM employees WHERE id=$1'+(client?' FOR UPDATE':''),[id])).rows[0]?.data;
+}
+app.post('/api/employees/:id/photo-invitation',authenticateToken,security.requirePermission('employees:update'),async (req,res,next)=>{
+  try {
+    const url = photoInvitation(req,await lookupEmployee(req.params.id));
+    if (!url) return res.status(409).json({error:'Only eligible employees with a missing photo can receive a link.'});
+    return res.json({url,expiresInHours:24});
+  } catch(err){next(err);}
 });
-
-// PUBLIC TOKEN-BASED PHOTO UPLOAD
-app.post('/api/upload-photo-by-token', apiLimiter, async (req, res) => {
+const denyInvitation = res=>res.status(403).json({error:'This invitation is invalid, expired or already used.'});
+app.get('/api/get-employee-by-token', verificationLimiter, async (req,res,next)=>{
   try {
-    const { employeeId, token, photoBase64 } = req.body || {};
-    if (!employeeId || !token || !photoBase64) {
-      return res.status(400).json({ error: 'Missing employeeId, token, or photoBase64.' });
-    }
-
-    if (!photoBase64.startsWith('data:image/')) {
-      return res.status(400).json({ error: 'Invalid photo format.' });
-    }
-
-    let emp = null;
-    if (usePostgres && pool) {
-      const dbRes = await pool.query('SELECT data FROM employees WHERE id = $1', [employeeId]);
-      if (dbRes.rows.length > 0) {
-        emp = typeof dbRes.rows[0].data === 'string' ? JSON.parse(dbRes.rows[0].data) : dbRes.rows[0].data;
-      }
+    const emp = await lookupEmployee(req.query.id);
+    if (!canSubmitPhoto(emp,req.get('X-Photo-Invitation'))) return denyInvitation(res);
+    return res.json({success:true,id:emp.id,name:emp.name,department:emp.department});
+  } catch(err){next(err);}
+});
+app.post('/api/upload-photo-by-token',verificationLimiter,async(req,res,next)=>{
+  let client;
+  try {
+    const {employeeId,token,photoBase64}=req.body || {};
+    if (!canSubmitPhoto(await lookupEmployee(employeeId),token)) return denyInvitation(res);
+    const photo = await compressImageBase64(photoBase64,400,null);
+    let emp;
+    const attach = row => {
+      row.documents = {...row.documents,photo:`/api/employees/${employeeId}/photo`};
+      row.photoStatus = 'Available';
+      row.updatedAt = new Date().toISOString();
+    };
+    if (usePostgres) {
+      client=await pool.connect();
+      await client.query('BEGIN');
+      emp=await lookupEmployee(employeeId,client);
+      if (!canSubmitPhoto(emp,token)) {await client.query('ROLLBACK');return denyInvitation(res);}
+      const result=await client.query(`INSERT INTO employee_photos(employee_id,photo) VALUES ($1,$2)
+        ON CONFLICT(employee_id) DO UPDATE SET photo=EXCLUDED.photo,updated_at=NOW()
+        WHERE COALESCE(employee_photos.photo,'')=''`,[employeeId,photo]);
+      if (!result.rowCount) {await client.query('ROLLBACK');return denyInvitation(res);}
+      attach(emp);
+      await client.query('UPDATE employees SET data=$1,updated_at=NOW() WHERE id=$2',[emp,employeeId]);
+      await client.query('COMMIT');
+      client.release();client=null;
     } else {
-      const db = readLocalDb();
-      emp = db.employees.find(e => e.id === employeeId);
-    }
-
-    if (!emp) {
-      return res.status(404).json({ error: 'Employee not found.' });
-    }
-
-    if (!timingSafeTokenMatch(emp.secureToken, token)) {
-      return res.status(403).json({ error: 'Invalid security token for this employee.' });
-    }
-
-    const compressedPhoto = await compressImageBase64(photoBase64, 400, null);
-
-    emp.documents = emp.documents || {};
-    emp.documents.photo = `/api/employees/${employeeId}/photo`;
-    emp.photoStatus = 'Available';
-    emp.updatedAt = new Date().toISOString();
-
-    if (usePostgres && pool) {
-      await pool.query('INSERT INTO employee_photos (employee_id, photo, signature) VALUES ($1, $2, $3) ON CONFLICT (employee_id) DO UPDATE SET photo = EXCLUDED.photo, updated_at = NOW()', [employeeId, compressedPhoto, ""]);
-      await pool.query('UPDATE employees SET data = $1 WHERE id = $2', [JSON.stringify(emp), employeeId]);
-    } else {
-      const photosDb = readPhotosDb();
-      const existingSig = (photosDb[employeeId] && photosDb[employeeId].signature) || (emp.documents && emp.documents.signature) || "";
-      photosDb[employeeId] = { photo: compressedPhoto, signature: existingSig };
-      writePhotosDb(photosDb);
-
-      const db = readLocalDb();
-      const idx = db.employees.findIndex(e => e.id === employeeId);
-      if (idx !== -1) {
-        db.employees[idx] = emp;
-        writeLocalDb(db);
-      }
+      const db=readLocalDb(), photos=readPhotosDb();
+      emp=db.employees.find(e=>e.id===employeeId);
+      if (!canSubmitPhoto(emp,token) || photos[employeeId]?.photo) return denyInvitation(res);
+      attach(emp);
+      photos[employeeId]={...photos[employeeId],photo};
+      writePhotosDb(photos);writeLocalDb(db);
     }
     invalidateEmployeeMediaCache(employeeId);
-
-    await recordNotification('PHOTO_UPLOADED', emp.id, emp.name, emp.department, `Photo uploaded for ${emp.name} (${emp.id}) via self-service link.`);
-
-    return res.json({ success: true, message: 'Photo uploaded and saved successfully!', employeeName: emp.name });
-  } catch (err) {
-    console.error("Token photo upload error:", err);
-    return res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Internal server error during photo upload.' });
-  }
+    await recordNotification('PHOTO_UPLOADED',emp.id,emp.name,emp.department,'Photo submitted via invitation.');
+    return res.json({success:true,message:'Photo saved.'});
+  } catch(err){
+    if(client) await client.query('ROLLBACK').catch(()=>{});
+    if(err.statusCode===400) return res.status(400).json({error:err.message});
+    next(err);
+  } finally {if(client) client.release();}
 });
 
 const ADMIN_PHONE = process.env.ADMIN_WHATSAPP_PHONE || '';
@@ -2848,7 +2596,7 @@ app.get('/api/public/iust-csv', authenticateToken, security.requirePermission('e
     emps.forEach(e => {
       const mobile = e.mobile ? String(e.mobile).replace(/\D/g, '') : '';
       const formattedPhone = mobile.length === 10 ? `+91${mobile}` : (mobile ? `+${mobile}` : '');
-      const uploadLink = `https://valleysecurityserviceagency.in/upload-photo.html?id=${encodeURIComponent(e.id || '')}`;
+      const uploadLink = photoInvitation(req,e);
       csvContent += [
         escapeCsvCell(e.id),
         escapeCsvCell(e.name),
@@ -2902,18 +2650,19 @@ app.post('/api/login', authLimiter, async (req, res) => {
 
   try {
     let userRecord = null;
+    let sessionVersion = '';
     let authSuccess = false;
     let shouldRunFallback = false;
 
     if (usePostgres && pool) {
       try {
         const dbRes = await pool.query('SELECT * FROM users WHERE LOWER(email) = LOWER($1)', [emailTrim]);
-        if (dbRes.rows.length > 0) {
+        if (dbRes.rows.length === 1) {
           const dbUser = dbRes.rows[0];
           const uData = typeof dbUser.data === 'string' ? JSON.parse(dbUser.data) : (dbUser.data || {});
           const passMatch = await bcrypt.compare(password, dbUser.password);
           if (passMatch) {
-            if (dbUser.is_active === false || uData.active === false) {
+            if (dbUser.is_active !== true || uData.active === false || !uData.role) {
               await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
                 actorEmail: emailTrim,
                 actorRole: security.normalizeRole(uData?.role),
@@ -2926,7 +2675,8 @@ app.post('/api/login', authLimiter, async (req, res) => {
               return res.status(403).json({ success: false, error: 'Account has been deactivated by administrator.' });
             }
             authSuccess = true;
-            const rawRole = uData?.role || 'admin';
+            sessionVersion = uData.sessionVersion;
+            const rawRole = security.normalizeRole(uData.role);
             const canonicalRole = security.normalizeRole(rawRole);
             userRecord = {
               id: dbUser.id,
@@ -2939,38 +2689,30 @@ app.post('/api/login', authLimiter, async (req, res) => {
           }
         }
       } catch (err) {
-        console.warn('⚠️ Login failed during cloud DB query. Triggering local fallback.', err.message);
-        shouldRunFallback = true;
+        return res.status(503).json({success:false,error:'Login temporarily unavailable.'});
       }
     } else {
       shouldRunFallback = true;
     }
 
     if (shouldRunFallback) {
-      // Local DB Fallback (ONLY used if PostgreSQL is offline/disabled)
+      // Local development without a database URL
       const localDb = readLocalDb();
       const localUser = (localDb.users || []).find(u => u.email && u.email.toLowerCase() === emailTrim);
       if (localUser) {
-        let passMatch = false;
-        if (localUser.password.startsWith('$2')) {
-          passMatch = await bcrypt.compare(password, localUser.password);
-        } else {
-          // legacy plaintext – migrate to bcrypt on successful match
-          passMatch = localUser.password === password;
-          if (passMatch) {
-            localUser.password = await bcrypt.hash(password, BCRYPT_COST);
-            writeLocalDb(localDb);
-          }
-        }
+        // Imported plaintext values are never accepted. Provision a new password offline.
+        const passMatch = typeof localUser.password === 'string' && localUser.password.startsWith('$2')
+          && await bcrypt.compare(password, localUser.password);
 
         if (passMatch) {
-          if (localUser.active === false) {
+          if (localUser.active === false || !localUser.role) {
             return res.status(403).json({ success: false, error: 'Account has been deactivated by administrator.' });
           }
           authSuccess = true;
+          sessionVersion = localUser.sessionVersion;
           const canonicalRole = security.normalizeRole(localUser.role);
           userRecord = {
-            id: localUser.id || 1,
+            id: localUser.id,
             email: localUser.email,
             name: localUser.name,
             role: localUser.role,
@@ -2985,7 +2727,7 @@ app.post('/api/login', authLimiter, async (req, res) => {
       clearFailedAttempts(emailTrim);
 
       // JWT session cookie
-      const token = jwt.sign(userRecord, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+      const token = issueSession(userRecord,sessionVersion);
       res.cookie('auth_token', token, {
         httpOnly: true,
         secure: NODE_ENV === 'production',
@@ -3029,11 +2771,26 @@ app.post('/api/login', authLimiter, async (req, res) => {
 });
 
 // 2. Logout (Public)
-app.post('/api/logout', (req, res) => {
+app.post('/api/logout', async (req, res) => {
+  const token = req.cookies.auth_token || req.headers.authorization?.replace(/^Bearer /,'');
   res.clearCookie('auth_token');
-  res.json({ success: true, message: 'Logged out successfully' });
+  if (!token) return res.json({success:true});
+  try {
+    const staff = await resolveAuthenticatedUser(token);
+    const version = crypto.randomUUID();
+    if (usePostgres) {
+      await pool.query("UPDATE users SET data = COALESCE(data,'{}'::jsonb) || jsonb_build_object('sessionVersion',$1::text) WHERE LOWER(email)=$2",[version,staff.email]);
+    } else {
+      const db = readLocalDb();
+      const user = db.users.find(u => u.email.toLowerCase() === staff.email);
+      if (user) { user.sessionVersion = version; writeLocalDb(db); }
+    }
+    return res.json({success:true,message:'Signed out on all devices.'});
+  } catch (err) {
+    if (err instanceof jwt.JsonWebTokenError || err.message==='Session no longer valid.') return res.json({success:true});
+    return res.status(503).json({success:false,error:'Cookie cleared. Server sign-out could not be confirmed.'});
+  }
 });
-
 // 2B. Current Authenticated User Identity & Permissions
 app.get('/api/me', authenticateToken, (req, res) => {
   return res.json({
@@ -3044,6 +2801,7 @@ app.get('/api/me', authenticateToken, (req, res) => {
       name: req.user.name || 'User',
       role: req.user.canonicalRole || security.normalizeRole(req.user.role),
       canonicalRole: req.user.canonicalRole || security.normalizeRole(req.user.role),
+      localRestoreEnabled: !production && !usePostgres && process.env.ALLOW_LOCAL_RESTORE==='true',
       permissions: req.user.permissions || security.getPermissionsForRole(req.user.role)
     }
   });
@@ -3098,10 +2856,10 @@ app.post('/api/users', authenticateToken, security.requirePermission('users:mana
     if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       return res.status(400).json({ success: false, error: 'Valid email is required.' });
     }
-    if (typeof password !== 'string' || password.length < 10) {
-      return res.status(400).json({ success: false, error: 'Password must be at least 10 characters long.' });
+    if (typeof password !== 'string' || password.length < 10 || Buffer.byteLength(password) > 72) {
+      return res.status(400).json({ success: false, error: 'Use at least 10 characters and at most 72 UTF-8 bytes.' });
     }
-    const canonicalRole = security.CANONICAL_ROLES[security.normalizeRole(role)] ? security.normalizeRole(role) : null;
+    const canonicalRole = Object.hasOwn(security.CANONICAL_ROLES, String(role).toUpperCase()) ? String(role).toUpperCase() : null;
     if (!role || !canonicalRole) {
       return res.status(400).json({ success: false, error: 'Invalid role specified.' });
     }
@@ -3154,7 +2912,7 @@ app.put('/api/users/:id/role', authenticateToken, security.requirePermission('us
   try {
     const targetId = req.params.id;
     const requestedRole = String(req.body?.role || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
-    if (!security.CANONICAL_ROLES[requestedRole]) {
+    if (!Object.hasOwn(security.CANONICAL_ROLES,requestedRole)) {
       return res.status(400).json({ success: false, error: 'Invalid RBAC role.' });
     }
 
@@ -3198,7 +2956,8 @@ app.put('/api/users/:id/role', authenticateToken, security.requirePermission('us
 app.put('/api/users/:id/status', authenticateToken, security.requirePermission('users:manage'), async (req, res) => {
   try {
     const targetId = req.params.id;
-    const active = req.body?.active !== false && req.body?.active !== 'false';
+    if (typeof req.body?.active !== 'boolean') return res.status(400).json({error:'Specify a boolean active state.'});
+    const active = req.body.active;
 
     if (usePostgres && pool) {
       const cur = await pool.query('SELECT id, email, data FROM users WHERE id::text = $1', [String(targetId)]);
@@ -3209,6 +2968,7 @@ app.put('/api/users/:id/status', authenticateToken, security.requirePermission('
       }
       const uData = typeof row.data === 'string' ? JSON.parse(row.data) : (row.data || {});
       uData.active = active;
+      if (!active) uData.sessionVersion = crypto.randomUUID();
       await pool.query('UPDATE users SET data = $1, is_active = $2 WHERE id = $3', [JSON.stringify(uData), active, row.id]);
     } else {
       const db = readLocalDb();
@@ -3218,6 +2978,7 @@ app.put('/api/users/:id/status', authenticateToken, security.requirePermission('
         return res.status(400).json({ success: false, error: 'Cannot deactivate your own active session.' });
       }
       db.users[idx].active = active;
+      if (!active) db.users[idx].sessionVersion = crypto.randomUUID();
       writeLocalDb(db);
     }
 
@@ -3362,7 +3123,7 @@ app.get('/api/auth/google-client-id', (req, res) => {
 });
 
 app.post('/api/auth/google-login', authLimiter, async (req, res) => {
-  const { token } = req.body;
+  const { token } = req.body || {};
   const clientId = process.env.GOOGLE_CLIENT_ID;
 
   if (!clientId) {
@@ -3392,40 +3153,33 @@ app.post('/api/auth/google-login', authLimiter, async (req, res) => {
       return res.status(401).json({ success: false, error: 'Access Denied: Google email is not verified.' });
     }
 
-    // Authorize primary owner email OR any active registered staff account in RBAC users table
     const emailNorm = String(payload.email || '').trim().toLowerCase();
-    const ownerEmail = 'vllscrtservice@gmail.com';
     let dbUserRow = null;
 
     if (usePostgres && pool) {
       const uRes = await pool.query(
-        'SELECT email, data, is_active FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1',
-        [emailNorm]
-      ).catch(async () => {
-        return await pool.query('SELECT email, data FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1', [emailNorm]);
-      });
-      if (uRes.rows.length > 0) dbUserRow = uRes.rows[0];
+        'SELECT id, email, data, is_active FROM users WHERE LOWER(email) = LOWER($1) LIMIT 2', [emailNorm]);
+      if (uRes.rows.length === 1 && uRes.rows[0].is_active === true) dbUserRow = uRes.rows[0];
     } else {
       const db = readLocalDb();
       const found = (db.users || []).find(u => u.email && u.email.toLowerCase() === emailNorm);
       if (found) {
         dbUserRow = {
-          email: found.email,
-          data: { role: found.role, name: found.name, active: found.active },
+          id: found.id, email: found.email, data: found,
           is_active: found.active
         };
       }
     }
 
-    if (!dbUserRow && emailNorm !== ownerEmail) {
+    if (!dbUserRow || !dbUserRow.data?.role) {
       return res.status(403).json({
         success: false,
         error: `Access Denied: Google account (${payload.email}) is not registered in RBAC User Management.`
       });
     }
 
-    let resolvedRole = emailNorm === ownerEmail ? 'SUPER_ADMIN' : 'VIEWER';
-    let resolvedName = payload.name || (emailNorm === ownerEmail ? 'Salim Bhat' : emailNorm);
+    let resolvedRole = 'VIEWER';
+    let resolvedName = payload.name || emailNorm;
 
     if (dbUserRow) {
       const uData = typeof dbUserRow.data === 'string' ? JSON.parse(dbUserRow.data) : (dbUserRow.data || {});
@@ -3444,14 +3198,14 @@ app.post('/api/auth/google-login', authLimiter, async (req, res) => {
     }
 
     const userRecord = {
-      email: payload.email,
+      id: dbUserRow.id, email: emailNorm,
       name: resolvedName,
       role: resolvedRole,
       canonicalRole: resolvedRole,
       permissions: security.getPermissionsForRole(resolvedRole)
     };
 
-    const sessionToken = jwt.sign(userRecord, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+    const sessionToken = issueSession(userRecord,dbUserRow.data.sessionVersion);
     res.cookie('auth_token', sessionToken, {
       httpOnly: true,
       secure: NODE_ENV === 'production',
@@ -3483,18 +3237,6 @@ app.post('/api/auth/google-login', authLimiter, async (req, res) => {
 
 
 // Helper to check if current request has an authenticated session cookie or Bearer token
-function isAdmin(req) {
-  const token = req.cookies?.auth_token || (req.headers?.authorization && req.headers.authorization.startsWith('Bearer ') ? req.headers.authorization.slice(7) : null);
-  if (!token) return false;
-  try {
-    const verified = jwt.verify(token, JWT_SECRET);
-    const canonicalRole = security.normalizeRole(verified.role);
-    req.user = { ...verified, canonicalRole, permissions: security.getPermissionsForRole(canonicalRole) };
-    return true;
-  } catch (err) {
-    return false;
-  }
-}
 
 // Helper to verify if the request has access to the employee's photo/signature
 async function verifyImageAccess(req, res, empId) {
@@ -3502,7 +3244,7 @@ async function verifyImageAccess(req, res, empId) {
   if (token) {
     try {
       const authedUser = await resolveAuthenticatedUser(token);
-      if (authedUser && security.hasPermission(authedUser.canonicalRole, 'employees:read')) {
+      if (authedUser && security.hasPermission(authedUser.canonicalRole, /\/signature\/?$/i.test(req.path) ? ['cards:print','employees:read_sensitive'] : 'employees:read')) {
         req.user = authedUser;
         return true;
       }
@@ -3511,48 +3253,12 @@ async function verifyImageAccess(req, res, empId) {
     }
   }
 
+  if (/\/signature\/?$/i.test(req.path)) return false;
   const queryToken = req.query.token;
-  if (typeof queryToken === 'string' && queryToken.length > 0) {
-    let secureToken = employeeTokenMemoryCache.get(empId);
-    let empData = null;
-    if (!secureToken) {
-      try {
-        if (usePostgres && pool) {
-          const dbRes = await pool.query('SELECT data, secure_token FROM employees WHERE id = $1', [empId]);
-          if (dbRes.rows.length > 0) {
-            empData = typeof dbRes.rows[0].data === 'string' ? JSON.parse(dbRes.rows[0].data) : dbRes.rows[0].data;
-            if (empData && !empData.secureToken && dbRes.rows[0].secure_token) {
-              empData.secureToken = dbRes.rows[0].secure_token;
-            }
-          }
-        } else {
-          const db = readLocalDbSnapshot();
-          empData = db.employees.find(e => e.id === empId);
-        }
-      } catch (err) {
-        console.warn('⚠️ verifyImageAccess failed during cloud DB query. Falling back to local JSON.', err.message);
-        const db = readLocalDbSnapshot();
-        empData = db.employees.find(e => e.id === empId);
-      }
-      if (empData && empData.secureToken) {
-        secureToken = empData.secureToken;
-        if (!String(secureToken).startsWith('revoked-')) {
-          employeeTokenMemoryCache.set(empId, secureToken);
-        }
-      }
-    }
-    if (secureToken && !String(secureToken).startsWith('revoked-') && timingSafeTokenMatch(secureToken, queryToken)) {
-      const tokenValid = await cardsLib.isTokenAuthorizedForEmployee({ usePostgres, pool, readLocalDb: readLocalDbSnapshot }, empId, queryToken, empData);
-      if (tokenValid) return true;
-      employeeTokenMemoryCache.delete(empId);
-    }
-  }
-  return false;
+  return cardsLib.isTokenAuthorizedForEmployee({usePostgres,pool,readLocalDb:readLocalDbSnapshot},empId,queryToken);
 }
-
 // Pre-flight CORS handler for photo route
 app.options('/api/employees/:id/photo', (req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   return res.sendStatus(204);
@@ -3569,7 +3275,7 @@ const DEFAULT_AVATAR_ETAG = `"${crypto.createHash('sha1').update(DEFAULT_AVATAR_
 
 function sendCachedMedia(req, res, buffer, mimeType, etag, extraHeaders = {}) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Cache-Control', 'private, max-age=300');
+  res.setHeader('Cache-Control', 'private, no-store');
   if (etag) res.setHeader('ETag', etag);
   for (const [key, val] of Object.entries(extraHeaders)) {
     res.setHeader(key, val);
@@ -3584,7 +3290,6 @@ function sendCachedMedia(req, res, buffer, mimeType, etag, extraHeaders = {}) {
 // Serving binary photo (In-Memory Cached & CORS Unlocked)
 app.get('/api/employees/:id/photo', async (req, res) => {
   const empId = req.params.id;
-  res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
@@ -3616,9 +3321,7 @@ app.get('/api/employees/:id/photo', async (req, res) => {
         if (photosDb[empId]) base64Str = photosDb[empId].photo;
       }
     } catch (err) {
-      console.warn('⚠️ Serving photo failed during cloud DB query. Falling back to local JSON.', err.message);
-      const photosDb = readPhotosDbSnapshot();
-      if (photosDb[empId]) base64Str = photosDb[empId].photo;
+      return res.status(503).json({error:'Storage temporarily unavailable.'});
     }
 
     const parsed = parseDataUriMediaBuffer(base64Str);
@@ -3636,7 +3339,6 @@ app.get('/api/employees/:id/photo', async (req, res) => {
 });
 
 app.get('/api/employees/default-avatar.svg', (req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   return sendCachedMedia(req, res, DEFAULT_AVATAR_SVG, 'image/svg+xml', DEFAULT_AVATAR_ETAG, {
     'Content-Security-Policy': "default-src 'none'; sandbox"
@@ -3645,25 +3347,18 @@ app.get('/api/employees/default-avatar.svg', (req, res) => {
 
 // Pre-flight CORS handler for signature route
 app.options('/api/employees/:id/signature', (req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   return res.sendStatus(204);
 });
 
 // Serving binary signature (In-Memory Cached & CORS Unlocked)
-app.get('/api/employees/:id/signature', async (req, res) => {
+app.get('/api/employees/:id/signature', authenticateToken, security.requirePermission(['employees:read_sensitive','cards:print']), async (req, res) => {
   const empId = req.params.id;
-  res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
   try {
-    const hasAccess = await verifyImageAccess(req, res, empId);
-    if (!hasAccess) {
-      return res.status(401).json({ error: 'Unauthorized signature access.' });
-    }
-
     // 1. Fast path: check in-memory signature cache
     if (employeeSignatureMemoryCache.has(empId)) {
       const cached = employeeSignatureMemoryCache.get(empId);
@@ -3684,9 +3379,7 @@ app.get('/api/employees/:id/signature', async (req, res) => {
         if (photosDb[empId]) base64Str = photosDb[empId].signature;
       }
     } catch (err) {
-      console.warn('⚠️ Serving signature failed during cloud DB query. Falling back to local JSON.', err.message);
-      const photosDb = readPhotosDbSnapshot();
-      if (photosDb[empId]) base64Str = photosDb[empId].signature;
+      return res.status(503).json({error:'Storage temporarily unavailable.'});
     }
 
     const parsed = parseDataUriMediaBuffer(base64Str);
@@ -3745,7 +3438,7 @@ app.get('/api/employees/:id/profile', authenticateToken, security.requirePermiss
     if (!profile) {
       return res.status(404).json({ error: 'Employee not found.' });
     }
-    const cardData = await cardsLib.getEmployeeCards(empCtx, empId);
+    const cardData = security.hasPermission(actorRole,['cards:generate','employees:read_sensitive']) ? await cardsLib.getEmployeeCards(empCtx, empId) : {cards:[],revocations:[],verifications:[],activeCard:null};
 
     let employeeDocuments = [];
     let documentCategories = [];
@@ -4256,14 +3949,7 @@ app.get('/api/employees/:id', async (req, res) => {
         if (emp) empData = emp;
       }
     } catch (err) {
-      console.warn('⚠️ /api/employees/:id failed during cloud DB query. Falling back to local JSON.', err.message);
-      const db = readLocalDbSnapshot();
-      const emp = db.employees.find(e => e.id === empId);
-      if (emp) empData = emp;
-    }
-
-    if (!empData) {
-      return res.status(404).json({ error: 'Employee not found.' });
+      return res.status(503).json({error:'Storage temporarily unavailable.'});
     }
 
     let adminSession = false;
@@ -4281,6 +3967,7 @@ app.get('/api/employees/:id', async (req, res) => {
     }
 
     // Security Check: If requester is not an authenticated staff role, verify QR token against authoritative id_cards
+    if (!empData) return adminSession ? res.status(404).json({error:'Employee not found.'}) : res.status(401).json({error:'Unauthorized: Invalid verification token.'});
     if (!adminSession) {
       const tokenAuthorized = !String(empData.secureToken || '').startsWith('revoked-') &&
         await cardsLib.isTokenAuthorizedForEmployee({ usePostgres, pool, readLocalDb }, empId, token, empData);
@@ -4316,27 +4003,10 @@ app.get('/api/employees/:id', async (req, res) => {
 
     // Privacy safeguard (F2-03): For unauthenticated QR verification requests, project only public card fields
     if (!adminSession) {
-      const publicPhoto = responseData.documents?.photo || responseData.photo || '';
-      return res.json({
-        id: responseData.id,
-        name: responseData.name,
-        fatherName: responseData.fatherName || '',
-        relationType: responseData.relationType || 'Father',
-        department: responseData.department || '',
-        designation: responseData.designation || '',
-        status: responseData.status || 'Active',
-        canonicalStatus: responseData.canonicalStatus || 'ACTIVE',
-        bloodGroup: responseData.bloodGroup || '',
-        joiningDate: responseData.joiningDate || '',
-        cardIssueDate: responseData.cardIssueDate || '',
-        cardValidity: responseData.cardValidity || 3,
-        photo: publicPhoto,
-        documents: {
-          photo: publicPhoto
-        }
-      });
+      const photo = responseData.documents?.photo || responseData.photo ? `/api/employees/${encodeURIComponent(empId)}/photo?token=${encodeURIComponent(token)}` : '';
+      return res.json({id:empId,name:responseData.name,department:responseData.department,designation:responseData.designation,
+        status:'Active', canonicalStatus:'ACTIVE', photo, documents:{photo}});
     }
-
     const maskedOrFull = security.maskEmployeeRecord(responseData, req.user.canonicalRole, { includeFullSensitive: true });
     return res.json(maskedOrFull);
   } catch (e) {
@@ -4370,8 +4040,9 @@ app.get('/api/health', async (req, res) => {
   }
 
   const uptimeSeconds = Math.floor(process.uptime());
-  res.status(200).json({
-    status: 'ok',
+  if (production) return res.status(dbStatus === 'postgresql_ok' ? 200 : 503).json({status:dbStatus === 'postgresql_ok' ? 'ok' : 'unavailable'});
+  res.status(dbStatus === 'postgresql_error' ? 503 : 200).json({
+    status: dbStatus === 'postgresql_error' ? 'unavailable' : 'ok',
     uptime: uptimeSeconds,
     database: dbStatus,
     databaseMode: usePostgres ? 'postgres' : (dbResolution?.mode || 'local_json_fallback'),
@@ -4625,11 +4296,7 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
         }
       }
     } catch (err) {
-      console.warn('⚠️ /api/employees failed during cloud DB query. Falling back to local JSON.', err.message);
-      const db = readLocalDbSnapshot();
-      const filtered = (db.employees || []).filter(e => employeesLib.matchesEmployeeFilters(e, activeFilterSpec));
-      totalCount = filtered.length;
-      emps = isPaginated ? filtered.slice(offset, offset + limit) : filtered;
+      return res.status(503).json({error:'Storage temporarily unavailable.'});
     }
 
     // Process security tokens, field projections & mask sensitive PII in directory lists
@@ -4645,12 +4312,12 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
       if (isSummary) {
         const rawPhoto = (emp.documents && emp.documents.photo) ? String(emp.documents.photo).split('?')[0] : '';
         const tokenPhoto = rawPhoto && rawPhoto.startsWith('/api/') ? `${rawPhoto}?token=${emp.secureToken || ''}` : rawPhoto;
-        return {
+        return security.maskEmployeeRecord({
           id: emp.id,
           name: emp.name || emp.fullName,
           fullName: emp.fullName || emp.name,
           fatherName: emp.fatherName,
-          mobile: security.maskLast4(emp.mobile || '', 4),
+          mobile: security.maskLast4(emp.mobile || '', 'XXXXXX'),
           department: emp.department,
           designation: emp.designation,
           manpowerType: emp.manpowerType || '',
@@ -4681,7 +4348,7 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
           },
           secureToken: emp.secureToken,
           photoUrl: tokenPhoto || null
-        };
+        },req.user.canonicalRole);
       }
 
       const responseData = JSON.parse(JSON.stringify(emp));
@@ -4739,6 +4406,7 @@ app.post('/api/employees', authenticateToken, security.requirePermission('employ
   try {
     const empCtx = { usePostgres, pool, readLocalDb, writeLocalDb };
     const explicitCode = String(rawBody.id || rawBody.employeeCode || '').trim();
+    if (explicitCode && !/^[a-z0-9_-]{3,40}$/i.test(explicitCode)) return res.status(400).json({error:'Invalid employee code.'});
     if (explicitCode) {
       let existingDup = false;
       if (usePostgres && pool) {
@@ -4993,8 +4661,7 @@ async function getEffectiveGeminiApiKey(req = null) {
   if (req) {
     const headerKey = req.headers && (req.headers['x-gemini-api-key'] || req.headers['authorization-gemini']);
     const bodyKey = req.body && typeof req.body === 'object' && req.body.apiKey;
-    const queryKey = req.query && req.query.apiKey;
-    const candidate = sanitizeGeminiApiKey(headerKey || bodyKey || queryKey);
+    const candidate = sanitizeGeminiApiKey(headerKey || bodyKey);
     if (candidate && isPlausibleGeminiApiKey(candidate)) {
       return candidate;
     }
@@ -5044,7 +4711,7 @@ app.get('/api/settings/gemini-key', authenticateToken, security.requirePermissio
   try {
     const key = await getEffectiveGeminiApiKey(req);
     const hasKey = !!(key && key.length > 5);
-    const preview = hasKey ? `${key.substring(0, 6)}...${key.substring(key.length - 4)}` : null;
+    const preview = hasKey ? 'Configured' : null;
     let source = 'none';
     if (req.headers && req.headers['x-gemini-api-key']) {
       source = 'request-header';
@@ -5442,7 +5109,7 @@ app.put('/api/employees/:id', authenticateToken, security.requirePermission('emp
     return res.status(400).json({ error: 'Request body must be a JSON object.' });
   }
   const empId = req.params.id;
-  const updateData = { ...req.body };
+  const updateData = { ...req.body, id:empId };
 
   if (updateData.status !== undefined) {
     const checkSt = employeesLib.normalizeEmployeeStatus(updateData.status);
@@ -5684,18 +5351,18 @@ app.delete('/api/employees/:id', authenticateToken, security.requirePermission('
   const empId = req.params.id;
   try {
     if (usePostgres && pool) {
-      await pool.query('DELETE FROM employee_photos WHERE employee_id = $1', [empId]);
-      await pool.query('DELETE FROM employees WHERE id = $1', [empId]);
+      // The photo FK cascades in migration 001. A single statement is atomic.
+      const removed = await pool.query('DELETE FROM employees WHERE id = $1', [empId]);
+      if (!removed.rowCount) return res.status(404).json({error:'Employee not found.'});
     } else {
       const db = readLocalDb();
+      const idx = db.employees.findIndex(e => e.id === empId);
+      if (idx < 0) return res.status(404).json({error:'Employee not found.'});
       const photosDb = readPhotosDb();
       delete photosDb[empId];
+      db.employees.splice(idx, 1);
+      writeLocalDb(db);
       writePhotosDb(photosDb);
-      const idx = db.employees.findIndex(e => e.id === empId);
-      if (idx !== -1) {
-        db.employees.splice(idx, 1);
-        writeLocalDb(db);
-      }
     }
     invalidateEmployeeMediaCache(empId);
     await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
@@ -5729,24 +5396,34 @@ app.post('/api/employees/bulk-delete', authenticateToken, security.requirePermis
   employeeIds = idCheck.ids;
 
   try {
-    let deletedCount = 0;
+    const scoped = Object.hasOwn(req.body,'rejectedProjectId');
+    const project = req.body.rejectedProjectId;
+    if (scoped && (typeof project !== 'string' || !project.trim() || project.length > 128)) {
+      return res.status(400).json({error:'Invalid deployment.'});
+    }
+    let removedIds;
     if (usePostgres && pool) {
-      await pool.query('DELETE FROM employee_photos WHERE employee_id = ANY($1::text[])', [employeeIds]);
-      const delRes = await pool.query('DELETE FROM employees WHERE id = ANY($1::text[])', [employeeIds]);
-      deletedCount = delRes.rowCount || employeeIds.length;
+      const result = await pool.query(scoped
+        ? `DELETE FROM employees WHERE id = ANY($1::text[]) AND data->>'deployment_project_id'=$2
+            AND data->>'status'='Rejected' AND canonical_status='REJECTED' RETURNING id`
+        : 'DELETE FROM employees WHERE id = ANY($1::text[]) RETURNING id',
+        scoped ? [employeeIds, project] : [employeeIds]);
+      removedIds = result.rows.map(e=>e.id);
     } else {
       const db = readLocalDb();
-      const photosDb = readPhotosDb();
-      employeeIds.forEach(id => {
-        delete photosDb[id];
-      });
-      writePhotosDb(photosDb);
-      const beforeLen = db.employees.length;
-      db.employees = db.employees.filter(e => !employeeIds.includes(e.id));
-      deletedCount = beforeLen - db.employees.length;
-      writeLocalDb(db);
+      removedIds = db.employees.filter(e => employeeIds.includes(e.id) && (!scoped ||
+        (e.deployment_project_id === project && e.status === 'Rejected' && (!e.canonicalStatus || e.canonicalStatus === 'REJECTED')))).map(e=>e.id);
+      if (removedIds.length) {
+        const photosDb = readPhotosDb();
+        removedIds.forEach(id => {delete photosDb[id];});
+        db.employees = db.employees.filter(e => !removedIds.includes(e.id));
+        writeLocalDb(db);
+        writePhotosDb(photosDb);
+      }
     }
-    employeeIds.forEach(id => invalidateEmployeeMediaCache(id));
+    const deletedCount=removedIds.length;
+    if (!deletedCount) return res.status(409).json({error:'No matching records. Refresh the selection.'});
+    removedIds.forEach(invalidateEmployeeMediaCache);
     await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
       actorEmail: req.user?.email || 'system',
       actorRole: req.user?.canonicalRole || 'ADMIN',
@@ -5754,7 +5431,7 @@ app.post('/api/employees/bulk-delete', authenticateToken, security.requirePermis
       targetType: 'employee',
       targetId: `${deletedCount}_records`,
       details: `Bulk deleted ${deletedCount} employee record(s).`,
-      metadata: { count: deletedCount, employeeIds: employeeIds.slice(0, 50) },
+      metadata: { count: deletedCount, employeeIds: removedIds.slice(0, 50) },
       req
     });
     return res.json({ success: true, count: deletedCount, message: `Successfully deleted ${deletedCount} employee(s).` });
@@ -5787,6 +5464,11 @@ app.post('/api/employees/bulk-status', authenticateToken, security.requirePermis
 
   try {
     let updatedCount = 0;
+    const scoped=Object.hasOwn(req.body,'pendingProjectId');
+    const project=req.body.pendingProjectId;
+    if (scoped && (typeof project!=='string' || !project.trim() || project.length>128 || targetStatus!=='Rejected')) {
+      return res.status(400).json({error:'Invalid project update.'});
+    }
     if (usePostgres && pool) {
       const prevRes = await pool.query(
         'SELECT id, COALESCE(status, data->>\'status\') AS prev_status FROM employees WHERE id = ANY($1::text[])',
@@ -5797,26 +5479,28 @@ app.post('/api/employees/bulk-status', authenticateToken, security.requirePermis
          SET data = data || jsonb_strip_nulls(jsonb_build_object(
                'status', $1::text,
                'canonicalStatus', $2::text,
-               'verificationStatus', CASE WHEN $2::text = 'ACTIVE' AND COALESCE(canonical_status, data->>'canonicalStatus') IN ('PENDING', 'DOCUMENTS_INCOMPLETE') THEN 'VERIFIED' ELSE NULL END,
+               'verificationStatus', CASE $2::text WHEN 'ACTIVE' THEN 'VERIFIED' WHEN 'REJECTED' THEN 'REJECTED' ELSE 'PENDING' END,
                'isArchived', $3::boolean,
                'archivedAt', CASE WHEN $3::boolean THEN to_jsonb(to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) ELSE NULL END
              )),
              status = $1::text,
              canonical_status = $2::text,
-             verification_status = CASE WHEN $2::text = 'ACTIVE' AND COALESCE(canonical_status, data->>'canonicalStatus') IN ('PENDING', 'DOCUMENTS_INCOMPLETE') THEN 'VERIFIED' ELSE verification_status END,
+             verification_status = CASE $2::text WHEN 'ACTIVE' THEN 'VERIFIED' WHEN 'REJECTED' THEN 'REJECTED' ELSE 'PENDING' END,
              is_archived = $3::boolean,
              archived_at = CASE WHEN $3::boolean THEN COALESCE(archived_at, NOW()) ELSE archived_at END,
              updated_by = $4::text,
              record_version = COALESCE(record_version, 1) + 1,
              updated_at = NOW()
-         WHERE id = ANY($5::text[])`,
-        [targetStatus, canonicalStatus, isArchived, actorEmail, employeeIds]
+         WHERE id = ANY($5::text[]) AND ($6::text IS NULL OR
+            (data->>'deployment_project_id'=$6 AND data->>'status'='Pending')) RETURNING id`,
+        [targetStatus, canonicalStatus, isArchived, actorEmail, employeeIds, scoped ? project : null]
       );
       updatedCount = updRes.rowCount || 0;
       if (canonicalStatus === 'ACTIVE' && !isArchived) {
         await cardsLib.activatePendingCardsForEmployees({ usePostgres, pool, readLocalDb, writeLocalDb }, employeeIds);
       }
       for (const r of prevRes.rows) {
+        if (!updRes.rows.some(row=>row.id===r.id)) continue;
         await pool.query(
           `INSERT INTO employee_status_history (
              employee_id, from_status, to_status, canonical_status, reason, changed_by, metadata
@@ -5829,14 +5513,12 @@ app.post('/api/employees/bulk-status', authenticateToken, security.requirePermis
       if (!Array.isArray(db.employee_status_history)) db.employee_status_history = [];
       const nowIso = new Date().toISOString();
       (db.employees || []).forEach(emp => {
-        if (employeeIds.includes(emp.id)) {
+        if (employeeIds.includes(emp.id) && (!scoped || (emp.deployment_project_id===project && emp.status==='Pending'))) {
           const prevStatus = emp.status || null;
           const prevCanonical = emp.canonicalStatus || (prevStatus ? (employeesLib.normalizeEmployeeStatus(prevStatus).canonicalStatus || '') : '');
           emp.status = targetStatus;
           emp.canonicalStatus = canonicalStatus;
-          if (canonicalStatus === 'ACTIVE' && (prevCanonical === 'PENDING' || prevCanonical === 'DOCUMENTS_INCOMPLETE')) {
-            emp.verificationStatus = 'VERIFIED';
-          }
+          emp.verificationStatus = canonicalStatus === 'ACTIVE' ? 'VERIFIED' : canonicalStatus === 'REJECTED' ? 'REJECTED' : 'PENDING';
           if (isArchived) {
             emp.isArchived = true;
             emp.archivedAt = emp.archivedAt || nowIso;
@@ -5894,10 +5576,7 @@ app.get('/api/ai/dashboard-insights', authenticateToken, security.requirePermiss
   try {
     const apiKey = (await getEffectiveGeminiApiKey(req) || '').trim();
     if (!apiKey) {
-      return res.status(503).json({
-        success: false,
-        error: 'AI Insights service unconfigured or unavailable (GEMINI_API_KEY is missing).'
-      });
+      return res.json({success:false,configured:false});
     }
 
     // 1. Fetch all employees
@@ -6307,7 +5986,7 @@ app.delete('/api/templates/:id', authenticateToken, security.requirePermission('
 });
 
 // 12B. Authoritative Server Vector PDF Generator for Single / Duplex CR80 & Custom ID Cards
-app.post('/api/cards/export-pdf', authenticateToken, security.requirePermission('templates:read'), async (req, res) => {
+app.post('/api/cards/export-pdf', authenticateToken, security.requirePermission('cards:print'), async (req, res) => {
   try {
     if (!isPlainObject(req.body)) {
       return res.status(400).json({ error: 'Request body must be a JSON object.' });
@@ -6326,14 +6005,18 @@ app.post('/api/cards/export-pdf', authenticateToken, security.requirePermission(
       return res.status(400).json({ error: "Invalid side parameter. Expected 'front', 'back', or 'duplex'." });
     }
     const side = body.side || 'front';
-    if (body.orientation !== undefined && body.orientation !== null && !['portrait', 'landscape'].includes(String(body.orientation).toLowerCase())) {
-      return res.status(400).json({ error: "Invalid orientation parameter. Expected 'portrait' or 'landscape'." });
+    const requestedOrientation = body.orientation;
+    let orientation = null;
+    if (requestedOrientation != null) {
+      const value = typeof requestedOrientation === 'string' ? requestedOrientation.trim().toLowerCase() : '';
+      if (value === 'vertical' || value === 'portrait') orientation = 'vertical';
+      else if (value === 'horizontal' || value === 'landscape') orientation = 'horizontal';
+      else return res.status(400).json({ error: 'Unsupported card orientation.' });
     }
     const validityYears = body.validityYears || null;
     const issueDate = body.issueDate || null;
     const includeBleed = Boolean(body.includeBleed);
     const cropMarks = Boolean(body.cropMarks);
-    const orientation = body.orientation ? String(body.orientation).toLowerCase() : null;
 
     const ctx = { usePostgres, pool, readLocalDb, writeLocalDb };
 
@@ -6376,9 +6059,7 @@ app.post('/api/cards/export-pdf', authenticateToken, security.requirePermission(
       tpl = allTpls.find(t => t.isDefault) || allTpls[0] || OFFICE_TEMPLATE_SEED;
     }
 
-    const host = req.get('host') || 'valley-security-system1.onrender.com';
-    const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
-    const baseUrl = `${proto}://${host}`;
+    const baseUrl = cardOrigin(req);
 
     const result = await cardPdfRenderer.renderEmployeeCardPdf({
       employee: emp,
@@ -6439,9 +6120,7 @@ app.post('/api/bulk-jobs', authenticateToken, security.requirePermission('cards:
     const duplexMode = body.duplexMode || 'front-only';
 
     const ctx = { usePostgres, pool, readLocalDb, writeLocalDb };
-    const host = req.get('host') || 'valley-security-system1.onrender.com';
-    const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
-    const baseUrl = `${proto}://${host}`;
+    const baseUrl = cardOrigin(req);
 
     const job = await bulkJobs.enqueueBulkCardJob(ctx, {
       employeeIds,
@@ -6618,9 +6297,7 @@ app.post('/api/cards/export-sheet-pdf', authenticateToken, security.requirePermi
       tpl = allTpls.find((t) => t.isDefault) || allTpls[0] || OFFICE_TEMPLATE_SEED;
     }
 
-    const host = req.get('host') || 'valley-security-system1.onrender.com';
-    const proto = req.headers['x-forwarded-proto'] || req.protocol || 'https';
-    const baseUrl = `${proto}://${host}`;
+    const baseUrl = cardOrigin(req);
 
     const result = await pdfGenerator.generateBulkCardsPdf({
       employees: validEmployees,
@@ -6854,7 +6531,7 @@ app.get('/api/verify-card', verificationLimiter, handlePublicCardVerify);
 app.get('/api/cards/verify', verificationLimiter, handlePublicCardVerify);
 
 // GET /api/employees/:id/cards - Fetch immutable card issuance, revocation & verification history
-app.get('/api/employees/:id/cards', authenticateToken, security.requirePermission('employees:read'), async (req, res) => {
+app.get('/api/employees/:id/cards', authenticateToken, security.requirePermission(['cards:generate','employees:read_sensitive']), async (req, res) => {
   try {
     const ctx = { usePostgres, pool, readLocalDb, writeLocalDb };
     const data = await cardsLib.getEmployeeCards(ctx, req.params.id);
@@ -7017,7 +6694,7 @@ app.post('/api/cards/:cardId/revoke', authenticateToken, security.requirePermiss
 });
 
 // GET /api/card-renewals - Fetch card renewal transactions history
-app.get('/api/card-renewals', authenticateToken, security.requirePermission('employees:read'), async (req, res) => {
+app.get('/api/card-renewals', authenticateToken, security.requirePermission(['cards:generate','employees:read_sensitive']), async (req, res) => {
   try {
     if (usePostgres && pool) {
       const renewalsRes = await pool.query('SELECT * FROM card_renewals ORDER BY renewal_date DESC');
@@ -7097,8 +6774,7 @@ app.get('/api/db', authenticateToken, security.requirePermission('db:export'), a
         const catalogRes = await pool.query('SELECT "value" FROM settings WHERE key = \'assetsCatalog\'');
         dbPayload.assetsCatalog = catalogRes.rows.length > 0 ? catalogRes.rows[0].value : [];
       } catch (err) {
-        console.warn('⚠️ /api/db failed during cloud DB query. Triggering local fallback.', err.message);
-        shouldRunFallback = true;
+      return res.status(503).json({error:'Storage temporarily unavailable.'});
       }
     } else {
       shouldRunFallback = true;
@@ -7129,6 +6805,8 @@ app.get('/api/db', authenticateToken, security.requirePermission('db:export'), a
         metadata: { employeeCount: localDb.employees.length },
         req
       });
+      delete localDb.settings;
+      delete localDb.id_cards;
       return res.json(localDb);
     }
 
@@ -7151,8 +6829,9 @@ app.get('/api/db', authenticateToken, security.requirePermission('db:export'), a
 
 // 14. System Database Import POST (Protected)
 app.post('/api/db/import', authenticateToken, security.requirePermission('db:import'), async (req, res) => {
+  if (production || usePostgres || process.env.ALLOW_LOCAL_RESTORE !== 'true') return res.status(403).json({success:false,error:'Restore disabled. Use an offline, reviewed backup recovery.'});
   const incoming = req.body;
-  if (!incoming.employees) {
+  if (!Array.isArray(incoming?.employees) || !incoming.employees.length) {
     return res.status(400).json({ success: false, error: 'Invalid database backup format.' });
   }
 
@@ -7197,7 +6876,7 @@ app.post('/api/db/import', authenticateToken, security.requirePermission('db:imp
       }
     } else {
       writePhotosDb({}); // Clear local photos database
-      writeLocalDb(incoming);
+      writeLocalDb({...incoming, users:readLocalDb().users});
     }
     
     // Automatically trigger migration to separate any imported base64 photos/signatures
@@ -7228,7 +6907,9 @@ app.post('/api/db/import', authenticateToken, security.requirePermission('db:imp
 
 // 15. LAN IP Endpoint (Public)
 function getLANIP() {
-  const networkInterfaces = os.networkInterfaces();
+  let networkInterfaces;
+  try { networkInterfaces=os.networkInterfaces(); }
+  catch { return '127.0.0.1'; }
   let fallbackIp = 'localhost';
   const virtualRegex = /(virtualbox|vmware|vbox|wsl|vethernet|host-only|hostonly|hyper-v|hyperv|loopback|vpn)/i;
   let candidates = [];
@@ -7260,14 +6941,14 @@ function getLANIP() {
   return fallbackIp;
 }
 
-const SYSTEM_VERSION = '1.0.1';
+const SYSTEM_VERSION = require('./package.json').version;
 
 app.get('/api/system-version', (req, res) => {
   res.json({ version: SYSTEM_VERSION });
 });
 
-app.get('/api/lan-ip', (req, res) => {
-  res.json({ lanIp: `${getLANIP()}:${PORT}` });
+app.get('/api/lan-ip', authenticateToken, (req, res) => {
+  res.json({ lanIp: production ? publicOrigin.host : `${getLANIP()}:${PORT}` });
 });
 
 app.get('/api/system-diagnostics', authenticateToken, security.requirePermission('audit:read'), (req, res) => {
@@ -8110,36 +7791,13 @@ process.on('unhandledRejection', async (reason, promise) => {
 });
 
 // Background Reconnect Service to wake up and restore Postgres connection if it was suspended
-let reconnectInterval = null;
-function startDatabaseReconnectService() {
-  if (reconnectInterval) return;
-  reconnectInterval = setInterval(async () => {
-    if (!usePostgres && dbUrl && pool) {
-      console.log('🔄 [Reconnect Service] Checking PostgreSQL connection status...');
-      try {
-        await pool.query('SELECT 1');
-        console.log('✅ [Reconnect Service] PostgreSQL is back online! Re-enabling cloud database.');
-        usePostgres = true;
-      } catch (err) {
-        console.log(`❌ [Reconnect Service] PostgreSQL is still offline: ${err.message}`);
-      }
-    }
-  }, 120000); // Check every 2 minutes
-}
-
-// Start Server
-app.listen(PORT, async () => {
+async function start() {
   await initDatabase();
-  await runImageMigration();
-  await ensureAllEmployeesHaveTokens();
-  await warmEmployeeMediaCache();
   await loadSiteEnabledFromDb();
-  startDatabaseReconnectService();
-  console.log('================================================================');
-  console.log(' VALLEY SECURITY AGENCY - EMPLOYEE MANAGEMENT & ID SYSTEM SERVER');
-  console.log('================================================================');
-  console.log(`[Local Server] Running locally at: http://localhost:${PORT}`);
-  console.log(`[LAN Office Network] Scan/Access from your phone: http://${getLANIP()}:${PORT}`);
-  console.log(`[Kill Switch] Configured – access URL is loaded from .env (KILL_SWITCH_KEY).`);
-  console.log('================================================================');
+  const host = isolated ? '127.0.0.1' : (process.env.HOST || (production ? '0.0.0.0' : '127.0.0.1'));
+  app.listen(PORT,host,()=> console.log('Valley Security ready on port',PORT));
+}
+start().catch(err => {
+  console.error('Startup failed. Check configuration and migration status.', isolated ? err.message : (err.code || ''));
+  process.exit(1);
 });

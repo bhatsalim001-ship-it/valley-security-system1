@@ -58,6 +58,7 @@ async function waitForHealth(maxAttempts = 40) {
 
 function findChromeExecutable() {
   const candidates = [
+    process.env.CHROME_PATH,
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -195,8 +196,8 @@ function runStaticAndUnitChecks() {
     'index.html disables autocomplete & spellcheck on #rec-search-employee'
   );
   check(
-    indexHtml.includes('src="app.js?v=29.0"'),
-    'index.html bumps app.js cache-buster to v=29.0'
+    indexHtml.includes('src="app.js?v=30.0"'),
+    'index.html bumps app.js cache-buster to v=30.0'
   );
   check(
     appJs.includes('function getEmployeePool()') &&

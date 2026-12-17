@@ -40,9 +40,9 @@ const appJsContent = fs.readFileSync(appJsPath, 'utf8');
 // ============================================================================
 console.log('=== 1. STUDIO UI & DOM ARCHITECTURE (INDEX.HTML) ===');
 
-test('app.js lazy-loads jsQR optical decoding library with SRI verification', () => {
-    assert(appJsContent.includes('jsqr@1.4.0/dist/jsQR.min.js') && appJsContent.includes('VSA_LOAD_LIB(\'jsqr\')'), 'Missing SRI lazy jsQR loader in app.js');
-    assert(!htmlContent.includes('jsqr@1.4.0/dist/jsQR.min.js'), 'jsQR should not block initial index.html <head>');
+test('app.js lazy-loads jsQR optical decoding library from the locked local package', () => {
+    assert(appJsContent.includes('/assets/jsQR.js') && appJsContent.includes('VSA_LOAD_LIB(\'jsqr\')'), 'Missing local lazy jsQR loader in app.js');
+    assert(!htmlContent.includes('/assets/jsQR.js'), 'jsQR should not block initial index.html <head>');
 });
 
 test('index.html contains Live QR preview canvas, decoded payload, and metrics', () => {

@@ -3,16 +3,13 @@
  * Phase 9 (P9-01): Strict Sensitive-API Exclusion & Stale-While-Revalidate Static Strategy
  */
 
-const CACHE_NAME = 'vsa-cache-v21';
+const CACHE_NAME = 'vsa-cache-v23';
 
 // Critical public application shell assets to pre-cache on install
 const PRECACHE_ASSETS = [
-  '/',
-  '/index.html',
   '/login.html',
   '/register.html',
   '/verification.html',
-  '/upload-photo.html',
   '/offline.html',
   '/styles.css',
   '/fonts/fonts.css',
@@ -70,7 +67,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames.map((name) => {
-          if (name !== CACHE_NAME) {
+          if (name.startsWith('vsa-cache-') && name !== CACHE_NAME) {
             return caches.delete(name);
           }
         })
@@ -103,7 +100,13 @@ self.addEventListener('fetch', (event) => {
   }
 
   // 3. STRICT NEVER-CACHE GUARD: Sensitive APIs, PII, Documents, Settings, Audit Logs, Storage
-  if (isSensitiveEndpoint(url.pathname)) {
+  if (url.searchParams.has('token') || url.searchParams.has('sig') || url.pathname === '/' || url.pathname === '/index.html' ||
+      url.pathname === '/app.js' || url.pathname.startsWith('/kill-switch') || url.pathname === '/upload-photo.html') {
+    event.respondWith(fetch(request, {cache:'no-store'}).catch(async () =>
+      request.mode==='navigate' ? (await caches.match('/offline.html') || Response.error()) : Response.error()));
+    return;
+  }
+  if (isSensitiveEndpoint(url.pathname.toLowerCase())) {
     event.respondWith(
       fetch(request, { cache: 'no-store' }).catch(() => new Response(
         JSON.stringify({
@@ -130,7 +133,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
+          if (networkResponse && !networkResponse.redirected && networkResponse.status === 200 && !/private|no-store/.test(networkResponse.headers.get('cache-control') || '')) {
             const clone = networkResponse.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
           }
@@ -156,7 +159,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200 && PRECACHE_ASSETS.includes(url.pathname)) {
+          if (networkResponse && networkResponse.status === 200 && !url.search && PRECACHE_ASSETS.includes(url.pathname)) {
             const clone = networkResponse.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
           }
@@ -187,7 +190,7 @@ self.addEventListener('fetch', (event) => {
         const cachedResponse = await cache.match(request);
         const networkPromise = fetch(request)
           .then((networkResponse) => {
-            if (networkResponse && networkResponse.status === 200) {
+            if (networkResponse && !networkResponse.redirected && networkResponse.status === 200 && !/private|no-store/.test(networkResponse.headers.get('cache-control') || '')) {
               cache.put(request, networkResponse.clone());
             }
             return networkResponse;

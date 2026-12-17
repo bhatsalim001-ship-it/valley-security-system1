@@ -106,8 +106,9 @@ it('CSS contains .print-page .vertical-grid (9 cards) and .horizontal-grid (8 ca
 it('Enforces enterprise typography (Plus Jakarta Sans & JetBrains Mono) without legacy font leaks', () => {
     assert(!htmlContent.includes("'Outfit'"), 'Outfit font should not be used in index.html');
     assert(!htmlContent.includes("'Space Mono'"), 'Space Mono font should not be used in index.html');
-    assert(htmlContent.includes('Plus+Jakarta+Sans'), 'Must load Plus Jakarta Sans Google font');
-    assert(htmlContent.includes('JetBrains+Mono'), 'Must load JetBrains Mono Google font');
+    const css = require('fs').readFileSync(require('path').join(__dirname,'public/fonts/fonts.css'),'utf8');
+    assert(htmlContent.includes('/fonts/fonts.css') && css.includes('Plus Jakarta Sans'), 'Must load the local Plus Jakarta font');
+    assert(css.includes('JetBrains Mono') && css.includes('/assets/jetbrains-mono.woff2'), 'Must load the local mono font');
 });
 
 console.log(`\n================================`);

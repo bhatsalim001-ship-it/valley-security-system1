@@ -172,7 +172,9 @@ async function runUnitChecks() {
       constructor(body, init = {}) {
         this.body = body;
         this.status = init.status || 200;
-        this.headers = init.headers || {};
+        this.headers = {...init.headers, get(name) {
+          return this[Object.keys(this).find(key => key.toLowerCase()===name.toLowerCase())] || null;
+        }};
       }
       clone() {
         return new MockResponse(this.body, { status: this.status, headers: { ...this.headers } });

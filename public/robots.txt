@@ -1,6 +1,3 @@
 User-agent: *
 Allow: /
-Allow: /verification.html
-Disallow: /index.html
-Disallow: /api/
 Sitemap: https://valleysecurityserviceagency.in/sitemap.xml

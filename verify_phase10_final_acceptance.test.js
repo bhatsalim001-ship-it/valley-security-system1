@@ -8,7 +8,7 @@
  * - 13 Final Acceptance Criteria
  * - Performance Stress Benchmark (100 Cards Batch)
  * - Anti-Counterfeit Security Overlay Integration
- * - Safe Non-Destructive Integrity Verification (Neon DB 411 Guards Unharmed)
+ * - Static schema and route presence (no database connection)
  */
 
 const fs = require('fs');
@@ -355,7 +355,7 @@ console.log('✓ Scenario 17: Browser print engine validation for horizontal & v
 assert(serverJs.includes('CREATE TABLE IF NOT EXISTS employees'), 'Scenario 18: employees table definition intact');
 assert(serverJs.includes('/api/employees/:id') || serverJs.includes('/api/data'), 'Scenario 18: employee API endpoints intact');
 assert(serverJs.includes('/verification.html'), 'Scenario 18: verification.html routing intact');
-console.log('✓ Scenario 18: Non-destructive DB safety: 411 guards and all canonical endpoints intact PASSED\n');
+console.log('✓ Scenario 18: Employee schema and route strings present (static check only) PASSED\n');
 
 // ======================================================================
 // PART 2: THE 13 FINAL ACCEPTANCE CRITERIA
@@ -448,7 +448,7 @@ assert(editorPreviewHtml.includes('500px'), 'Criterion 11: Preview HTML must ref
 assert(editorPreviewHtml.includes('320px'), 'Criterion 11: Preview HTML must reflect exact horizontal height');
 console.log('✓ Criterion 11: 1:1 spatial and visual parity between editor preview and export engine VERIFIED');
 
-// Criterion 12: Existing legacy templates and 411 employee records continue working
+// Criterion 12: Synthetic legacy template conversion
 const legacyTpl = {
     id: 'legacy-vsa-01',
     name: 'Old Legacy Template',

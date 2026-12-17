@@ -93,47 +93,10 @@ async function runTests() {
   const TEST_PORT = 3894;
   const baseUrl = `http://127.0.0.1:${TEST_PORT}`;
 
-  let jwtSecret = 'default-dev-secret-replace-in-production-min32chars';
-  const envPath = path.resolve(__dirname, '.env');
-  if (fs.existsSync(envPath)) {
-    const envContent = fs.readFileSync(envPath, 'utf8');
-    const match = envContent.match(/JWT_SECRET\s*=\s*(.+)/);
-    if (match) {
-      jwtSecret = match[1].trim().replace(/^['"]|['"]$/g, '');
-    }
-  }
-
-  const adminToken = jwt.sign(
-    { email: 'admin@valleysecurity.in', name: 'Super Admin', role: 'admin' },
-    jwtSecret,
-    { expiresIn: '1h' }
-  );
-
-  const authHeaders = {
-    'Authorization': `Bearer ${adminToken}`,
-    'Content-Type': 'application/json'
-  };
-
-  // Spawn test server
-  const serverProcess = spawn('node', ['server.js'], {
-    env: { ...process.env, PORT: String(TEST_PORT) },
-    stdio: 'ignore'
-  });
-
-  // Wait for server ready
-  let serverReady = false;
-  for (let i = 0; i < 30; i++) {
-    try {
-      const res = await fetch(`${baseUrl}/api/system-version`);
-      if (res.ok) {
-        serverReady = true;
-        break;
-      }
-    } catch (e) {}
-    await sleep(400);
-  }
-
-  assert(serverReady, `Test server started on port ${TEST_PORT}`);
+  const fixture = await require('./tests/lib/testEnv').startIsolatedServer({port:TEST_PORT});
+  const session = await require('./tests/lib/testEnv').loginApi(fixture.baseUrl,fixture.users[0].email,fixture.passes.superAdmin);
+  const authHeaders = session.headers;
+  const serverProcess = fixture.serverProc;
 
   let projectId = null;
   let cand1Id = null;
@@ -303,7 +266,7 @@ async function runTests() {
     } catch (cleanErr) {
       console.warn('⚠️ Cleanup warning:', cleanErr.message);
     }
-    serverProcess.kill('SIGTERM');
+    await fixture.stop();
   }
 
   console.log(`\n========================================`);

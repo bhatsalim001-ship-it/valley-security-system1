@@ -26,14 +26,15 @@ const htmlFiles = [
   'verification.html'
 ];
 
-console.log('=== 1. GOOGLE FONTS LINK UNIFICATION ===');
+console.log('=== 1. LOCAL FONTS ===');
 htmlFiles.forEach(file => {
   const filePath = path.join(__dirname, 'public', file);
   assert(fs.existsSync(filePath), `${file} exists`);
   const content = fs.readFileSync(filePath, 'utf8');
-  assert(content.includes('family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap'), `${file} imports Plus Jakarta Sans & JetBrains Mono`);
-  assert(content.includes('rel="preconnect" href="https://fonts.googleapis.com"'), `${file} has preconnect to fonts.googleapis.com`);
-  assert(content.includes('rel="preconnect" href="https://fonts.gstatic.com"'), `${file} has preconnect to fonts.gstatic.com`);
+  const css=fs.readFileSync(path.join(__dirname,'public/fonts/fonts.css'),'utf8');
+  assert(content.includes('/fonts/fonts.css') && css.includes('Plus Jakarta Sans') && css.includes('JetBrains Mono'), `${file} uses the shared local families`);
+  assert(!content.includes('fonts.googleapis.com'), `${file} loads without Google Fonts CSS`);
+  assert(!content.includes('fonts.gstatic.com'), `${file} has no remote font preconnect`);
 });
 
 console.log('\n=== 2. ELIMINATION OF CASUAL / OUTDATED FONTS ===');

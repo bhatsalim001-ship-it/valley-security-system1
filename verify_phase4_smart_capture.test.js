@@ -35,15 +35,6 @@ const jwt = require('jsonwebtoken');
 
 const TEST_PORT = 3896;
 const baseUrl = `http://127.0.0.1:${TEST_PORT}`;
-let JWT_SECRET = 'default-dev-secret-replace-in-production-min32chars';
-const envPath = path.resolve(__dirname, '.env');
-if (fs.existsSync(envPath)) {
-  const envContent = fs.readFileSync(envPath, 'utf8');
-  const match = envContent.match(/JWT_SECRET\s*=\s*(.+)/);
-  if (match) {
-    JWT_SECRET = match[1].trim().replace(/^['"]|['"]$/g, '');
-  }
-}
 
 let testsPassed = 0;
 let testsFailed = 0;
@@ -58,13 +49,7 @@ function assert(condition, message) {
   }
 }
 
-function adminToken() {
-  return jwt.sign(
-    { id: 1, email: 'admin@valleysecurity.com', role: 'admin' },
-    JWT_SECRET,
-    { expiresIn: '1h' }
-  );
-}
+
 
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -208,16 +193,15 @@ async function runTestSuite() {
   // =========================================================================
   console.log('\n=== 3. LIVE SERVER E2E REGISTRATION WITH SMART PORTRAIT ===');
 
-  const serverProc = spawn('node', ['server.js'], {
-    cwd: __dirname,
-    env: { ...process.env, PORT: TEST_PORT.toString() },
-    stdio: 'ignore'
-  });
+  const fixture = await require('./tests/lib/testEnv').startIsolatedServer({port:TEST_PORT});
+  const session = await require('./tests/lib/testEnv').loginApi(fixture.baseUrl,fixture.users[0].email,fixture.passes.superAdmin);
+  const authHeaders = session.headers;
+  const serverProc = fixture.serverProc;
 
   let projectId = null;
   let empId = null;
   let walkInId = null;
-  const token = adminToken();
+  const token = session.cookie.split('=')[1];
 
   try {
     let serverReady = false;
@@ -362,7 +346,7 @@ async function runTestSuite() {
     } catch (cleanErr) {
       console.warn('⚠️ Cleanup warning:', cleanErr.message);
     }
-    serverProc.kill();
+    await fixture.stop();
   }
 
   console.log('\n======================================================');

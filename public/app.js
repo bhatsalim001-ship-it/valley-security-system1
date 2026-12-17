@@ -259,30 +259,24 @@ if (typeof window !== 'undefined') {
 
 const VSA_LIB_MANIFEST = {
     html2canvas: {
-        js: 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',
-        integrity: 'sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H',
+        js: '/assets/html2canvas.min.js',
         check: () => typeof window !== 'undefined' && typeof window.html2canvas === 'function'
     },
     jszip: {
-        js: 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js',
-        integrity: 'sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG',
+        js: '/assets/jszip.min.js',
         check: () => typeof window !== 'undefined' && typeof window.JSZip !== 'undefined'
     },
     jsbarcode: {
-        js: 'https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js',
-        integrity: 'sha384-tOUygabpHGzWXpKv3qJM5f9tSgU6p5f4ooCayrNDwzm3/3/CDMzgHMLQZiMMGghV',
+        js: '/assets/JsBarcode.all.min.js',
         check: () => typeof window !== 'undefined' && typeof window.JsBarcode !== 'undefined'
     },
     jsqr: {
-        js: 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js',
-        integrity: 'sha384-hStSInNIZ8ljtOVrmrgf7zdHMapaLBWoSnPTtF0nzsybp4+LuhDz6sHuEVpWIX8o',
+        js: '/assets/jsQR.js',
         check: () => typeof window !== 'undefined' && typeof window.jsQR !== 'undefined'
     },
     cropper: {
-        css: 'https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.css',
-        cssIntegrity: 'sha384-AMJcAgMUmNt1Zo4ranquGLeT5m7yOrVbtNsNk0oZohvxqKk6RRzXHqlEaS9gFXR7',
-        js: 'https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.js',
-        integrity: 'sha384-jzwsV9ieM/KUDMeo+d8dc+jm0GEl7ywPNwg10alB5BodVuC/Kx9RpEnyrl2Om9zH',
+        css: '/assets/cropper.min.css',
+        js: '/assets/cropper.min.js',
         check: () => typeof window !== 'undefined' && typeof window.Cropper !== 'undefined'
     },
     selfieSegmentation: {
@@ -486,7 +480,7 @@ function startServerStatusHeartbeat() {
 }
 
 // System Auto-Updates Checking Logic
-const CLIENT_VERSION = '1.0.1';
+const CLIENT_VERSION = '1.0.3';
 
 async function checkForUpdates() {
     try {
@@ -562,16 +556,17 @@ function showUpdateBanner(newVersion) {
 }
 
 // Document Ready Bootstrap
-document.addEventListener('DOMContentLoaded', () => {
-    // Check if user is logged in
-    const currentUser = sessionStorage.getItem('currentUser');
-    if (!currentUser) {
-        window.location.href = '/login.html';
+document.addEventListener('DOMContentLoaded', async () => {
+    try {
+        const response = await fetch('/api/me', {cache:'no-store'});
+        if (!response.ok) throw new Error('Session unavailable');
+        VSA_STATE.currentUser = (await response.json()).user;
+        sessionStorage.setItem('currentUser',JSON.stringify(VSA_STATE.currentUser));
+    } catch {
+        sessionStorage.removeItem('currentUser');
+        window.location.replace('/login.html');
         return;
     }
-    
-    // Set current user in state
-    VSA_STATE.currentUser = JSON.parse(currentUser);
     updateUserHeader();
 
     // Set max DOB date constraint to today's date
@@ -728,10 +723,13 @@ function updateUserHeader() {
 }
 
 async function logoutUser() {
-    if (await vsaConfirm('Are you sure you want to logout?', { title: 'Confirm Sign Out', confirmText: 'Logout', danger: true })) {
-        sessionStorage.removeItem('currentUser');
-        fetch('/api/logout', { method: 'POST' }).catch(err => {});
-        window.location.href = '/login.html';
+    if (await vsaConfirm('Sign out on all devices?', { title: 'Confirm Sign Out', confirmText: 'Logout', danger: true })) {
+        try {
+            const response = await fetch('/api/logout',{method:'POST'});
+            if (!response.ok) throw new Error('Logout unavailable');
+            sessionStorage.removeItem('currentUser');
+            window.location.replace('/login.html');
+        } catch { showToast('Sign-out could not be confirmed. Check your connection and try again.', 'error'); }
     }
 }
 
@@ -1390,6 +1388,11 @@ async function fetchAiDashboardInsights() {
         }
 
         const data = await response.json();
+        if (data.configured === false) {
+            document.getElementById('ai-advisor-row')?.classList.add('hidden');
+            return;
+        }
+        document.getElementById('ai-advisor-row')?.classList.remove('hidden');
         if (data.success && data.insights) {
             CACHED_AI_INSIGHTS = data.insights;
             renderAiInsightsList(data.insights);
@@ -1435,7 +1438,7 @@ function renderAiInsightsList(insights) {
 
     let html = '';
     insights.forEach(item => {
-        const typeClass = item.type || 'info';
+        const typeClass = ['success','warning','critical'].includes(item.type) ? item.type : 'info';
         let iconName = 'info';
         if (typeClass === 'critical') iconName = 'alert-triangle';
         else if (typeClass === 'warning') iconName = 'clock';
@@ -1446,13 +1449,13 @@ function renderAiInsightsList(insights) {
                 <div>
                     <div class="ai-insight-header">
                         <i data-lucide="${iconName}" style="width: 14px; height: 14px;"></i>
-                        <span class="ai-insight-title">${item.title}</span>
+                        <span class="ai-insight-title">${escapeHtml(item.title)}</span>
                     </div>
-                    <p class="ai-insight-message">${item.message}</p>
+                    <p class="ai-insight-message">${escapeHtml(item.message)}</p>
                 </div>
                 ${item.actionLabel && item.actionHash ? `
-                <button class="ai-insight-action" data-hash="${item.actionHash}">
-                    ${item.actionLabel}
+                <button class="ai-insight-action" data-hash="${escapeHtml(item.actionHash)}">
+                    ${escapeHtml(item.actionLabel)}
                     <i data-lucide="arrow-right" style="width: 10px; height: 10px;"></i>
                 </button>
                 ` : ''}
@@ -2981,7 +2984,7 @@ async function bulkDeleteEmployees() {
         });
         const resData = await response.json();
         if (!response.ok) throw new Error(resData.error || 'Bulk delete failed');
-        showToast(`Successfully deleted ${resData.count || selectedIds.length} employee(s).`);
+        showToast(`Successfully deleted ${resData.count} employee(s).`);
     } catch (err) {
         console.error('Bulk delete error:', err);
         showToast(`Bulk delete error: ${err.message}`);
@@ -3011,7 +3014,7 @@ async function bulkUpdateEmployeeStatus(targetStatus) {
         });
     });
 
-    showToast(`Updated ${selectedIds.length} employee(s) to ${targetStatus}.`);
+
 
     try {
         const response = await fetch('/api/employees/bulk-status', {
@@ -3020,7 +3023,8 @@ async function bulkUpdateEmployeeStatus(targetStatus) {
             body: JSON.stringify({ employeeIds: selectedIds, status: targetStatus })
         });
         const resData = await response.json();
-        if (!response.ok) throw new Error(resData.error || 'Bulk status update failed');
+        if (!response.ok || !resData.count) throw new Error(resData.error || 'No matching employees');
+        showToast(`Updated ${resData.count} employee(s) to ${targetStatus}.`);
         await fetchData();
     } catch (err) {
         console.error('Bulk status update error:', err);
@@ -3234,7 +3238,7 @@ function getVsaDefaultSig() {
    5. LUXURY ID CARD GENERATION SYSTEM
    ========================================================================== */
 function ensureFontLoaded(fontFamilyStr) {
-    if (!fontFamilyStr) return;
+    if (!fontFamilyStr || !window.FIRM_CONFIG?.allowRemoteFonts) return;
     
     // Extract font family name (e.g. 'Playfair Display' from "'Playfair Display', serif")
     const match = fontFamilyStr.match(/'([^']+)'/);
@@ -6092,10 +6096,36 @@ async function openEmployeeProfile(empId, initialTab = 'overview') {
         const cardExpEl = document.getElementById('emp-profile-card-expiry');
         if (cardExpEl) {
             const activeCard = profile.activeCard || (Array.isArray(profile.idCards) ? profile.idCards[0] : null);
-            const cardStateLabel = activeCard ? `${activeCard.status} (${activeCard.cardUid})` : String(emp.cardStatus || 'VALID').toUpperCase();
+            const cardStateLabel = activeCard ? `${activeCard.status} (${activeCard.cardUid})` : String(emp.cardStatus || 'Not available').toUpperCase();
             cardExpEl.textContent = `ID Card: ${cardStateLabel} | Expiry: ${emp.cardExpiryDate || '-'} | Docs: ${emp.documentationComplete ? 'Complete' : 'Incomplete'}`;
         }
 
+        const perms = VSA_STATE.currentUser?.permissions || [];
+        const can = key => perms.includes('*') || perms.includes(key);
+        for (const [action,permission] of Object.entries({edit:'employees:update',idcard:'cards:print',
+            renew:'cards:renew','replace-card':'cards:renew','revoke-card':'cards:revoke',archive:'employees:status'})) {
+            document.getElementById('btn-profile-' + action)?.classList.toggle('hidden',!can(permission));
+        }
+        const invite = document.getElementById('btn-photo-invitation');
+        if (invite) {
+            invite.classList.toggle('hidden',!can('employees:update') || !!emp.documents?.photo || !!emp.photo ||
+                emp.photoStatus === 'Available' || emp.isArchived || !['ACTIVE','PENDING','DOCUMENTS_INCOMPLETE'].includes(emp.canonicalStatus));
+            invite.onclick = async () => {
+                invite.disabled = true;
+                try {
+                    const response = await fetch('/api/employees/' + encodeURIComponent(emp.id) + '/photo-invitation',{method:'POST'});
+                    const body = await response.json();
+                    if (!response.ok || !body.url) throw new Error(body.error || 'No invitation was issued.');
+                    try {
+                        await navigator.clipboard.writeText(body.url);
+                        showToast('Photo link copied. Share privately. It expires in 24 hours.');
+                    } catch {
+                        await vsaPrompt('Copy the private photo link. It expires in 24 hours.',body.url,{title:'Private photo link', confirmText:'Done'});
+                    }
+                } catch(error) { showToast(error.message,'error'); }
+                finally { invite.disabled = false; }
+            };
+        }
         const btnEdit = document.getElementById('btn-profile-edit');
         if (btnEdit) {
             btnEdit.onclick = () => {
@@ -7799,7 +7829,7 @@ async function exportFullDatabase() {
         const blobUrl = URL.createObjectURL(blob);
         const dlAnchorElem = document.createElement('a');
         dlAnchorElem.setAttribute("href", blobUrl);
-        dlAnchorElem.setAttribute("download", `VSA_Database_Backup_${new Date().toISOString().substring(0, 10)}.json`);
+        dlAnchorElem.setAttribute("download", `VSA_Records_Export_${new Date().toISOString().substring(0, 10)}.json`);
         document.body.appendChild(dlAnchorElem);
         dlAnchorElem.click();
         document.body.removeChild(dlAnchorElem);
@@ -8004,7 +8034,7 @@ function populateRegistrationForm(emp) {
 
     // Load images if available
     if (emp.documents?.photo) {
-        document.getElementById('reg-photo-preview').innerHTML = `<img src="${emp.documents.photo}" alt="Registration Photo Preview" style="max-height: 100px;">`;
+        document.getElementById('reg-photo-preview').innerHTML = `<img src="${escapeHtml(emp.documents.photo)}" alt="Registration Photo Preview" style="max-height: 100px;">`;
     } else {
         document.getElementById('reg-photo-preview').innerHTML = '<span class="preview-placeholder">Click to upload photo</span>';
     }
@@ -8235,7 +8265,7 @@ async function downloadSingleCardPdf(empIdOpt, sideOpt) {
         (typeof UICE_STATE !== 'undefined' && UICE_STATE.template && UICE_STATE.template.id);
     const tpl = (VSA_STATE.templates || []).find(t => t.id === tplId) || (VSA_STATE.templates && VSA_STATE.templates[0]) || {};
     const validityYears = parseInt((document.getElementById('id-validity-years') && document.getElementById('id-validity-years').value) || '3', 10) || 3;
-    const issueDate = (document.getElementById('id-issue-date') && document.getElementById('id-issue-date').value) || undefined;
+    const issueDate = document.getElementById('id-card-issue-date')?.value || undefined;
     const side = sideOpt || (typeof getSelectedCardSurface === 'function' ? getSelectedCardSurface() : (VSA_STATE.singleCardPreviewSurface || 'front'));
 
     const btn = document.getElementById('btn-download-id-pdf');
@@ -12192,7 +12222,7 @@ function initUiceWithTemplate(tplSource) {
     const topTplSel = document.getElementById('uice-top-tpl-select');
     if (topTplSel) {
         topTplSel.innerHTML = (VSA_STATE.templates || []).map(t => 
-            `<option value="${t.id}" ${t.id === tpl.id ? 'selected' : ''}>${t.name || t.id}</option>`
+            `<option value="${escapeHtml(t.id)}" ${t.id === tpl.id ? 'selected' : ''}>${escapeHtml(t.name || t.id)}</option>`
         ).join('');
     }
 
@@ -14616,8 +14646,8 @@ function updateUicePropertyInspector(el) {
                 } else if (typeof VSA_LOAD_LIB === 'function' && !qrCanvas.dataset.jsqrRetry) {
                     qrCanvas.dataset.jsqrRetry = '1';
                     VSA_LOAD_LIB('jsqr').then(() => {
-                        if (typeof jsQR !== 'undefined' && typeof renderUiceInspector === 'function') {
-                            renderUiceInspector();
+                        if (typeof jsQR !== 'undefined' && typeof updateUicePropertyInspector === 'function') {
+                            updateUicePropertyInspector(el);
                         }
                     }).catch(() => {});
                 }
@@ -17978,6 +18008,7 @@ if (typeof window !== 'undefined') {
     window.refreshUiceBatchPreflight = refreshUiceBatchPreflight;
     window.handleUiceBatchSubmit = handleUiceBatchSubmit;
     window.startUiceBatchExport = startUiceBatchExport;
+}
 
 // ============================================================================
 // PHASE 6 (P6-01 & P6-02): UNIFIED FILTERING, ORIENTATION & ASYNC BULK PDF ENGINE
@@ -17990,7 +18021,7 @@ async function ensureCardRenewalsLoaded() {
         return VSA_STATE.cardRenewals;
     }
     try {
-        const res = await fetch('/api/card-renewals', { headers: typeof getAuthHeaders === 'function' ? getAuthHeaders() : {} });
+        const res = await fetch('/api/card-renewals', { headers: {} });
         if (res.ok) {
             const data = await res.json();
             VSA_STATE.cardRenewals = Array.isArray(data.renewals) ? data.renewals : (Array.isArray(data) ? data : []);
@@ -18193,7 +18224,7 @@ async function startServerBulkPdfJob({
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                ...(typeof getAuthHeaders === 'function' ? getAuthHeaders() : {})
+                ...({})
             },
             body: JSON.stringify({
                 employeeIds,
@@ -18217,7 +18248,7 @@ async function startServerBulkPdfJob({
 
         const pollJob = async () => {
             const pRes = await fetch(`/api/bulk-jobs/${encodeURIComponent(jobId)}`, {
-                headers: typeof getAuthHeaders === 'function' ? getAuthHeaders() : {}
+                headers: {}
             });
             const pData = await pRes.json();
             const job = pData.job || {};
@@ -18267,7 +18298,7 @@ async function startServerBulkPdfJob({
 
 async function downloadBulkJobPdf(jobId, filename) {
     const res = await fetch(`/api/bulk-jobs/${encodeURIComponent(jobId)}/download`, {
-        headers: typeof getAuthHeaders === 'function' ? getAuthHeaders() : {}
+        headers: {}
     });
     if (!res.ok) {
         const e = await res.json().catch(() => ({}));
@@ -18317,7 +18348,7 @@ async function exportUiceSheetVectorPdf() {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
-            ...(typeof getAuthHeaders === 'function' ? getAuthHeaders() : {})
+            ...({})
         },
         body: JSON.stringify({
             employeeIds: candidates.map((c) => c.id),
@@ -18386,7 +18417,7 @@ async function refreshBulkJobsModal() {
     if (!container) return;
     try {
         const res = await fetch('/api/bulk-jobs?limit=20', {
-            headers: typeof getAuthHeaders === 'function' ? getAuthHeaders() : {}
+            headers: {}
         });
         const data = await res.json();
         const jobs = Array.isArray(data.jobs) ? data.jobs : [];
@@ -18475,7 +18506,7 @@ function _setButtonLabelWithIcon(btn, text, titleText) {
     }
     if (titleText) {
         btn.title = titleText;
-        btn.setAttribute('aria-label', titleText);
+        btn.setAttribute('aria-label', text);
     }
 }
 
@@ -18649,6 +18680,7 @@ function setupSingleCardSurfaceToggle() {
     setUiceBatchSide(document.getElementById('uice-batch-side')?.value || VSA_STATE.uiceBatchSide || 'front');
 }
 
+if (typeof window !== 'undefined') {
     // Phase 9 Security Overlays & Token Binding Exports
     window.resolveUiceTokens = resolveUiceTokens;
     window.generateGuillocheSvg = generateGuillocheSvg;
@@ -22640,7 +22672,7 @@ function setupOcrScanner() {
                     photoInput.dataset.imageData = data.photo;
                 }
                 if (photoPreview) {
-                    photoPreview.innerHTML = `<img src="${data.photo}" alt="Live Preview Photo" style="max-height: 100px; border-radius: 8px;">`;
+                    photoPreview.innerHTML = `<img src="${escapeHtml(data.photo)}" alt="Live Preview Photo" style="max-height: 100px; border-radius: 8px;">`;
                 }
             }
         }
@@ -23095,7 +23127,7 @@ async function openProjectCandidatesModal(projectId) {
         const totalReg = employees.length;
         const approvedCount = employees.filter(e => e.status === 'Active' || e.status === 'Approved').length;
         const pendingCount = employees.filter(e => e.status === 'Pending').length;
-        const rejectedCount = employees.filter(e => e.status === 'Rejected' || e.status === 'Suspended').length;
+        const rejectedCount = employees.filter(e => e.status === 'Rejected').length;
 
         document.getElementById('badge-cand-total').textContent = `${totalReg} Total Registered`;
         document.getElementById('badge-cand-approved').textContent = `${approvedCount} Approved`;
@@ -23127,14 +23159,14 @@ async function openProjectCandidatesModal(projectId) {
                 tr.setAttribute('data-cand-id', empId);
                 const photoSrc = emp.documents?.photo || '';
                 const photoHtml = photoSrc
-                    ? `<img src="${photoSrc}" alt="${escapeHtml(emp.name || 'Candidate')}" style="width: 36px; height: 36px; border-radius: 8px; object-fit: cover; border: 1px solid var(--vs-border-subtle);" onerror="this.onerror=null; this.src='/api/employees/default-avatar.svg';">`
+                    ? `<img src="${escapeHtml(photoSrc)}" alt="${escapeHtml(emp.name || 'Candidate')}" style="width: 36px; height: 36px; border-radius: 8px; object-fit: cover; border: 1px solid var(--vs-border-subtle);" onerror="this.onerror=null; this.src='/api/employees/default-avatar.svg';">`
                     : `<div style="width: 36px; height: 36px; border-radius: 8px; background: var(--vs-surface-2); display: flex; align-items: center; justify-content: center; color: var(--vs-text-muted);"><i data-lucide="user" style="width: 16px; height: 16px;"></i></div>`;
 
-                let statusBadge = '<span class="cand-status-pill" style="font-size: 11px; padding: 2px 8px; border-radius: 8px; background: rgba(245,158,11,0.15); color: #f59e0b; font-weight: 700;">Pending</span>';
+                let statusBadge = '<span class="cand-status-pill" style="font-size: 11px; padding: 2px 8px; border-radius: 8px; background: rgba(245,158,11,0.15); color: #f59e0b; font-weight: 700;">' + escapeHtml(emp.status || "Unknown") + '</span>';
                 if (emp.status === 'Active' || emp.status === 'Approved') {
                     statusBadge = '<span class="cand-status-pill" style="font-size: 11px; padding: 2px 8px; border-radius: 8px; background: rgba(16,185,129,0.15); color: #34d399; font-weight: 700;">Active</span>';
                 } else if (emp.status === 'Suspended' || emp.status === 'Rejected') {
-                    statusBadge = '<span class="cand-status-pill" style="font-size: 11px; padding: 2px 8px; border-radius: 8px; background: rgba(239,68,68,0.15); color: #f87171; font-weight: 700;">Rejected</span>';
+                    statusBadge = '<span class="cand-status-pill" style="font-size: 11px; padding: 2px 8px; border-radius: 8px; background: rgba(239,68,68,0.15); color: #f87171; font-weight: 700;">' + escapeHtml(emp.status) + '</span>';
                 }
 
                 const actionsHtml = `
@@ -23144,8 +23176,8 @@ async function openProjectCandidatesModal(projectId) {
                                 <i data-lucide="check" style="width: 12px; height: 12px;"></i> Accept
                             </button>
                         ` : `
-                            <button class="btn btn-xs btn-outline" onclick="quickUpdateCandidateStatus('${escapeHtml(empId)}', 'Suspended')" title="Suspend / Reject Candidate" style="color: #f59e0b; border-color: rgba(245,158,11,0.4); padding: 4px 8px; font-size: 11px; display: inline-flex; align-items: center; gap: 3px;">
-                                <i data-lucide="x" style="width: 12px; height: 12px;"></i> Reject
+                            <button class="btn btn-xs btn-outline" onclick="quickUpdateCandidateStatus('${escapeHtml(empId)}', 'Suspended')" title="Suspend candidate" style="color: #f59e0b; border-color: rgba(245,158,11,0.4); padding: 4px 8px; font-size: 11px; display: inline-flex; align-items: center; gap: 3px;">
+                                <i data-lucide="x" style="width: 12px; height: 12px;"></i> Suspend
                             </button>
                         `}
                         ${emp.status === 'Pending' ? `
@@ -23192,7 +23224,7 @@ function updateProjectCandidatesLiveBadges() {
     const totalReg = candidates.length;
     const approvedCount = candidates.filter(e => e.status === 'Active' || e.status === 'Approved').length;
     const pendingCount = candidates.filter(e => e.status === 'Pending').length;
-    const rejectedCount = candidates.filter(e => e.status === 'Rejected' || e.status === 'Suspended').length;
+    const rejectedCount = candidates.filter(e => e.status === 'Rejected').length;
 
     const bTotal = document.getElementById('badge-cand-total');
     if (bTotal) bTotal.textContent = `${totalReg} Total Registered`;
@@ -23210,226 +23242,59 @@ function updateProjectCandidatesLiveBadges() {
     }
 }
 
-async function quickUpdateCandidateStatus(empId, targetStatus) {
-    if (!empId) return;
-
-    // 1. Optimistic update in memory
-    const candidates = VSA_STATE.activeProjectCandidates || [];
-    const cand = candidates.find(c => (c.id || c.employeeId) === empId);
-    if (cand) cand.status = targetStatus;
-
-    const globalEmp = VSA_STATE.employees.find(e => e.id === empId);
-    if (globalEmp) globalEmp.status = targetStatus;
-
-    // 2. Optimistic DOM update in candidates drawer
-    const row = document.querySelector(`tr[data-cand-id="${empId}"]`);
-    if (row) {
-        const statusCell = row.querySelector('.cand-status-cell');
-        const actionsCell = row.querySelector('.cand-actions-cell');
-
-        let statusBadge = '<span class="cand-status-pill" style="font-size: 11px; padding: 2px 8px; border-radius: 8px; background: rgba(245,158,11,0.15); color: #f59e0b; font-weight: 700;">Pending</span>';
-        if (targetStatus === 'Active' || targetStatus === 'Approved') {
-            statusBadge = '<span class="cand-status-pill" style="font-size: 11px; padding: 2px 8px; border-radius: 8px; background: rgba(16,185,129,0.15); color: #34d399; font-weight: 700;">Active</span>';
-        } else if (targetStatus === 'Suspended' || targetStatus === 'Rejected') {
-            statusBadge = '<span class="cand-status-pill" style="font-size: 11px; padding: 2px 8px; border-radius: 8px; background: rgba(239,68,68,0.15); color: #f87171; font-weight: 700;">Rejected</span>';
-        }
-        if (statusCell) statusCell.innerHTML = statusBadge;
-
-        const actionsHtml = `
-            <div style="display: flex; gap: 4px; justify-content: flex-end; align-items: center;">
-                ${(targetStatus !== 'Active' && targetStatus !== 'Approved') ? `
-                    <button class="btn btn-xs btn-primary" onclick="quickUpdateCandidateStatus('${escapeHtml(empId)}', 'Active')" title="Accept / Approve Candidate" style="background: #059669; border-color: #059669; padding: 4px 8px; font-size: 11px; display: inline-flex; align-items: center; gap: 3px;">
-                        <i data-lucide="check" style="width: 12px; height: 12px;"></i> Accept
-                    </button>
-                ` : `
-                    <button class="btn btn-xs btn-outline" onclick="quickUpdateCandidateStatus('${escapeHtml(empId)}', 'Suspended')" title="Suspend / Reject Candidate" style="color: #f59e0b; border-color: rgba(245,158,11,0.4); padding: 4px 8px; font-size: 11px; display: inline-flex; align-items: center; gap: 3px;">
-                        <i data-lucide="x" style="width: 12px; height: 12px;"></i> Reject
-                    </button>
-                `}
-                <button class="btn btn-xs btn-outline" onclick="quickDeleteCandidate('${escapeHtml(empId)}')" title="Permanently Delete Candidate" style="color: #ef4444; border-color: rgba(239,68,68,0.3); padding: 4px 8px; font-size: 11px; display: inline-flex; align-items: center;">
-                    <i data-lucide="trash-2" style="width: 12px; height: 12px;"></i>
-                </button>
-            </div>
-        `;
-        if (actionsCell) actionsCell.innerHTML = actionsHtml;
-        if (window.lucide) window.lucide.createIcons();
-    }
-
-    updateProjectCandidatesLiveBadges();
-    showToast(`Candidate ${empId} set to ${targetStatus}.`);
-
-    // 3. Background server sync
+// Only report successful changes after a confirmed write. Reload the selected project
+// to reflect concurrent approvals, permissions and partial counts.
+async function submitCandidateChange(url,method,body,verb) {
+    const projectId=VSA_STATE.activeDeploymentProjectId;
     try {
-        await fetch(`/api/employees/${encodeURIComponent(empId)}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ status: targetStatus })
-        });
-        loadDeploymentsData();
+        const response=await fetch(url,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+        const result=await response.json();
+        if(!response.ok || result.success===false) throw Error(result.error || 'Change rejected.');
+        const count=result.count ?? 1;
+        showToast(count ? `${verb} ${count} candidate(s).` : 'No matching candidates. Please refresh.');
     } catch (err) {
-        console.error('Error updating candidate status:', err);
-        showToast(`Sync failed for ${empId}: ${err.message}`);
+        showToast(err.message || 'Unable to confirm the change.');
+    } finally {
+        VSA_STATE.selectorLoaded=false;
+        if (projectId && VSA_STATE.activeDeploymentProjectId===projectId) await openProjectCandidatesModal(projectId);
+        loadDeploymentsData();
+        fetchData();
     }
+}
+
+async function quickUpdateCandidateStatus(empId, targetStatus) {
+    if (empId) await submitCandidateChange('/api/employees/'+encodeURIComponent(empId),'PUT',{status:targetStatus},'Updated');
 }
 
 async function quickDeleteCandidate(empId) {
-    if (!empId) return;
-    if (!await vsaConfirm(`Are you sure you want to permanently delete candidate ${empId}?`, { title: 'Delete Candidate', confirmText: 'Delete', danger: true })) return;
-
-    // 1. Optimistic removal from DOM in 80ms
-    const row = document.querySelector(`tr[data-cand-id="${empId}"]`);
-    if (row) {
-        row.classList.add('row-optimistic-deleted');
-        setTimeout(() => row.remove(), 80);
-    }
-
-    // 2. Remove from local states
-    if (VSA_STATE.activeProjectCandidates) {
-        VSA_STATE.activeProjectCandidates = VSA_STATE.activeProjectCandidates.filter(c => (c.id || c.employeeId) !== empId);
-    }
-    VSA_STATE.employees = VSA_STATE.employees.filter(e => e.id !== empId);
-    updateProjectCandidatesLiveBadges();
-    showToast(`Candidate ${empId} deleted successfully.`);
-
-    // 3. Background server delete
-    try {
-        await fetch(`/api/employees/${encodeURIComponent(empId)}`, { method: 'DELETE' });
-        loadDeploymentsData();
-    } catch (err) {
-        console.error('Error deleting candidate:', err);
-        showToast(`Failed to delete candidate ${empId}: ${err.message}`);
-    }
+    if (!empId || !await vsaConfirm(`Permanently delete candidate ${empId} and linked records? This cannot be undone.`,
+        {title:'Delete candidate',confirmText:'Delete',danger:true})) return;
+    await submitCandidateChange('/api/employees/'+encodeURIComponent(empId),'DELETE',undefined,'Deleted');
 }
 
 async function bulkApproveCurrentProject() {
-    if (!VSA_STATE.activeDeploymentProjectId) {
-        showToast("No active deployment selected.");
-        return;
-    }
-    const candidates = VSA_STATE.activeProjectCandidates || [];
-    const pendingCandidates = candidates.filter(e => e.status === 'Pending');
-    if (pendingCandidates.length === 0) {
-        showToast("No pending candidates awaiting approval.");
-        return;
-    }
-
-    if (!await vsaConfirm(`Bulk approve all ${pendingCandidates.length} pending candidate(s) to 'Active' status?`, { title: 'Bulk Approve Candidates', confirmText: 'Approve All' })) {
-        return;
-    }
-
-    // Optimistically update all pending rows in 0ms
-    pendingCandidates.forEach(c => {
-        c.status = 'Active';
-        const cid = c.id || c.employeeId;
-        const row = document.querySelector(`tr[data-cand-id="${cid}"]`);
-        if (row) {
-            const statusCell = row.querySelector('.cand-status-cell');
-            if (statusCell) {
-                statusCell.innerHTML = '<span class="cand-status-pill" style="font-size: 11px; padding: 2px 8px; border-radius: 8px; background: rgba(16,185,129,0.15); color: #34d399; font-weight: 700;">Active</span>';
-            }
-        }
-    });
-    updateProjectCandidatesLiveBadges();
-    showToast(`Bulk approved ${pendingCandidates.length} candidates to Active!`);
-
-    try {
-        await fetch(`/api/deployment-projects/${encodeURIComponent(VSA_STATE.activeDeploymentProjectId)}/bulk-approve`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({})
-        });
-        loadDeploymentsData();
-    } catch (err) {
-        console.error('Error during bulk approve:', err);
-        showToast("Network error while bulk approving candidates.");
-    }
+    const id=VSA_STATE.activeDeploymentProjectId;
+    const employeeIds=(VSA_STATE.activeProjectCandidates||[]).filter(e=>e.status==='Pending').map(e=>e.id||e.employeeId);
+    if (!id || !employeeIds.length) return showToast('No pending candidates.');
+    if (await vsaConfirm(`Approve ${employeeIds.length} pending candidate(s)?`,{title:'Approve candidates',confirmText:'Approve'}))
+        await submitCandidateChange('/api/deployment-projects/'+encodeURIComponent(id)+'/bulk-approve','POST',{employeeIds},'Approved');
 }
 
 async function bulkRejectCurrentProject() {
-    if (!VSA_STATE.activeDeploymentProjectId) {
-        showToast("No active deployment selected.");
-        return;
-    }
-    const candidates = VSA_STATE.activeProjectCandidates || [];
-    const pendingCandidates = candidates.filter(e => e.status === 'Pending');
-    if (pendingCandidates.length === 0) {
-        showToast("No pending candidates to reject.");
-        return;
-    }
-
-    if (!await vsaConfirm(`Bulk reject all ${pendingCandidates.length} pending candidate(s)?`, { title: 'Bulk Reject Candidates', confirmText: 'Reject All', danger: true })) {
-        return;
-    }
-
-    const pendingIds = pendingCandidates.map(c => c.id || c.employeeId);
-    pendingCandidates.forEach(c => {
-        c.status = 'Rejected';
-        const cid = c.id || c.employeeId;
-        const row = document.querySelector(`tr[data-cand-id="${cid}"]`);
-        if (row) {
-            const statusCell = row.querySelector('.cand-status-cell');
-            if (statusCell) {
-                statusCell.innerHTML = '<span class="cand-status-pill" style="font-size: 11px; padding: 2px 8px; border-radius: 8px; background: rgba(239,68,68,0.15); color: #f87171; font-weight: 700;">Rejected</span>';
-            }
-        }
-    });
-    updateProjectCandidatesLiveBadges();
-    showToast(`Bulk rejected ${pendingCandidates.length} candidate(s).`);
-
-    try {
-        await fetch('/api/employees/bulk-status', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ employeeIds: pendingIds, status: 'Rejected' })
-        });
-        loadDeploymentsData();
-    } catch (err) {
-        console.error('Error during bulk reject:', err);
-        showToast("Network error while bulk rejecting candidates.");
-    }
+    const id=VSA_STATE.activeDeploymentProjectId;
+    const employeeIds=(VSA_STATE.activeProjectCandidates||[]).filter(e=>e.status==='Pending').map(e=>e.id||e.employeeId);
+    if (!id || !employeeIds.length) return showToast('No pending candidates.');
+    if (await vsaConfirm(`Reject ${employeeIds.length} pending candidate(s)?`,{title:'Reject candidates',confirmText:'Reject',danger:true}))
+        await submitCandidateChange('/api/employees/bulk-status','POST',{employeeIds,status:'Rejected',pendingProjectId:id},'Rejected');
 }
 
 async function bulkDeleteCurrentProjectCandidates() {
-    if (!VSA_STATE.activeDeploymentProjectId) {
-        showToast("No active deployment selected.");
-        return;
-    }
-    const candidates = VSA_STATE.activeProjectCandidates || [];
-    const targetCandidates = candidates.filter(e => e.status !== 'Active' && e.status !== 'Approved');
-    if (targetCandidates.length === 0) {
-        showToast("No rejected or inactive candidates to delete in this project.");
-        return;
-    }
-
-    if (!await vsaConfirm(`Permanently delete ${targetCandidates.length} rejected/inactive candidate record(s) from this deployment?`, { title: 'Delete Rejected Candidates', confirmText: 'Delete All', danger: true })) {
-        return;
-    }
-
-    const targetIds = targetCandidates.map(c => c.id || c.employeeId);
-    targetIds.forEach(id => {
-        const row = document.querySelector(`tr[data-cand-id="${id}"]`);
-        if (row) {
-            row.classList.add('row-optimistic-deleted');
-            setTimeout(() => row.remove(), 80);
-        }
-    });
-
-    VSA_STATE.activeProjectCandidates = candidates.filter(c => !targetIds.includes(c.id || c.employeeId));
-    VSA_STATE.employees = VSA_STATE.employees.filter(e => !targetIds.includes(e.id));
-    updateProjectCandidatesLiveBadges();
-    showToast(`Bulk deleted ${targetIds.length} candidate(s).`);
-
-    try {
-        await fetch('/api/employees/bulk-delete', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ employeeIds: targetIds })
-        });
-        loadDeploymentsData();
-    } catch (err) {
-        console.error('Error during candidate bulk delete:', err);
-        showToast("Network error while deleting candidates.");
-    }
+    const id=VSA_STATE.activeDeploymentProjectId;
+    const employeeIds=(VSA_STATE.activeProjectCandidates||[]).filter(e=>e.status==='Rejected').map(e=>e.id||e.employeeId);
+    if (!id || !employeeIds.length) return showToast('No rejected candidates.');
+    if (await vsaConfirm(`Permanently delete ${employeeIds.length} rejected candidate(s) and linked records? This cannot be undone.`,
+        {title:'Delete rejected candidates',confirmText:'Delete',danger:true}))
+        await submitCandidateChange('/api/employees/bulk-delete','POST',{employeeIds,rejectedProjectId:id},'Deleted');
 }
 
 // Function definitions & backwards-compatibility aliases
@@ -23454,7 +23319,7 @@ function filterProjectCandidates(statusFilter = 'all') {
         } else if (filter === 'pending') {
             row.style.display = statusText.includes('pending') ? '' : 'none';
         } else if (filter === 'rejected') {
-            row.style.display = (statusText.includes('rejected') || statusText.includes('suspended')) ? '' : 'none';
+            row.style.display = (statusText.includes('rejected')) ? '' : 'none';
         }
     });
 
@@ -23847,7 +23712,11 @@ async function deleteOrArchiveProject(projectId) {
         const backupBtn = document.getElementById('btn-backup-download');
         const importInput = document.getElementById('file-backup-import')?.closest('.backup-import-container');
         if (backupBtn) backupBtn.classList.toggle('hidden', !hasClientPerm('db:export'));
-        if (importInput) importInput.classList.toggle('hidden', !hasClientPerm('db:import'));
+        if (importInput && hasClientPerm('db:import') && user.localRestoreEnabled === true) {
+            importInput.hidden = false;
+            importInput.classList.remove('hidden');
+        }
+        backupBtn?.closest('.settings-card')?.classList.toggle('hidden', !hasClientPerm('db:export'));
 
         const geminiCard = document.getElementById('settings-gemini-api-key')?.closest('.settings-card');
         if (geminiCard) geminiCard.classList.toggle('hidden', !hasClientPerm('settings:write') && !hasClientPerm('ai:use'));
@@ -24211,3 +24080,5 @@ async function deleteOrArchiveProject(projectId) {
 
 
 
+
+window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });

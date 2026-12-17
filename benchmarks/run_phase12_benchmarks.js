@@ -336,23 +336,12 @@ async function runBulkStressAndBrowserCheck(samplePhotoUri) {
     const diagRes = await fetch(`${server.baseUrl}/api/system-diagnostics`, { headers: { Cookie: admin.cookie } });
     const diag = await diagRes.json();
 
-    // Also verify local backup directory hashes cleanly
-    const backupDir = 'C:\\Users\\acer\\Downloads\\valley-security-backups\\pre_phase2_live_2026-12-11T07-34-23';
-    let backupChecksumOk = false;
-    let backupEmployees = 0;
-    if (fs.existsSync(path.join(backupDir, 'SHA256SUMS.txt'))) {
-      const sumsLines = fs.readFileSync(path.join(backupDir, 'SHA256SUMS.txt'), 'utf8').trim().split(/\r?\n/);
-      backupChecksumOk = sumsLines.every((line) => {
-        const [expectedHash, fname] = line.trim().split(/\s+/);
-        const fpath = path.join(backupDir, fname);
-        if (!expectedHash || !fs.existsSync(fpath)) return false;
-        const actual = crypto.createHash('sha256').update(fs.readFileSync(fpath)).digest('hex');
-        return actual.toLowerCase() === expectedHash.toLowerCase();
-      });
-      const jsonBak = JSON.parse(fs.readFileSync(path.join(backupDir, 'neon_full_backup.json'), 'utf8'));
-      backupEmployees = Array.isArray(jsonBak.data?.employees)
-        ? jsonBak.data.employees.length
-        : (jsonBak.rowCounts?.employees || 0);
+    // Never inspect machine-specific files from a benchmark. Recovery needs a separate approved environment.
+    const backupChecksumOk = null, backupEmployees = null;
+    if (job500.succeededItems !== 500 || job1000.succeededItems !== 997 || job1000.failedItems !== 3
+      || unauthDl.status !== 401 || viewerDl.status !== 403 || adminDl.status !== 200
+      || maxCardsPerEmp !== 1 || failJob.status !== 'FAILED' || page.runtimeErrors.length) {
+      throw Error('Unexpected bulk job, authorization or browser result.');
     }
 
     return {
@@ -419,7 +408,7 @@ async function runBulkStressAndBrowserCheck(samplePhotoUri) {
 
   console.log(`  [500-Card Batch] status=${stress.batch500.status} ok=${stress.batch500.succeeded}/500 elapsed=${stress.batch500.elapsedMs}ms size=${stress.batch500.sizeKb}KB`);
   console.log(`  [1,000-Card Stress] status=${stress.batch1000.status} ok=${stress.batch1000.succeeded} fail=${stress.batch1000.failed} elapsed=${stress.batch1000.elapsedMs}ms pages=${stress.batch1000.pdfPages} size=${stress.batch1000.sizeKb}KB concurrentApi=${stress.batch1000.concurrentApiMedianMs}ms browserEval=${stress.batch1000.concurrentBrowserEvalMedianMs}ms maxCards/emp=${stress.batch1000.maxCardsPerEmployee}`);
-  console.log(`  [Backup & Recovery] checksums=${stress.backupChecksumOk} employees=${stress.backupEmployees} failedJobCleanup=${stress.recoverableFailureStatus}`);
+  console.log(`  [Backup & Recovery] External backup not tested. Missing-template job status=${stress.recoverableFailureStatus}`);
 
   const reportPayload = {
     executedAt: new Date().toISOString(),

@@ -5,26 +5,10 @@
  * ============================================================================
  */
 
-const fs = require('fs');
-const path = require('path');
 const assert = require('assert');
-const { spawn } = require('child_process');
-
-const ROOT_DIR = __dirname;
-const jwt = require(path.join(ROOT_DIR, 'node_modules', 'jsonwebtoken'));
-const TEST_PORT = 3989;
-const BASE_URL = `http://127.0.0.1:${TEST_PORT}`;
-
-// Resolve JWT secret from .env
-let JWT_SECRET = 'default-dev-secret-replace-in-production-min32chars';
-const envPath = path.resolve(ROOT_DIR, '.env');
-if (fs.existsSync(envPath)) {
-    const envContent = fs.readFileSync(envPath, 'utf8');
-    const match = envContent.match(/JWT_SECRET\s*=\s*(.+)/);
-    if (match) {
-        JWT_SECRET = match[1].trim().replace(/^['"]|['"]$/g, '');
-    }
-}
+const { startIsolatedServer, loginApi } = require('./tests/lib/testEnv');
+const TEST_PORT=3989;
+const BASE_URL='http://127.0.0.1:'+TEST_PORT;
 
 let totalTests = 0;
 let passedTests = 0;
@@ -63,45 +47,8 @@ async function main() {
     console.log('  Comprehensive User Journeys & End-to-End QA Certification');
     console.log('================================================================\n');
 
-    // Start ephemeral server
-    console.log(`[INIT] Spawning ephemeral server on port ${TEST_PORT}...`);
-    const serverProcess = spawn('node', ['server.js'], {
-        cwd: ROOT_DIR,
-        env: { ...process.env, PORT: String(TEST_PORT) },
-        stdio: 'ignore'
-    });
-
-    let serverReady = false;
-    for (let i = 0; i < 35; i++) {
-        try {
-            const res = await fetch(`${BASE_URL}/api/health`);
-            if (res.ok) {
-                serverReady = true;
-                break;
-            }
-        } catch (e) {
-            // Wait for boot
-        }
-        await sleep(350);
-    }
-
-    if (!serverReady) {
-        console.error(`[FATAL] Failed to boot ephemeral test server on port ${TEST_PORT}`);
-        serverProcess.kill();
-        process.exit(1);
-    }
-    console.log(`[READY] Server operational at ${BASE_URL}\n`);
-
-    const adminToken = jwt.sign(
-        { id: 'admin-phase14-e2e', username: 'admin', role: 'admin' },
-        JWT_SECRET,
-        { expiresIn: '1h' }
-    );
-
-    const authHeaders = {
-        'Authorization': `Bearer ${adminToken}`,
-        'Content-Type': 'application/json'
-    };
+    const fixture = await startIsolatedServer({port:TEST_PORT});
+    const {headers:authHeaders} = await loginApi(BASE_URL,fixture.users[0].email,fixture.passes.superAdmin);
 
     let createdProjectId = null;
     let createdProjectSlug = null;
@@ -422,7 +369,7 @@ async function main() {
 
         // Kill test server
         console.log('\n[TEARDOWN] Stopping ephemeral server...');
-        serverProcess.kill('SIGTERM');
+        await fixture.stop();
         await sleep(600);
         console.log('[TEARDOWN] Ephemeral server terminated.');
     }

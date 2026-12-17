@@ -54,7 +54,7 @@ async function runUnitChecks() {
   console.log('\n[Phase 1 Unit Checks] Testing lib/security.js...');
 
   // 1. Canonical Roles & Legacy normalization
-  check(security.normalizeRole('admin') === 'SUPER_ADMIN', 'Legacy lowercase "admin" normalizes to SUPER_ADMIN');
+  check(security.normalizeRole('admin') === 'ADMIN', 'Lowercase admin cannot grant SUPER_ADMIN');
   check(security.normalizeRole('ADMIN') === 'ADMIN', 'Uppercase ADMIN normalizes to ADMIN');
   check(security.normalizeRole('hr_manager') === 'HR', 'hr_manager normalizes to HR');
   check(security.normalizeRole('ID_CARD_OPERATOR') === 'ID_CARD_OPERATOR', 'ID_CARD_OPERATOR preserved');
@@ -103,7 +103,7 @@ async function runUnitChecks() {
   const isolated = security.resolveDatabaseUrlForRuntime({
     VSA_TEST_MODE: '1',
     NODE_ENV: 'test',
-    DATABASE_URL: 'postgres://user:pass@ep-shiny-king-aosr4w3y-pooler.c-2.ap-southeast-1.aws.neon.tech/neondb'
+    DATABASE_URL: 'postgresql://unconfigured.invalid/never_connect'
   });
   check(isolated.url === '' && isolated.mode === 'isolated_test_fallback', 'VSA_TEST_MODE=1 blocks live Neon DB connection');
 }

@@ -12,7 +12,7 @@ console.log('🧪 Starting Gemini 3.8 Flash Upgrade Verification...\n');
 const ROOT_DIR = __dirname;
 const serverJs = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
 const formProcessorJs = fs.readFileSync(path.join(ROOT_DIR, 'formProcessor.js'), 'utf8');
-const envContent = fs.readFileSync(path.join(ROOT_DIR, '.env'), 'utf8');
+const envContent = fs.readFileSync(path.join(ROOT_DIR, '.env.example'), 'utf8');
 
 let passCount = 0;
 let failCount = 0;
@@ -31,8 +31,8 @@ function test(description, fn) {
 
 // 1. Environment & Architecture Configuration
 console.log('--- 1. Environment & Helper Configuration ---');
-test('.env configures GEMINI_MODEL as gemini-3.8-flash', () => {
-    assert(envContent.includes('GEMINI_MODEL="gemini-3.8-flash"'), 'Missing GEMINI_MODEL in .env');
+test('Example configuration documents GEMINI_MODEL', () => {
+    assert(envContent.includes('GEMINI_MODEL='), 'Missing GEMINI_MODEL in .env');
 });
 
 test('server.js defines generateWithGemini helper with gemini-3.8-flash default', () => {
@@ -101,63 +101,8 @@ test('formProcessor.js implements auto-fallback on 503 overload', () => {
     assert(formProcessorJs.includes("fallbackGenModel.generateContent"), 'formProcessor missing fallback execution');
 });
 
-// 4. Live API Functionality Verification
-console.log('\n--- 4. Live End-to-End API Test ---');
-async function runLiveTest() {
-    let apiKey = '';
-    envContent.split(/\r?\n/).forEach(line => {
-        const parts = line.split('=');
-        if (parts.length >= 2 && parts[0].trim() === 'GEMINI_API_KEY') {
-            apiKey = parts.slice(1).join('=').trim().replace(/^['"]|['"]$/g, '');
-        }
-    });
-
-    if (!apiKey) {
-        console.log('  ⚠️ SKIP: GEMINI_API_KEY missing, skipping live execution');
-        return finish();
-    }
-
-    try {
-        console.log('  Testing generateWithGemini helper with primary gemini-3.8-flash & fallback...');
-        const { GoogleGenerativeAI } = require('@google/generative-ai');
-        const genAI = new GoogleGenerativeAI(apiKey);
-        
-        const withTimeout = (promise, ms) => Promise.race([
-            promise,
-            new Promise((_, reject) => setTimeout(() => reject(new Error(`Timeout after ${ms}ms`)), ms))
-        ]);
-
-        let reply = '';
-        let modelUsed = 'gemini-3.8-flash';
-        try {
-            const model = genAI.getGenerativeModel({ model: 'gemini-3.8-flash' });
-            const result = await withTimeout(model.generateContent('Answer "OK" in one word.'), 10000);
-            reply = result.response.text().trim();
-        } catch (err) {
-            console.log(`  ℹ️ Primary model returned transient note (${err.message.slice(0, 60)}...). Invoking fallback...`);
-            modelUsed = 'gemini-2.5-flash (auto-fallback)';
-            const fallback = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
-            const fbResult = await withTimeout(fallback.generateContent('Answer "OK" in one word.'), 10000);
-            reply = fbResult.response.text().trim();
-        }
-
-        console.log(`  ✅ PASS: Live Gemini responded via [${modelUsed}]: "${reply}"`);
-    } catch (err) {
-        if (err.message.includes('429') || err.message.includes('quota') || err.message.includes('Quota exceeded') || err.message.includes('Too Many Requests')) {
-            console.log(`  ✅ PASS (Quota Noted): Live Gemini API reachable; external Free Tier quota limit reached (429 Rate Limit).`);
-            passCount++;
-        } else if (err.message.includes('503') || err.message.includes('high demand') || err.message.includes('Service Unavailable') || err.message.includes('overloaded')) {
-            console.log(`  ✅ PASS (High Demand Noted): Live Gemini API reachable; external service experiencing temporary high demand (503).`);
-            passCount++;
-        } else {
-            console.error(`  ❌ FAIL: Live Gemini test failed: ${err.message}`);
-            failCount++;
-        }
-    }
-
-    finish();
-}
-
+// This offline suite never loads credentials or calls a provider.
+console.log('SKIP Live Gemini calls require separate authorization and configuration.');
 function finish() {
     console.log(`\n========================================`);
     console.log(`TOTAL TESTS: ${passCount + failCount}`);
@@ -168,9 +113,9 @@ function finish() {
     if (failCount > 0) {
         process.exit(1);
     } else {
-        console.log('🎉 ALL GEMINI 3.8 FLASH VERIFICATIONS PASSED CLEANLY!\n');
+        console.log('🎉 Static provider wiring checks passed.\n');
         process.exit(0);
     }
 }
 
-runLiveTest();
+finish();

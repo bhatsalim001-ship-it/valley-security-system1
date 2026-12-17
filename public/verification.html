@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <link rel="canonical" href="https://valleysecurityserviceagency.in/verification.html">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title id="verify-page-title">Employee Verification Portal - Valley Security</title>
@@ -32,14 +33,8 @@
     <script defer src="firm-config.js"></script>
     <!-- Fonts -->
     <link rel="stylesheet" href="/fonts/fonts.css">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-    <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
     <!-- Lucide Icons CDN -->
-    <script defer src="https://cdn.jsdelivr.net/npm/lucide@0.321.0/dist/umd/lucide.min.js"></script>
-    <!-- QRious QR Code Generator -->
-    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js"></script>
+    <script defer src="/assets/lucide.min.js"></script>
     <style>
         :root {
             --bg-canvas: #080c14;
@@ -380,6 +375,7 @@
             }
         }
     </style>
+    <link rel="stylesheet" href="/accessibility.css?v=1">
 </head>
 <body>
     <main class="verify-container" role="main">
@@ -392,11 +388,11 @@
             <span class="brand-subtitle">Official Identity Verification Service</span>
         </div>
 
-        <div id="portal-content">
+        <div id="portal-content" aria-live="polite">
             <!-- Dynamic Content goes here -->
             <div class="placeholder-message">
                 <i data-lucide="loader" class="animate-spin" style="width: 24px; height: 24px; margin-bottom: 12px; display: inline-block;"></i>
-                <p>Loading employee credentials from central security node...</p>
+                <p>Checking this card…</p>
             </div>
         </div>
 
@@ -432,8 +428,9 @@
             const empId = (urlParams.get('id') || '').trim();
             const token = (urlParams.get('token') || '').trim();
 
+            if (token) history.replaceState(null, '', location.pathname);
             if (!empId) {
-                renderError(contentDiv, "Invalid ID Query", "No employee identification parameter was provided. Please check the QR verification link.");
+                contentDiv.innerHTML='<section class="placeholder-message"><h2>Verify an ID card</h2><p>Scan the QR code printed on the card with your phone camera. Open the link to check the current card status and compare the photo.</p></section>';
                 return;
             }
 
@@ -515,6 +512,11 @@
                 statusIcon = 'user-x';
             }
 
+            if (verdict !== 'VALID' && verdict !== 'REVOKED') {
+                if (window.countdownTimer) clearInterval(window.countdownTimer);
+                container.innerHTML = `<div class="status-badge-container"><span class="verification-status ${statusClass}" data-verdict="${escapeHtml(verdict)}">${escapeHtml(statusText)}</span></div><p>${escapeHtml(payload.message || 'Card not valid for duty.')}</p>`;
+                return;
+            }
             if (verdict === 'REVOKED') {
                 if (window.countdownTimer) clearInterval(window.countdownTimer);
                 container.innerHTML = `
@@ -571,7 +573,7 @@
                     <img src="${escapeHtml(photoUrl)}" alt="${escapeHtml(guard.name || 'Guard Profile')}">
                 </div>
 
-                <h3 class="guard-name">${escapeHtml(guard.name || guard.id || '-')}</h3>
+                <h2 class="guard-name">${escapeHtml(guard.name || guard.id || '-')}</h2>
                 <p class="guard-title">${escapeHtml(guard.designation || 'Security Personnel')}</p>
 
                 <!-- Countdown / Verdict Detail Section -->
@@ -595,18 +597,7 @@
                         <span class="info-label">Designation</span>
                         <span class="info-value">${escapeHtml(guard.designation || "-")}</span>
                     </div>
-                    <div class="info-item">
-                        <span class="info-label">${escapeHtml(guard.relationType || "Father")}'s Name</span>
-                        <span class="info-value">${escapeHtml(guard.fatherName || "-")}</span>
-                    </div>
-                    <div class="info-item">
-                        <span class="info-label">Blood Group</span>
-                        <span class="info-value">${escapeHtml(guard.bloodGroup || "-")}</span>
-                    </div>
-                    <div class="info-item">
-                        <span class="info-label">Joining Date</span>
-                        <span class="info-value">${escapeHtml(guard.joiningDate || "-")}</span>
-                    </div>
+
                 </div>
             `;
 
@@ -714,7 +705,7 @@
             container.innerHTML = `
                 <div class="error-message">
                     <i data-lucide="shield-alert" class="error-icon" style="width: 44px; height: 44px;"></i>
-                    <h3>${escapeHtml(heading)}</h3>
+                    <h2>${escapeHtml(heading)}</h2>
                     <p style="font-size: 13px; line-height: 1.5; color: var(--text-muted); margin-top: 10px;">${escapeHtml(details)}</p>
                 </div>
             `;
@@ -725,7 +716,7 @@
 
         function escapeHtml(str) {
             if (!str) return '';
-            return str
+            return String(str)
                 .replace(/&/g, "&amp;")
                 .replace(/</g, "&lt;")
                 .replace(/>/g, "&gt;")
