@@ -206,6 +206,9 @@ test('public/app.js protects Standard Luxury Security Badge on save & guards Gem
   assert(appJs.includes("window.vsaInspectGeminiConfig = inspectServerGeminiConfig"), 'Missing vsaInspectGeminiConfig helper');
   assert(appJs.includes("hasClientPerm('ai:use') && typeof window.vsaInspectGeminiConfig === 'function'"), 'Missing ai:use guard before Gemini config fetch');
   assert(appJs.includes("toggleElPerm('btn-tpl-save', 'templates:write')"), 'Missing UI RBAC guard for template save');
+  assert(appJs.includes("toggleElPerm('btn-add-employee', 'employees:create')"), 'Add Employee button must check employees:create permission');
+  assert(indexHtml.includes('id="btn-add-employee"') && indexHtml.includes('class="btn btn-primary" id="btn-add-employee"'), 'Add Employee button must share btn-primary styling with Search');
+  assert(indexHtml.includes('id="reg-custom-emp-id"'), 'Registration form must expose optional Employee ID input');
 });
 
 test('server.js uses an explicit production origin and requires a registered staff account', () => {

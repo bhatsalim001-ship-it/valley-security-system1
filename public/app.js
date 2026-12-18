@@ -7921,6 +7921,11 @@ function resetRegistrationForm() {
     currentRegistrationEmpId = null;
     document.getElementById('employee-registration-form').reset();
     document.getElementById('reg-emp-id').value = '';
+    const customIdEl = document.getElementById('reg-custom-emp-id');
+    if (customIdEl) {
+        customIdEl.value = '';
+        customIdEl.readOnly = false;
+    }
 
     // Reset Relation label/placeholder
     const label = document.getElementById('reg-father-label');
@@ -7972,6 +7977,11 @@ function populateRegistrationForm(emp) {
     };
 
     document.getElementById('reg-emp-id').value = emp.id;
+    const customIdEl = document.getElementById('reg-custom-emp-id');
+    if (customIdEl) {
+        customIdEl.value = emp.id || '';
+        customIdEl.readOnly = true;
+    }
     document.getElementById('reg-name').value = toTitleCase(emp.name);
 
     const relationType = emp.relationType || 'Father';
@@ -8129,6 +8139,7 @@ async function saveEmployeeFromRegistration(e) {
     const newSignatureData = document.getElementById('reg-signature')?.dataset.imageData || '';
     const empId = document.getElementById('reg-emp-id').value;
     const isEdit = (currentRegistrationMode === 'edit' && Boolean(empId));
+    const customEmpId = !isEdit ? (document.getElementById('reg-custom-emp-id')?.value || '').trim() : '';
 
     let existingEmp = null;
     if (isEdit) {
@@ -8158,7 +8169,7 @@ async function saveEmployeeFromRegistration(e) {
     else if (!isEdit) documentsPayload.signature = '';
 
     const empData = {
-        ...(isEdit ? { id: empId } : {}),
+        ...(isEdit ? { id: empId } : (customEmpId ? { id: customEmpId } : {})),
         name: document.getElementById('reg-name').value,
         fullName: document.getElementById('reg-name').value,
         relationType,
@@ -23731,12 +23742,12 @@ async function deleteOrArchiveProject(projectId) {
             const el = document.getElementById(id);
             if (el) el.classList.toggle('hidden', !hasClientPerm(perm));
         };
-        toggleElPerm('btn-add-employee', 'employees:write');
-        toggleElPerm('btn-bulk-approve', 'employees:write');
-        toggleElPerm('btn-bulk-reject', 'employees:write');
-        toggleElPerm('btn-save-deployment-project', 'employees:write');
-        toggleElPerm('btn-bulk-approve-project', 'employees:write');
-        toggleElPerm('btn-bulk-reject-project', 'employees:write');
+        toggleElPerm('btn-add-employee', 'employees:create');
+        toggleElPerm('btn-bulk-approve', 'employees:status');
+        toggleElPerm('btn-bulk-reject', 'employees:status');
+        toggleElPerm('btn-save-deployment-project', 'deployments:write');
+        toggleElPerm('btn-bulk-approve-project', 'deployments:approve');
+        toggleElPerm('btn-bulk-reject-project', 'employees:status');
         toggleElPerm('btn-bulk-delete', 'employees:delete');
         toggleElPerm('btn-bulk-delete-project', 'employees:delete');
         toggleElPerm('btn-tpl-save', 'templates:write');

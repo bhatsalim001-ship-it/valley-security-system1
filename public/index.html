@@ -497,8 +497,8 @@
                                     <span>Duplicate Queue</span>
                                     <span id="dup-queue-badge" class="badge badge-pending" style="font-size: 11px; padding: 2px 8px;">0</span>
                                 </button>
-                                <button class="btn btn-primary" id="btn-add-employee" style="min-height: 44px;">
-                                    <i data-lucide="user-plus"></i> Register New Employee
+                                <button type="button" class="btn btn-primary" id="btn-add-employee" style="min-height: 44px;">
+                                    <i data-lucide="user-plus"></i> Add Employee
                                 </button>
                             </div>
                         </div>
@@ -876,8 +876,12 @@
                                     <h2><i data-lucide="user"></i> Employee ID Card Details</h2>
                                 </div>
                                 <div class="form-card-body">
-                                    <!-- Row 1: Name and Relation -->
-                                    <div class="form-row col-3">
+                                    <!-- Row 1: Employee ID, Name and Relation -->
+                                    <div class="form-row col-4">
+                                        <div class="form-group">
+                                            <label for="reg-custom-emp-id">Employee ID <span class="format-hint" style="font-size: 0.75rem; font-weight: 400; color: var(--text-muted);">(Optional)</span></label>
+                                            <input type="text" id="reg-custom-emp-id" placeholder="Auto (e.g. VSA-1485) or enter ID" pattern="[A-Za-z0-9_-]{3,40}" maxlength="40" autocomplete="off" spellcheck="false" title="Leave blank to auto-generate, or enter 3-40 letters, numbers, hyphens, or underscores">
+                                        </div>
                                         <div class="form-group">
                                             <label for="reg-name">Full Name *</label>
                                             <input type="text" id="reg-name" required placeholder="Enter full name">
