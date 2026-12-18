@@ -330,6 +330,68 @@ it('executes generateIdCardHtml for Vertical Executive Navy Split without distor
     assert(html.includes('kashmir-mountains-center.png'), 'Executive Navy Split vertical must use exact Kashmir mountains image from office template');
 });
 
+it('renders uploaded Executive Navy Split back side for horizontal, vertical, duplex, and custom contact without breaking tpl-default/tpl-office', () => {
+    const luxStart = appJs.indexOf('function isLuxuryMountainBackTemplate(');
+    const luxEnd = appJs.indexOf('function generateLuxuryMountainBackHtml(');
+    assert(luxStart !== -1 && luxEnd !== -1, 'Could not locate Executive Navy back helpers in app.js');
+    (0, eval)(appJs.substring(luxStart, luxEnd));
+
+    const templatesLib = require('./lib/templates');
+    const execTplH = {
+        ...baseTemplate,
+        id: 'tpl-executive-navy',
+        name: 'Executive Navy Split',
+        layout: 'horizontal',
+        cardTheme: 'executive-navy',
+        headerText: 'VALLEY SECURITY SERVICE AGENCY',
+        subheaderText: 'NATH COMPLEX, SHAHEED GUNJ, SRINAGAR – 190001, J&K | +91 78893 11608',
+        logo: 'preset-vsa-logo'
+    };
+    const execTplV = { ...execTplH, layout: 'vertical' };
+    const officeTpl = { id: 'tpl-office', name: 'Office', cardTheme: 'classic' };
+    const defaultTpl = { id: 'tpl-default', name: 'Standard Luxury Security Badge', cardTheme: 'classic' };
+
+    assert.strictEqual(templatesLib.isLuxuryMountainBackTemplate(execTplH), false);
+    assert.strictEqual(templatesLib.isExecutiveNavyBackTemplate(execTplH), true);
+    assert.strictEqual(templatesLib.isExecutiveNavyBackTemplate(officeTpl), false);
+    assert.strictEqual(templatesLib.isExecutiveNavyBackTemplate(defaultTpl), false);
+    assert.strictEqual(templatesLib.isExecutiveNavyBackTemplate({ ...execTplH, cardTheme: 'swiss-grid' }), false);
+    assert.strictEqual(isExecutiveNavyBackTemplate(execTplH), true);
+    assert.strictEqual(isExecutiveNavyBackTemplate(officeTpl), false);
+
+    const backH = generateIdCardHtml(mockEmp, execTplH, 3, '2026-12-18', 'back');
+    assert(backH.includes('theme-executive-navy-back'), 'Horizontal back must carry theme-executive-navy-back class');
+    assert(backH.includes('width:500px;height:320px'), 'Horizontal back must be 500x320');
+    assert(backH.includes('VALLEY SECURITY SERVICE AGENCY'), 'Horizontal back missing agency title');
+    assert(backH.includes('24×7 PROTECTION • INTEGRATED SECURITY SOLUTIONS'), 'Horizontal back missing tagline');
+    assert(backH.includes('CARDHOLDER INSTRUCTIONS'), 'Horizontal back missing heading');
+    assert(backH.includes('Use this card only for official duties.'), 'Missing instruction 1');
+    assert(backH.includes('Report loss or theft to the agency immediately.'), 'Missing instruction 2');
+    assert(backH.includes('Scan the QR code on the front to verify this card.'), 'Missing instruction 3');
+    assert(backH.includes('IF FOUND, PLEASE RETURN TO'), 'Missing return label');
+    assert(backH.includes('Nath Complex, Shaheed Gunj'), 'Missing return address line 1');
+    assert(backH.includes('Srinagar 190001, J&amp;K'), 'Missing return address line 2');
+    assert(backH.includes('AGENCY CONTACT'), 'Missing contact label');
+    assert(backH.includes('+91 78893 11608'), 'Missing agency phone');
+    assert(backH.includes('/img/vsa-logo.png'), 'Default logo must use /img/vsa-logo.png');
+    assert(backH.includes('/img/kashmir-mountains-center.png'), 'Must include kashmir-mountains-center.png');
+    assert(backH.includes('#b80d14'), 'Must use crimson header/accent color');
+
+    const backV = generateIdCardHtml(mockEmp, execTplV, 3, '2026-12-18', 'back');
+    assert(backV.includes('id-card-portrait'), 'Vertical back must use id-card-portrait');
+    assert(backV.includes('width:320px;height:500px'), 'Vertical back must be 320x500');
+    assert(backV.includes('CARDHOLDER INSTRUCTIONS'), 'Vertical back missing heading');
+
+    const duplexH = generateIdCardHtml(mockEmp, execTplH, 3, '2026-12-18', 'duplex');
+    assert(duplexH.includes('Front Face') && duplexH.includes('Reverse Face') && duplexH.includes('theme-executive-navy-back'), 'Duplex must render both Executive Navy front and new back');
+
+    const customBack = generateIdCardHtml(mockEmp, { ...execTplH, subheaderText: 'Plot 7, Residency Road, Jammu 180001 | +91 90000 12345' }, 3, '2026-12-18', 'back');
+    assert(customBack.includes('Plot 7, Residency Road') && customBack.includes('Jammu 180001') && customBack.includes('+91 90000 12345'), 'Custom subheader address/phone must propagate');
+
+    const rendererSrc = fs.readFileSync(path.join(__dirname, 'services', 'cardPdfRenderer.js'), 'utf8');
+    assert(rendererSrc.includes('renderExecutiveNavyBackPdf') && rendererSrc.includes('isExecutiveNavyBackTemplate'), 'PDF renderer must route Executive Navy Split back');
+});
+
 it('index.html contains vsa-premium-red theme option, clone preset, and fine-style controls', () => {
     assert(indexHtml.includes('value="vsa-premium-red"'), 'Missing vsa-premium-red option');
     assert(indexHtml.includes('data-clone="vsa-premium-red"'), 'Missing vsa-premium-red clone preset button');

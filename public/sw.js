@@ -3,7 +3,7 @@
  * Phase 9 (P9-01): Strict Sensitive-API Exclusion & Stale-While-Revalidate Static Strategy
  */
 
-const CACHE_NAME = 'vsa-cache-v24';
+const CACHE_NAME = 'vsa-cache-v25';
 
 // Critical public application shell assets to pre-cache on install
 const PRECACHE_ASSETS = [

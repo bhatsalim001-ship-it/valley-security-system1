@@ -3302,6 +3302,26 @@ function generateIdCardHtml(emp, template, validityYears = 3, issueDate = null, 
         }
     }
 
+    if ((side === 'back' || side === 'duplex') && typeof isExecutiveNavyBackTemplate === 'function' && isExecutiveNavyBackTemplate(template) && typeof generateExecutiveNavyBackHtml === 'function') {
+        const backLayout = activeLayout || (orient === 'vertical' ? { width: 320, height: 500 } : { width: 500, height: 320 });
+        if (side === 'back') {
+            return generateExecutiveNavyBackHtml(emp, backLayout, template, validityYears, issueDate);
+        }
+        const frontHtml = generateIdCardHtml(emp, template, validityYears, issueDate, 'front');
+        const backHtml = generateExecutiveNavyBackHtml(emp, backLayout, template, validityYears, issueDate);
+        return `
+            <div class="visual-id-card-render-wrapper uice-duplex-wrapper" style="display: flex; gap: 24px; flex-wrap: wrap; justify-content: center; align-items: flex-start; width: 100%;">
+                <div style="display: flex; flex-direction: column; align-items: center; gap: 8px;">
+                    <span class="badge badge-secondary" style="font-size: 11px; font-weight: 700; text-transform: uppercase;">Front Face</span>
+                    ${frontHtml}
+                </div>
+                <div style="display: flex; flex-direction: column; align-items: center; gap: 8px;">
+                    <span class="badge badge-secondary" style="font-size: 11px; font-weight: 700; text-transform: uppercase;">Reverse Face</span>
+                    ${backHtml}
+                </div>
+            </div>`;
+    }
+
     if (side === 'back' && typeof isLuxuryMountainBackTemplate === 'function' && isLuxuryMountainBackTemplate(template) && typeof generateLuxuryMountainBackHtml === 'function') {
         const backLayout = activeLayout || (orient === 'vertical' ? { width: 320, height: 500 } : { width: 500, height: 320 });
         return generateLuxuryMountainBackHtml(emp, backLayout, template, validityYears, issueDate);
@@ -18792,6 +18812,171 @@ function isLuxuryMountainBackTemplate(tpl) {
         name === 'office' || name.includes('standard luxury');
 }
 
+function isExecutiveNavyBackTemplate(tpl) {
+    if (!tpl || typeof tpl !== 'object') return false;
+    if (isLuxuryMountainBackTemplate(tpl)) return false;
+    const theme = String(tpl.cardTheme || '').trim().toLowerCase();
+    const id = String(tpl.id || '').trim().toLowerCase();
+    const name = String(tpl.name || '').trim().toLowerCase();
+    if (theme === 'executive-navy') return true;
+    if (!theme || theme === 'classic') {
+        return id === 'tpl-executive-navy' || name.includes('executive navy');
+    }
+    return false;
+}
+
+function generateExecutiveNavyBackHtml(emp, layout, template, validityYears = 3, issueDate = null) {
+    const width = (layout && layout.width) || (template && template.layout === 'vertical' ? 320 : 500);
+    const height = (layout && layout.height) || (template && template.layout === 'vertical' ? 500 : 320);
+    const isHoriz = width >= height;
+    const safeEsc = (v) => (typeof escapeHtml === 'function'
+        ? escapeHtml(String(v ?? ''))
+        : String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
+
+    const crimson = '#b80d14';
+    const inkDark = '#0b1526';
+    const dividerCol = '#c5d0dc';
+    const footerBg = '#e9eef3';
+    const footerTopCol = '#d5dfe9';
+    const footerDivCol = '#9aaab9';
+    const fontFam = (template && template.font) || "'Plus Jakarta Sans', 'Inter', Arial, Helvetica, sans-serif";
+
+    const headerTitle = String((template && template.headerText) || 'VALLEY SECURITY SERVICE AGENCY').replace(/\s+/g, ' ').trim().toUpperCase();
+    const isVsa = /valley\s+security/i.test(headerTitle);
+    const tagline = isVsa ? '24×7 PROTECTION • INTEGRATED SECURITY SOLUTIONS' : '';
+    const rawSub = String((template && template.subheaderText) || '').replace(/\s+/g, ' ').trim();
+    const [rawAddr, rawPhone] = rawSub.includes('|') ? rawSub.split('|').map((s) => s.trim()) : [rawSub, ''];
+
+    let addressLine1 = 'Nath Complex, Shaheed Gunj';
+    let addressLine2 = 'Srinagar 190001, J&K';
+    if (rawAddr && !/nath complex.*shaheed gunj.*srinagar.*190001/i.test(rawAddr)) {
+        const parts = rawAddr.split(',').map((s) => s.trim()).filter(Boolean);
+        if (parts.length >= 3) {
+            addressLine1 = parts.slice(0, 2).join(', ');
+            addressLine2 = parts.slice(2).join(', ');
+        } else if (parts.length === 2) {
+            addressLine1 = parts[0];
+            addressLine2 = parts[1];
+        } else {
+            addressLine1 = rawAddr;
+            addressLine2 = '';
+        }
+    }
+    const phone = rawPhone || '+91 78893 11608';
+
+    const hasCustomLogo = Boolean(template && template.logo && template.logo !== 'preset-vsa-logo' && String(template.logo).startsWith('data:image/'));
+    const logoSrc = hasCustomLogo ? template.logo : '/img/vsa-logo.png';
+    const mountainSrc = '/img/kashmir-mountains-center.png';
+
+    const svgImg = (inner, sz) => `<img src="data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="${crimson}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`)}" width="${sz}" height="${sz}" alt="" style="display:block;width:${sz}px;height:${sz}px;flex-shrink:0;">`;
+
+    const iconShieldStar = (sz) => svgImg(
+        `<path d="M12 2.4L4.2 5.4v5.7c0 5.3 3.3 9.7 7.8 11.3 4.5-1.6 7.8-6 7.8-11.3V5.4L12 2.4z"/><path fill="${crimson}" stroke="none" d="M12 7.6l1.35 2.75 3.05.45-2.2 2.15.52 3.05L12 14.55 9.28 16l.52-3.05-2.2-2.15 3.05-.45L12 7.6z"/>`,
+        sz
+    );
+    const phonePath = '<path d="M19.2 15.4l-2.5-1.1a2 2 0 0 0-2 .5l-.9 1.1a14 14 0 0 1-5.7-5.7l1.1-.9a2 2 0 0 0 .5-2L8.6 4.8a2 2 0 0 0-2.1-.9l-1.9.7a2 2 0 0 0-1 2.1c1.3 6.8 6.9 12.4 13.7 13.7a2 2 0 0 0 2.1-1l.7-1.9a2 2 0 0 0-.9-2.1z"/>';
+    const iconPhoneRing = (sz) => svgImg(
+        `<g transform="translate(-1.2 1.4)">${phonePath}</g><line x1="13.4" y1="6.6" x2="14.5" y2="3.1"/><line x1="15.6" y1="8.3" x2="18.4" y2="5.5"/><line x1="17.0" y1="10.8" x2="20.5" y2="9.8"/>`,
+        sz
+    );
+    const iconQrScan = (sz) => svgImg(
+        '<path d="M3.2 8.2V5.2a2 2 0 0 1 2-2h3"/><path d="M15.8 3.2h3a2 2 0 0 1 2 2v3"/><path d="M20.8 15.8v3a2 2 0 0 1-2 2h-3"/><path d="M8.2 20.8h-3a2 2 0 0 1-2-2v-3"/>' +
+        '<rect x="7.4" y="7.4" width="3.6" height="3.6" rx="0.6" stroke-width="1.65"/>' +
+        '<rect x="13" y="7.4" width="3.6" height="3.6" rx="0.6" stroke-width="1.65"/>' +
+        '<rect x="7.4" y="13" width="3.6" height="3.6" rx="0.6" stroke-width="1.65"/>' +
+        '<path d="M13 13h1.7v1.7M16.6 13v3.6H13" stroke-width="1.65"/>',
+        sz
+    );
+    const iconPin = (sz) => svgImg(
+        '<path d="M12 21.6s-6.8-6.3-6.8-11.8a6.8 6.8 0 1 1 13.6 0c0 5.5-6.8 11.8-6.8 11.8z"/><circle cx="12" cy="9.8" r="2.7" stroke-width="1.9"/>',
+        sz
+    );
+    const iconPhone = (sz) => svgImg(phonePath, sz);
+
+    const instructions = [
+        { icon: iconShieldStar(isHoriz ? 24 : 24), text: 'Use this card only for official duties.' },
+        { icon: iconPhoneRing(isHoriz ? 24 : 24), text: 'Report loss or theft to the agency immediately.' },
+        { icon: iconQrScan(isHoriz ? 24 : 24), text: 'Scan the QR code on the front to verify this card.' }
+    ];
+
+    const headerH = isHoriz ? 62 : 76;
+    const stripH = isHoriz ? 5.5 : 6;
+    const footerH = isHoriz ? 59 : 88;
+    const headerTitleFs = isHoriz ? (headerTitle.length > 32 ? 15 : 17.5) : 12.4;
+
+    const rowsHtml = instructions.map((item, idx) => `
+        <div style="display:flex;align-items:center;gap:${isHoriz ? 16 : 12}px;padding:${isHoriz ? '7.5px 0' : '12px 0'};${idx < instructions.length - 1 ? `border-bottom:1px solid ${dividerCol};` : ''}">
+            <div style="width:${isHoriz ? 28 : 26}px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">${item.icon}</div>
+            <div style="font-size:${isHoriz ? 12.5 : 11.6}px;font-weight:700;color:${inkDark};line-height:${isHoriz ? 1.2 : 1.32};letter-spacing:-0.05px;">${safeEsc(item.text)}</div>
+        </div>
+    `).join('');
+
+    const footerHtml = isHoriz
+        ? `
+        <div style="height:${footerH}px;flex:0 0 ${footerH}px;background:${footerBg};border-top:1px solid ${footerTopCol};display:grid;grid-template-columns:1.09fr 1px 0.91fr;align-items:center;position:relative;z-index:2;box-sizing:border-box;">
+            <div style="display:flex;align-items:center;gap:11px;padding:0 12px 0 22px;min-width:0;">
+                ${iconPin(24)}
+                <div style="min-width:0;">
+                    <div style="font-size:7.6px;font-weight:800;color:${crimson};letter-spacing:0.32px;line-height:1.15;text-transform:uppercase;margin-bottom:2px;">IF FOUND, PLEASE RETURN TO</div>
+                    <div style="font-size:10.3px;font-weight:800;color:${inkDark};line-height:1.22;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${safeEsc(addressLine1)}</div>
+                    ${addressLine2 ? `<div style="font-size:10.3px;font-weight:800;color:${inkDark};line-height:1.22;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${safeEsc(addressLine2)}</div>` : ''}
+                </div>
+            </div>
+            <div style="height:38px;width:1px;background:${footerDivCol};"></div>
+            <div style="display:flex;align-items:center;gap:11px;padding:0 16px 0 24px;min-width:0;">
+                ${iconPhone(23)}
+                <div style="min-width:0;">
+                    <div style="font-size:8px;font-weight:800;color:${crimson};letter-spacing:0.35px;line-height:1.15;text-transform:uppercase;margin-bottom:2px;">AGENCY CONTACT</div>
+                    <div style="font-size:15.2px;font-weight:800;color:${inkDark};line-height:1.15;letter-spacing:0.15px;font-variant-numeric:tabular-nums;white-space:nowrap;">${safeEsc(phone)}</div>
+                </div>
+            </div>
+        </div>`
+        : `
+        <div style="height:${footerH}px;flex:0 0 ${footerH}px;background:${footerBg};border-top:1px solid ${footerTopCol};display:flex;flex-direction:column;justify-content:center;padding:8px 18px;gap:6px;position:relative;z-index:2;box-sizing:border-box;">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                ${iconPin(20)}
+                <div style="min-width:0;">
+                    <div style="font-size:7px;font-weight:800;color:${crimson};letter-spacing:0.3px;line-height:1.15;text-transform:uppercase;margin-bottom:1px;">IF FOUND, PLEASE RETURN TO</div>
+                    <div style="font-size:9.6px;font-weight:800;color:${inkDark};line-height:1.2;">${safeEsc(addressLine1)}${addressLine2 ? `<br>${safeEsc(addressLine2)}` : ''}</div>
+                </div>
+            </div>
+            <div style="height:1px;background:${footerDivCol};opacity:0.75;"></div>
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                ${iconPhone(19)}
+                <div style="min-width:0;">
+                    <div style="font-size:7px;font-weight:800;color:${crimson};letter-spacing:0.3px;line-height:1.15;text-transform:uppercase;margin-bottom:1px;">AGENCY CONTACT</div>
+                    <div style="font-size:13.8px;font-weight:800;color:${inkDark};line-height:1.15;font-variant-numeric:tabular-nums;white-space:nowrap;">${safeEsc(phone)}</div>
+                </div>
+            </div>
+        </div>`;
+
+    return `
+    <div class="visual-id-card-render-wrapper" style="display:flex;justify-content:center;align-items:center;width:100%;">
+        <div class="${isHoriz ? 'id-card-horizontal' : 'id-card-portrait'} visual-id-card-render theme-executive-navy theme-executive-navy-back" data-card-side="back" style="position:relative;width:${width}px;height:${height}px;border-radius:12px;overflow:hidden;background:#ffffff;border:1px solid #cbd5e1;box-sizing:border-box;display:flex;flex-direction:column;font-family:${fontFam};color:${inkDark};">
+            <header style="height:${headerH}px;flex:0 0 ${headerH}px;background:${crimson};display:flex;align-items:center;gap:${isHoriz ? 15 : 10}px;padding:0 ${isHoriz ? 18 : 14}px 0 ${isHoriz ? 23 : 16}px;box-sizing:border-box;position:relative;z-index:2;">
+                <div style="width:${isHoriz ? 54 : 48}px;height:${isHoriz ? 48 : 48}px;background:#ffffff;border-radius:2px;display:flex;align-items:center;justify-content:center;padding:3px;box-sizing:border-box;flex-shrink:0;">
+                    <img src="${safeEsc(logoSrc)}" alt="VSA Logo" crossorigin="anonymous" style="max-width:100%;max-height:100%;object-fit:contain;display:block;">
+                </div>
+                <div style="width:1.4px;height:${isHoriz ? 42 : 44}px;background:rgba(255,255,255,0.88);flex-shrink:0;"></div>
+                <div style="flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;">
+                    <div style="font-size:${headerTitleFs}px;font-weight:800;color:#ffffff;letter-spacing:${isHoriz ? 0.35 : 0.2}px;line-height:${isHoriz ? 1.1 : 1.15};text-transform:uppercase;${isHoriz ? 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;' : ''}">${safeEsc(headerTitle)}</div>
+                    ${tagline ? `<div style="margin-top:${isHoriz ? 3 : 3.5}px;font-size:${isHoriz ? 8.3 : 5.7}px;font-weight:600;color:rgba(255,255,255,0.95);letter-spacing:${isHoriz ? 0.65 : 0.35}px;line-height:1.15;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${tagline}</div>` : ''}
+                </div>
+            </header>
+            <main style="flex:1 1 auto;min-height:0;position:relative;background:#ffffff;padding:${isHoriz ? '14px 22px 0' : '18px 18px 0'};box-sizing:border-box;overflow:hidden;display:flex;flex-direction:column;">
+                <img src="${mountainSrc}" alt="" crossorigin="anonymous" style="position:absolute;left:0;right:0;bottom:0;width:100%;height:${isHoriz ? 86 : 74}px;object-fit:cover;object-position:center bottom;opacity:0.92;pointer-events:none;z-index:0;">
+                <div style="position:relative;z-index:1;">
+                    <div style="font-size:${isHoriz ? 12.6 : 12.2}px;font-weight:800;color:${crimson};letter-spacing:0.45px;line-height:1.15;text-transform:uppercase;">CARDHOLDER INSTRUCTIONS</div>
+                    <div style="width:${isHoriz ? 58 : 52}px;height:2.5px;background:${crimson};margin:${isHoriz ? '4px 0 8px' : '5px 0 12px'};"></div>
+                    <div>${rowsHtml}</div>
+                </div>
+            </main>
+            ${footerHtml}
+            <div style="height:${stripH}px;flex:0 0 ${stripH}px;background:${crimson};width:100%;position:relative;z-index:2;"></div>
+        </div>
+    </div>`;
+}
+
 function generateLuxuryMountainBackHtml(emp, layout, template, validityYears = 3, issueDate = null) {
     const width = (layout && layout.width) || (template && template.layout === 'vertical' ? 320 : 500);
     const height = (layout && layout.height) || (template && template.layout === 'vertical' ? 500 : 320);
@@ -18992,6 +19177,10 @@ function generateUiceCardHtml(emp, layout, template, validityYears = 3, issueDat
 
     if (side === 'back' && isLuxuryMountainBackTemplate(template)) {
         return generateLuxuryMountainBackHtml(emp, layout, template, validityYears, issueDate);
+    }
+
+    if (side === 'back' && isExecutiveNavyBackTemplate(template)) {
+        return generateExecutiveNavyBackHtml(emp, layout, template, validityYears, issueDate);
     }
 
     const width = layout.width || 500;
