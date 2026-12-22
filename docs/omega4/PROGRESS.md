@@ -2,7 +2,7 @@
 
 Repository [bhatsalim001-ship-it/valley-security-system1](https://github.com/bhatsalim001-ship-it/valley-security-system1). Base `main` at `f7934f4ab848f58ae8dd9b992a081a519a0ee321`. Work only on `omega4-premium-ui-ux-transformation` with [draft PR #5](https://github.com/bhatsalim001-ship-it/valley-security-system1/pull/5). No merge or deployment.
 
-Last verified checkpoint before this commit is `6711a504a32f76e4ca75787f61e7170a97eeef56`. Fetch the branch and use `git rev-parse HEAD`, `git log -6 --oneline` and `git diff --stat f7934f4...HEAD` for the current SHA and changes. A commit cannot store its own SHA.
+Last verified checkpoint before this commit is `6e0208a`. Fetch the branch and use `git rev-parse HEAD`, `git log -6 --oneline` and `git diff --stat f7934f4...HEAD` for the current SHA and changes. A commit cannot store its own SHA.
 
 ## Continue from another account
 
@@ -21,6 +21,8 @@ Read [brief](BRIEF.md), [regression report](REGRESSION_REPORT.md), [transformati
 
 - On 6711a50 all 16 npm targets, eight supplementary suites and 40 isolated PostgreSQL checks passed. Added tests/omega4-worker.js and tests/omega4-zoom.js. [Worker, native zoom and layout rerun](REGRESSION_REPORT.md#follow-up-verification-on-6711a50) passed. An expanded print probe found a further issue on the designer sheet front. Its fixed-position QR was clipped in both orientations.
 
+- After 6e0208a the designer's standard artwork now scales into the existing cells. Updated public/app.js, styles.css, index.html, sw.js and the deferred script assertion. App v33.0, styles v27.0, Obsidian v5, worker v29. Expanded the JS and Python scanner checks. Both orientations, back-only and mirrored browser sheets, direct printing, vector exports and the three template formats decoded. [Details](REGRESSION_REPORT.md#mirrored-designer-output).
+
 ## Next task
 
-Correct the standard designer sheet front and test QR and barcode scans on both mirrored pages. Refresh review reports. **Hold release** for physical printer/scanner alignment, camera, screen reader and device checks. Keep PR #5 in draft.
+Follow up on invisible keyboard targets after camera dismissal and finish regression reporting. Phase 6 reached 509 ms on one health probe during a concurrent scan, above its 500 ms limit. Rerun in isolation. **Hold release** pending physical, assistive technology and device checks. Keep PR #5 in draft.

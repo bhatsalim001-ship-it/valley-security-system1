@@ -19244,6 +19244,8 @@ function generateUiceCardHtml(emp, layout, template, validityYears = 3, issueDat
     const width = layout.width || 500;
     const height = layout.height || 320;
     const isHoriz = width >= height;
+    // Only the standard designer grid participates in the fixed-size print rules.
+    const standardGrid = (width === 500 && height === 320) || (width === 320 && height === 500);
     const bg = layout.background || {};
     const borderRadius = bg.borderRadius !== undefined ? bg.borderRadius : 14;
 
@@ -19263,7 +19265,7 @@ function generateUiceCardHtml(emp, layout, template, validityYears = 3, issueDat
 
     return `
         <div class="visual-id-card-render-wrapper" style="display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; align-items: center; width: 100%;">
-            <div class="visual-id-card-render ${isHoriz ? 'id-card-horizontal' : 'id-card-vertical'}" style="position: relative; width: ${width}px; height: ${height}px; border-radius: ${borderRadius}px; overflow: hidden; background: ${bg.color || '#ffffff'}; border: ${bg.borderWidth || 2}px solid ${bg.accent || '#009688'}; box-shadow: 0 4px 15px rgba(0,0,0,0.15); box-sizing: border-box; font-family: ${(template && template.font) || "'Plus Jakarta Sans', sans-serif"};">
+            <div class="visual-id-card-render ${isHoriz ? 'id-card-horizontal' : 'id-card-vertical'}${standardGrid ? ' uice-standard-artwork' : ''}" style="position: relative; width: ${width}px; height: ${height}px; border-radius: ${borderRadius}px; overflow: hidden; background: ${bg.color || '#ffffff'}; border: ${bg.borderWidth || 2}px solid ${bg.accent || '#009688'}; box-shadow: 0 4px 15px rgba(0,0,0,0.15); box-sizing: border-box; font-family: ${(template && template.font) || "'Plus Jakarta Sans', sans-serif"};">
                 <div style="position: absolute; inset: 0; pointer-events: none; z-index: 0; background: ${bg.color || '#ffffff'};"></div>
                 <div style="position: absolute; inset: 0; z-index: 1;">
                     ${elementsHtml}

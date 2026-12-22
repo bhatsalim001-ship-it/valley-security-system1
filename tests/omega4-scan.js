@@ -12,20 +12,25 @@ const employee = id => ({id, employeeCode:id, name:'Test Example', fullName:'Tes
 const id = 'VSA-9101';
 const sheetIds = ['VSA-9201','VSA-9202','VSA-9203'];
 
-function scan(pdf, expected, size=[210,297]) {
+function scan(pdf, expected, size=[210,297], columns=0) {
   const pages = JSON.parse(execFileSync('python3',[path.join(__dirname,'lib/scanPrintedCodes.py')],{input:pdf}));
   assert.equal(pages.length,expected.length,'Unexpected pagination');
+  const frontColumns=new Map();
   pages.forEach(({mm,codes},i)=>{
     assert.ok(mm.every((edge,j)=>Math.abs(edge-size[j])<0.3),'Unexpected paper size');
     const barcodes=[], qrs=[];
-    for (const [format,text] of codes) {
+    for (const [format,text,centerX] of codes) {
       if (format==='QR Code') {
         const url = new URL(text);
         assert.equal(url.pathname,'/verification.html');
-        qrs.push(url.searchParams.get('id'));
+        const employeeId=url.searchParams.get('id');
+        qrs.push(employeeId);
+        if (columns) frontColumns.set(employeeId,Math.floor(columns*centerX));
       } else {
         assert.equal(format,expected[i].format || 'Code 128');
         barcodes.push(text);
+        if (columns) assert.equal(Math.floor(columns*centerX),columns-1-frontColumns.get(text),
+          'Back must mirror its own front across the page');
       }
     }
     assert.deepEqual(barcodes.sort(),expected[i].bars.slice().sort(),'Wrong or missing employee barcode');
@@ -70,11 +75,16 @@ async function checkBrowser(page) {
       scan(await browserPrint(page),[{bars:side==='duplex'?[id,id]:[id],qr:side==='back'?[]:[id]}]);
       console.log('PASS browser',layout,side);
     }
-    await page.evaluate(({layout,candidates})=>{
-      printUiceSheet({layoutType:layout==='horizontal'?'8up':'9up',duplexMode:'back-only',candidates});
-    },{layout,candidates:sheetIds.map(employee)});
-    scan(await browserPrint(page),[{bars:sheetIds,qr:[]}]);
-    console.log('PASS browser',layout,'sheet backs');
+    for (const duplexMode of ['back-only','duplex-mirrored']) {
+      await page.evaluate(({layout,duplexMode,candidates})=>{
+        printUiceSheet({layoutType:layout==='horizontal'?'8up':'9up',duplexMode,candidates});
+      },{layout,duplexMode,candidates:sheetIds.map(employee)});
+      const expected=[{bars:sheetIds,qr:[]}];
+      if (duplexMode==='duplex-mirrored') expected.unshift({bars:[],qr:sheetIds});
+      const columns=layout==='horizontal'?2:3;
+      scan(await browserPrint(page),expected,[210,297],duplexMode==='duplex-mirrored'?columns:0);
+      console.log('PASS browser',layout,duplexMode,'sheet');
+    }
   }
 }
 
@@ -97,7 +107,7 @@ async function checkVector(fixture) {
   const sheet=await download('export-sheet-pdf',{
     employeeIds:sheetIds,layoutType:'8up',duplexMode:'duplex-mirrored'
   });
-  scan(sheet,[{bars:[],qr:sheetIds},{bars:sheetIds,qr:[]}]);
+  scan(sheet,[{bars:[],qr:sheetIds},{bars:sheetIds,qr:[]}],[210,297],2);
   console.log('PASS vector mirrored sheet');
 
   const custom = (format,value)=>renderEmployeeCardPdf({

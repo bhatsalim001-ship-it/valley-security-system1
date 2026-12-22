@@ -3391,7 +3391,8 @@ g.chart-bar-group:hover rect {
         margin-top: 1.2mm !important;
     }
 
-    .qr-canvas, .qr-canvas-rendered {
+    /* The designer sets its own QR size and quiet zone inside the artwork. */
+    :is(.qr-canvas, .qr-canvas-rendered):not(:where(.uice-standard-artwork *)) {
         width: 12mm !important;
         height: 12mm !important;
         border-width: 0.2mm !important;
@@ -10555,14 +10556,14 @@ html[data-vsa-init-route] #view-dashboard {
 
 
 @media print {
-    /* These two designs position artwork in a fixed 500 × 320 coordinate
+    /* These designs position artwork in a fixed 500 × 320 coordinate
        system. Reserve the actual paper size on the wrapper and scale all
        content together. Resizing only the outer card clips the codes. */
     #printable-id-single, #printable-id-bulk { --long-mm: 86; }
     #printable-uice-sheet { --long-mm: 85.6; }
 
     :is(#printable-id-single, #printable-id-bulk, #printable-uice-sheet)
-    .visual-id-card-render-wrapper:has(> :is(.theme-organic-wave, .luxury-mountain-back)) {
+    .visual-id-card-render-wrapper:has(> :is(.theme-organic-wave, .luxury-mountain-back, .uice-standard-artwork)) {
         --long-scale: calc(var(--long-mm) * 96 / 25.4 / 500);
         --short-scale: calc(54 * 96 / 25.4 / 320);
         --sx: var(--long-scale);
