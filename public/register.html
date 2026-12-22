@@ -386,6 +386,11 @@
         }
 
         /* Camera Modal Overlay */
+        /* Keep dismissed controls out of the tab order and accessibility tree. */
+        .camera-overlay:not(.active), .cropper-overlay:not(.active) {
+            display: none;
+        }
+
         .camera-overlay {
             position: fixed;
             top: 0;
@@ -2335,17 +2340,19 @@
         setupCropperControls();
 
         // The camera and cropper already own teardown and media cleanup.
-        // Route Escape through their existing cancel controls.
+        // Camera capture opens the cropper in the same turn. Keep the original
+        // form control until both dialogs are closed.
+        let portraitOpener;
         for (const [id, cancel] of [['camera-modal', '.btn-camera-cancel'], ['cropper-modal', '#btn-cancel-cropper']]) {
             const dialog = document.getElementById(id);
-            let opener;
             const active = () => dialog.classList.contains('active');
             new MutationObserver(() => {
                 if (active()) {
-                    opener = document.activeElement;
+                    portraitOpener ??= document.activeElement;
                     dialog.querySelector(cancel).focus();
-                } else if (opener && !document.querySelector('.camera-overlay.active,.cropper-overlay.active')) {
-                    opener.focus();
+                } else if (portraitOpener && !document.querySelector('.camera-overlay.active,.cropper-overlay.active')) {
+                    portraitOpener.focus();
+                    portraitOpener = null;
                 }
             }).observe(dialog, {attributes:true, attributeFilter:['class']});
             dialog.addEventListener('keydown', event => {

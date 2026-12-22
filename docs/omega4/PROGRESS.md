@@ -2,7 +2,7 @@
 
 Repository [bhatsalim001-ship-it/valley-security-system1](https://github.com/bhatsalim001-ship-it/valley-security-system1). Base `main` at `f7934f4ab848f58ae8dd9b992a081a519a0ee321`. Work only on `omega4-premium-ui-ux-transformation` with [draft PR #5](https://github.com/bhatsalim001-ship-it/valley-security-system1/pull/5). No merge or deployment.
 
-Last verified checkpoint before this commit is `6e0208a`. Fetch the branch and use `git rev-parse HEAD`, `git log -6 --oneline` and `git diff --stat f7934f4...HEAD` for the current SHA and changes. A commit cannot store its own SHA.
+Last verified checkpoint before this commit is `438ebd4`. Fetch the branch and use `git rev-parse HEAD`, `git log -6 --oneline` and `git diff --stat f7934f4...HEAD` for the current SHA and changes. A commit cannot store its own SHA.
 
 ## Continue from another account
 
@@ -23,6 +23,8 @@ Read [brief](BRIEF.md), [regression report](REGRESSION_REPORT.md), [transformati
 
 - After 6e0208a the designer's standard artwork now scales into the existing cells. Updated public/app.js, styles.css, index.html, sw.js and the deferred script assertion. App v33.0, styles v27.0, Obsidian v5, worker v29. Expanded the JS and Python scanner checks. Both orientations, back-only and mirrored browser sheets, direct printing, vector exports and the three template formats decoded. [Details](REGRESSION_REPORT.md#mirrored-designer-output).
 
+- After 438ebd4, fixed invisible focus targets and camera-to-cropper focus return in public/register.html. Updated public/sw.js to v30 and added tests/omega4-camera.js. The synthetic camera, onboarding, installed worker upgrade, native zoom, phase 9, layout, lint and build checks passed. Phase 6 passed all 29 checks when repeated separately. [Results](REGRESSION_REPORT.md#camera-and-final-rechecks).
+
 ## Next task
 
-Follow up on invisible keyboard targets after camera dismissal and finish regression reporting. Phase 6 reached 509 ms on one health probe during a concurrent scan, above its 500 ms limit. Rerun in isolation. **Hold release** pending physical, assistive technology and device checks. Keep PR #5 in draft.
+Refresh the handoff, comparison evidence and draft summary. **Hold release** pending physical print, assistive technology and device checks. Keep PR #5 in draft.
