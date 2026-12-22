@@ -1,6 +1,6 @@
 'use strict';
 // Run through scripts/safe_test_runner.js on each revision with a fresh OMEGA_PRINT_FILE.
-// Copy this test into the pristine disposable checkout to record its reference first.
+// Use the post-repair reference. Older revisions intentionally fail the clipping checks.
 // Supply OMEGA_PRINT_REFERENCE on the second run. No credentials or payloads recorded.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
@@ -42,11 +42,24 @@ async function measure() {
         const boxes=await page.evaluate(()=>[...document.querySelectorAll(
           '#printable-id-single .visual-id-card-render,#printable-id-single canvas'
         )].map(el=>{
-          const { width,height }=el.getBoundingClientRect();
+          const box=el.getBoundingClientRect();
+          const { width,height }=box;
+          const frame=el.closest('.visual-id-card-render').getBoundingClientRect();
+          if (box.left < frame.left || box.top < frame.top || box.right > frame.right || box.bottom > frame.bottom) {
+            throw new Error('Printed code extends beyond its card');
+          }
           return [el.classList.contains('visual-id-card-render')?'card':el.className,
             Number(width.toFixed(3)),Number(height.toFixed(3))];
         }));
         assert.ok(boxes.some(([name,w,h])=>name==='card' && w>0 && h>0));
+        const cards=boxes.filter(([name])=>name==='card');
+        assert.equal(cards.length,side==='duplex'?2:1);
+        const expected=media==='print'?[86*96/25.4,54*96/25.4]:[500,320];
+        for(const [,w,h] of cards) {
+          assert.ok(Math.abs(w-expected[0])<0.02 && Math.abs(h-expected[1])<0.02,'Card size changed');
+        }
+        assert.equal(boxes.filter(([name])=>name==='barcode-canvas').length,side==='front'?0:1);
+        assert.equal(boxes.filter(([name])=>name==='qr-canvas').length,side==='back'?0:1);
         for(const [name,w,h] of boxes) if(!w||!h) warnings.push({media,side,name,w,h});
         geometry[side+'-'+media]=boxes;
       }
@@ -62,7 +75,7 @@ async function measure() {
     geometry.recordPrint=await page.locator('#printable-letterhead').evaluate(el=>[el.offsetWidth,el.offsetHeight]);
     assert.ok(geometry.recordPrint.every(n=>n>0));
     fs.writeFileSync(out,JSON.stringify({geometry,recordScreen,warnings},null,2)+'\n',{flag:'wx'});
-    if(warnings.length) console.warn('Review zero-sized elements before printing',warnings);
+    assert.deepEqual(warnings,[],'Zero-sized print element');
     if(process.env.OMEGA_PRINT_REFERENCE) {
       const baseline=JSON.parse(fs.readFileSync(process.env.OMEGA_PRINT_REFERENCE,'utf8'));
       // The responsive record viewport may reflow. All card and physical print boxes must match.

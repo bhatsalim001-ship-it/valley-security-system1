@@ -10554,3 +10554,86 @@ html[data-vsa-init-route] #view-dashboard {
 
 
 
+
+@media print {
+    /* These two designs position artwork in a fixed 500 × 320 coordinate
+       system. Reserve the actual paper size on the wrapper and scale all
+       content together. Resizing only the outer card clips the codes. */
+    #printable-id-single, #printable-id-bulk { --long-mm: 86; }
+    #printable-uice-sheet { --long-mm: 85.6; }
+
+    :is(#printable-id-single, #printable-id-bulk, #printable-uice-sheet)
+    .visual-id-card-render-wrapper:has(> :is(.theme-organic-wave, .luxury-mountain-back)) {
+        --long-scale: calc(var(--long-mm) * 96 / 25.4 / 500);
+        --short-scale: calc(54 * 96 / 25.4 / 320);
+        --sx: var(--long-scale);
+        --sy: var(--short-scale);
+        --qr-mm: 13;
+        width: calc(var(--long-mm) * 1mm) !important;
+        height: 54mm;
+        position: relative;
+        flex: none;
+        overflow: hidden;
+
+        &:has(> :is(.id-card-portrait, .id-card-vertical)) {
+            --sx: var(--short-scale);
+            --sy: var(--long-scale);
+            --qr-mm: 12;
+            width: 54mm !important;
+            height: calc(var(--long-mm) * 1mm);
+        }
+
+        & > .visual-id-card-render {
+            position: absolute !important;
+            inset: 0;
+            width: 500px !important;
+            height: 320px !important;
+            min-width: 0 !important;
+            min-height: 0 !important;
+            max-width: none !important;
+            max-height: none !important;
+            padding: 0 !important;
+            box-shadow: none !important;
+            transform-origin: top left;
+            transform: scale(var(--sx), var(--sy));
+        }
+
+        & > :is(.id-card-portrait, .id-card-vertical) {
+            width: 320px !important;
+            height: 500px !important;
+        }
+
+        & .id-portrait-header { margin: 0 !important; padding-block: 0 !important; }
+        & .id-portrait-logo { width: 48px !important; height: 48px !important; }
+        & .id-portrait-title { font-size: 15px !important; }
+        & .id-portrait-subtitle { font-size: 8px !important; }
+        & .id-card-portrait .id-portrait-title { font-size: 12px !important; }
+        & .id-card-portrait .id-portrait-subtitle { font-size: 7px !important; }
+        & .id-table-value { width: auto !important; }
+
+        /* Retain the existing physical QR size and front barcode dimensions. */
+        & .id-portrait-qr, & .id-portrait-qr canvas {
+            width: calc(var(--qr-mm) * 1mm / var(--sx)) !important;
+            height: calc(var(--qr-mm) * 1mm / var(--sy)) !important;
+            flex: none;
+        }
+
+        & .theme-organic-wave canvas[data-barcode-val] {
+            transform: scale(calc(1 / var(--sx)), calc(1 / var(--sy)));
+            transform-origin: center bottom;
+        }
+
+        & .theme-organic-wave.id-card-horizontal div:has(> canvas[data-barcode-val]) {
+            margin-bottom: 15px;
+            background: white;
+        }
+
+        & .theme-organic-wave.id-card-horizontal canvas[data-barcode-val] {
+            transform-origin: right bottom;
+        }
+
+        & .theme-organic-wave.id-card-portrait canvas[data-barcode-val] {
+            margin-top: 14px;
+        }
+    }
+}
