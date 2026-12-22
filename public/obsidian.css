@@ -526,3 +526,35 @@
     animation:none !important; transition:none !important;
   }
 }
+
+/* Inline legacy badges and provider messages were tuned for dark panels. */
+.console:not(.dark-theme) :is(#view-reports,#view-settings) .badge-gold {
+  color:var(--os-gold) !important; background:#fff5d6 !important; text-shadow:none;
+}
+.console:not(.dark-theme) #view-settings .settings-badge { color:var(--os-ink) !important; }
+.console:not(.dark-theme) #view-settings :is(#settings-gemini-msg,#settings-gemini-msg span) { color:var(--os-secondary) !important; }
+.console:not(.dark-theme) #view-settings a { color:var(--os-info) !important; }
+.console:not(.dark-theme) #view-settings .btn-secondary {
+  background:var(--os-raised); color:var(--os-ink); border:1px solid var(--os-edge);
+}
+.console:not(.dark-theme) #btn-settings-clear-gemini { color:var(--os-danger) !important; }
+.console:not(.dark-theme) #view-templates :is(.studio-selector-bar,.uice-command-bar) label,
+.console:not(.dark-theme) #view-templates :is(#lbl-uice-zoom,#lbl-uice-tpl-version) { color:var(--os-secondary) !important; }
+.console:not(.dark-theme) #view-templates :is(#btn-uice-surface-back,#btn-uice-surface-front):not(.active) {
+  color:var(--os-ink) !important; background:var(--os-raised) !important;
+}
+.console:not(.dark-theme) #view-templates #btn-uice-archetype-library,
+.console:not(.dark-theme) #stat-dep-pending-guards { color:var(--os-warning) !important; }
+#view-emp-registration .form-group input[type=file] {
+  color:var(--os-secondary) !important; background:var(--os-raised) !important; border:1px solid var(--os-edge) !important;
+  padding:6px; max-width:100%; font-size:14px;
+}
+#view-emp-registration input[type=file]::file-selector-button {
+  background:var(--os-selected); border:0; color:var(--os-info); font:inherit; padding:9px; border-radius:5px;
+}
+#rbac-roles-container .badge { font-size:12px !important; overflow-wrap:anywhere; }
+#view-emp-registration .form-actions { flex-wrap:wrap; gap:10px; }
+@media (max-width:500px) {
+  #view-emp-registration .form-actions .btn { flex:1 1 100%; }
+  #view-emp-registration .form-card-header { padding-inline:14px; }
+}

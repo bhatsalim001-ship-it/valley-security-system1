@@ -2,7 +2,7 @@
 
 Repository [bhatsalim001-ship-it/valley-security-system1](https://github.com/bhatsalim001-ship-it/valley-security-system1). Base `main` at `f7934f4ab848f58ae8dd9b992a081a519a0ee321`. Work only on `omega4-premium-ui-ux-transformation`.
 
-Last verified commit before this checkpoint: `b2e94f85a70946ffea83ec9fbb3c9cbf8c32ff39`. For the current SHA use `git rev-parse HEAD` after fetching the feature branch. A commit cannot include its own SHA. Review `git log -6 --oneline` and `git diff --stat f7934f4ab848f58ae8dd9b992a081a519a0ee321...HEAD` for subsequent changes.
+Last verified commit before this checkpoint: `37aec8b540101dd2d94cda7e679b8cb09c2001bc`. For the current SHA use `git rev-parse HEAD` after fetching the feature branch. A commit cannot include its own SHA. Review `git log -6 --oneline` and `git diff --stat f7934f4ab848f58ae8dd9b992a081a519a0ee321...HEAD` for subsequent changes.
 
 ## Continue from another account
 
@@ -10,12 +10,12 @@ Read [the original brief](BRIEF.md), UI_UX_BASELINE.md and REGRESSION_REPORT.md 
 
 ## Saved work and files
 
-A–E implemented. Newest work touches public/app.js, public/accessibility.css, public/obsidian.css, public/login.html, public/register.html, public/offline.html, public/verification.html, public/upload-photo.html, public/sw.js, tests/omega4-contracts.js, tests/omega4-interactions.js, verify_directory_pagination_and_pool.test.js. The existing exact asset check now requires the actual deferred v31.0 script tag. No existing assertions removed. See baseline and regression docs. Worker cache generation updated for new public styling.
+A through F implemented. Final pass covers public/obsidian.css, tests/omega4-layout.js, tests/omega4-print.js, DESIGN_SYSTEM.md and the evidence directory with layout results and before/after measurements. The earlier directory pagination test now strictly checks the v31.0 deferred script tag. Screenshot comparisons are kept private. Run the layout harness in isolated checkouts to regenerate them.
 
 ## Tests and open issues
 
-Build, lint, contract diff, keyboard/pointer smoke and version-specific directory test passed. 180 layout samples passed for 15 states across 12 widths, 10 selected axe rules. Final navigation race adjustment retested by smoke. Stock regression rerun in progress. No hardware print test, real devices or production database.
+All 16 npm checks and 8 additional checks passed. Local synthetic Chromium checks passed for contracts and interactions. Of 276 layout samples, 64 had nested overflow originally and none do now. Selected axe findings at 1440 px went from 169 affected nodes to zero. Direct Chromium print emulation reports a zero-width back barcode on both main and branch. PDF checks passed. Review actual printed cards and scan codes before release. No physical printer, real devices, PostgreSQL or production data tested.
 
 ## Next task
 
-Complete F verification, save sanitized screenshots, publish updated design, visual and regression reports, compare full branch to main and open a human review PR. No merge or deploy.
+Finish the review reports, check the full GitHub diff and open a draft PR for human review. Leave main and production unchanged.

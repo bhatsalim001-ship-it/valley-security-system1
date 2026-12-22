@@ -47,6 +47,7 @@ async function review() {
       await page.waitForTimeout(200);
       for(const width of quick ? [1440,390,320,1024] : widths) {
         await page.setViewportSize(size(width));
+        await page.waitForTimeout(85);
         await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
         const row = await page.evaluate(()=>{
           const visible = el=>el.getClientRects().length && getComputedStyle(el).visibility==='visible';
@@ -89,6 +90,14 @@ async function review() {
     await page.click('[data-view=dashboard]');
     await page.click('#theme-toggle-btn');
     await inspect('light');
+    if (!quick) {
+      for (const view of targets.slice(1)) {
+        await page.evaluate(v=>{location.hash=v;},view);
+        await page.waitForSelector('#view-'+view);
+        await page.evaluate(()=>{document.querySelector('.main-content').scrollTop=0;});
+        await inspect('light-'+view);
+      }
+    }
     fs.writeFileSync(path.join(output,'measurements.json'), JSON.stringify({version:browser.version(),errors,results},null,2));
     assert.equal(results.filter(r=>r.outer>0||r.broken).length,0,'Check measurements for overflow or broken images');
     assert.equal(errors.length,0,'Check captured console and page errors');
