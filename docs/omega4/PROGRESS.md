@@ -2,7 +2,7 @@
 
 Repository [bhatsalim001-ship-it/valley-security-system1](https://github.com/bhatsalim001-ship-it/valley-security-system1). Base `main` at `f7934f4ab848f58ae8dd9b992a081a519a0ee321`. Work only on `omega4-premium-ui-ux-transformation`.
 
-Last verified commit before this checkpoint: `f7934f4ab848f58ae8dd9b992a081a519a0ee321`. For the current SHA use `git rev-parse HEAD` after fetching the feature branch. A commit cannot include its own SHA. Review `git log -6 --oneline` and `git diff --stat f7934f4ab848f58ae8dd9b992a081a519a0ee321...HEAD` for subsequent changes.
+Last verified commit before this checkpoint: `eadd0bd1d4ecf60bcafcb266ca504a71fc891e74`. For the current SHA use `git rev-parse HEAD` after fetching the feature branch. A commit cannot include its own SHA. Review `git log -6 --oneline` and `git diff --stat f7934f4ab848f58ae8dd9b992a081a519a0ee321...HEAD` for subsequent changes.
 
 ## Continue from another account
 
@@ -10,12 +10,12 @@ Read [the original brief](BRIEF.md), UI_UX_BASELINE.md and REGRESSION_REPORT.md 
 
 ## Saved work and files
 
-Branch created. Original assignment in docs/omega4/BRIEF.md. Only the brief and this handoff have been added. The Express app uses static HTML, CSS and vanilla JS. All six pages load /accessibility.css. Public paths are allowlisted by the server.
+Brief and baseline saved. See UI_UX_BASELINE.md, REGRESSION_REPORT.md, tests/omega4-contracts.js and tests/omega4-layout.js. Six pages, nine admin routes, 20 admin dialogs and a registration cropper inventoried.
 
 ## Tests and open issues
 
-Node 24.24.0. npm ci, lint, build, npm test, test:security, test:audit and test:print passed on the base. Phase suites in progress. No visual changes yet.
+All 16 baseline npm targets passed after fixing the local browser path and supplying an empty ignored image directory. 180 Chromium layout samples identified nested overflow, unlabeled selection controls and light theme contrast issues. No UI changes yet.
 
 ## Next task
 
-Capture isolated Chromium layouts, finish the DOM and workflow map and document baseline results. Then implement and verify waves A–F and the reports in the brief.
+Implement waves A and B with screen-only tokens, navigation and keyboard focus. Then C–F, before/after comparisons, release review and PR.
