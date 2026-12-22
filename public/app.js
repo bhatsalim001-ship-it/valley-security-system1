@@ -1901,7 +1901,7 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
 
             card.innerHTML = `
                 <div class="directory-card-select">
-                    <input type="checkbox" class="directory-select-item" data-id="${escapeHtml(emp.id)}" ${isChecked}>
+                    <input type="checkbox" class="directory-select-item" aria-label="Select ${escapeHtml(emp.name || emp.id)} (${escapeHtml(emp.id)})" data-id="${escapeHtml(emp.id)}" ${isChecked}>
                 </div>
                 <div class="directory-card-photo">
                     ${showPhoto}
@@ -1936,7 +1936,7 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
         } else {
             const row = document.createElement('tr');
             row.innerHTML = `
-                <td><input type="checkbox" class="directory-select-item" data-id="${escapeHtml(emp.id)}" ${isChecked}></td>
+                <td><input type="checkbox" class="directory-select-item" aria-label="Select ${escapeHtml(emp.name || emp.id)} (${escapeHtml(emp.id)})" data-id="${escapeHtml(emp.id)}" ${isChecked}></td>
                 <td><strong>${escapeHtml(emp.id)}</strong></td>
                 <td>
                     <div class="d-flex align-items-center gap-2">
@@ -2291,6 +2291,18 @@ function populateIdEmployeeSelect(filterQuery = '') {
     populateIdEmployeeChecklist();
 }
 
+function activateEmployeePreview(event) {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    const item = event.currentTarget.closest('.id-checklist-item');
+    const list = item.parentElement;
+    const id = item.dataset.id;
+    item.click();
+    // Preview refresh rebuilds the list synchronously.
+    const next = [...list.querySelectorAll('.id-checklist-item')].find(row => row.dataset.id === id);
+    next?.querySelector('.id-checklist-item-info')?.focus({ preventScroll: true });
+}
+
 function populateIdEmployeeChecklist() {
     const listContainer = document.getElementById('id-employees-list-box');
     if (!listContainer) return;
@@ -2338,7 +2350,7 @@ function populateIdEmployeeChecklist() {
 
             listHtml += `
                 <div class="id-checklist-item ${isActive}" data-id="${escapeHtml(emp.id || '')}">
-                    <input type="checkbox" class="id-checklist-item-checkbox" data-id="${escapeHtml(emp.id || '')}" ${isChecked} style="margin: 0;">
+                    <input type="checkbox" class="id-checklist-item-checkbox" aria-label="Include ${escapeHtml(emp.name || emp.id)} (${escapeHtml(emp.id)}) in batch" data-id="${escapeHtml(emp.id || '')}" ${isChecked} style="margin: 0;">
                     <div class="id-checklist-item-avatar">
                         ${avatarHtml}
                     </div>
@@ -2377,8 +2389,13 @@ function populateIdEmployeeChecklist() {
         });
     });
 
-    // Wire up row clicks
+    // Keyboard preview is separate from batch inclusion.
     listContainer.querySelectorAll('.id-checklist-item').forEach(item => {
+        const details = item.querySelector('.id-checklist-item-info');
+        details.tabIndex = 0;
+        details.setAttribute('role', 'button');
+        details.setAttribute('aria-pressed', String(item.classList.contains('active-preview')));
+        details.addEventListener('keydown', activateEmployeePreview);
         item.addEventListener('click', (e) => {
             if (e.target.classList.contains('id-checklist-item-checkbox')) return;
             const empId = item.getAttribute('data-id');
@@ -7156,6 +7173,16 @@ function setupEventHandlers() {
         if (VSA_STATE.directoryPagination) VSA_STATE.directoryPagination.page = 1;
     };
 
+    // Delegate keyboard activation to the existing filter and view handlers.
+    document.querySelectorAll('.stats-grid .stat-card[role="button"]').forEach(card => {
+        card.addEventListener('keydown', event => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            card.click();
+            document.getElementById('emp-filter-search')?.focus();
+        });
+    });
+
     // KPI stats cards redirection filters
     const kpiTotal = document.getElementById('stat-card-total');
     if (kpiTotal) {
@@ -8757,8 +8784,13 @@ function populateRecEmployeeChecklist() {
     listContainer.innerHTML = listHtml;
     lucide.createIcons();
 
-    // Wire up row clicks
+    // Keyboard preview is separate from batch inclusion.
     listContainer.querySelectorAll('.id-checklist-item').forEach(item => {
+        const details = item.querySelector('.id-checklist-item-info');
+        details.tabIndex = 0;
+        details.setAttribute('role', 'button');
+        details.setAttribute('aria-pressed', String(item.classList.contains('active-preview')));
+        details.addEventListener('keydown', activateEmployeePreview);
         item.addEventListener('click', () => {
             const empId = item.getAttribute('data-id');
             document.getElementById('rec-select-employee').value = empId;

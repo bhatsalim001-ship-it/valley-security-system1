@@ -233,7 +233,7 @@
                     <div id="pending-approval-alert" class="pending-alert-banner hidden">
                         <div class="pending-alert-content">
                             <i data-lucide="alert-circle" class="pending-alert-icon"></i>
-                            <span id="pending-approval-alert-text">You have 0 pending employee registrations awaiting review.</span>
+                            <span id="pending-approval-alert-text" role="status">You have 0 pending employee registrations awaiting review.</span>
                         </div>
                         <button class="btn btn-xs pending-alert-btn" onclick="showPendingApprovals()">Review Submissions</button>
                     </div>
@@ -258,44 +258,44 @@
 
                     <!-- Stats Grid -->
                     <div class="stats-grid">
-                        <div class="stat-card" id="stat-card-total">
+                        <div class="stat-card" role="button" tabindex="0" id="stat-card-total">
                             <div class="stat-card-header">
                                 <span class="stat-card-label">Total Guards</span>
                                 <span class="stat-card-action"><i data-lucide="arrow-up-right"></i></span>
                             </div>
                             <div class="stat-card-body">
                                 <span class="stat-card-value" id="stat-total-employees">0</span>
-                                <span class="stat-card-trend"><span class="badge-trend badge-trend-neutral">Active Base</span></span>
+                                <span class="stat-card-trend"><span class="badge-trend badge-trend-neutral">Directory</span></span>
                             </div>
                         </div>
-                        <div class="stat-card" id="stat-card-active">
+                        <div class="stat-card" role="button" tabindex="0" id="stat-card-active">
                             <div class="stat-card-header">
                                 <span class="stat-card-label">Active Guards</span>
                                 <span class="stat-card-action"><i data-lucide="arrow-up-right"></i></span>
                             </div>
                             <div class="stat-card-body">
                                 <span class="stat-card-value" id="stat-active-employees">0</span>
-                                <span class="stat-card-trend"><span class="badge-trend badge-trend-active">On Duty</span></span>
+                                <span class="stat-card-trend"><span class="badge-trend badge-trend-active">Active</span></span>
                             </div>
                         </div>
-                        <div class="stat-card" id="stat-card-expirations">
+                        <div class="stat-card" role="button" tabindex="0" id="stat-card-expirations">
                             <div class="stat-card-header">
                                 <span class="stat-card-label">ID Expirations</span>
                                 <span class="stat-card-action"><i data-lucide="arrow-up-right"></i></span>
                             </div>
                             <div class="stat-card-body">
                                 <span class="stat-card-value stat-value-danger" id="stat-expired-ids">0</span>
-                                <span class="stat-card-trend"><span class="badge-trend badge-trend-danger">Action Req</span></span>
+                                <span class="stat-card-trend"><span class="badge-trend badge-trend-danger">Review</span></span>
                             </div>
                         </div>
-                        <div class="stat-card" id="stat-card-rate">
+                        <div class="stat-card" role="button" tabindex="0" id="stat-card-rate">
                             <div class="stat-card-header">
                                 <span class="stat-card-label">Active Rate</span>
                                 <span class="stat-card-action"><i data-lucide="arrow-up-right"></i></span>
                             </div>
                             <div class="stat-card-body">
                                 <span class="stat-card-value" id="stat-active-rate">0%</span>
-                                <span class="stat-card-trend"><span class="badge-trend badge-trend-active">Optimal</span></span>
+                                <span class="stat-card-trend"><span class="badge-trend badge-trend-active">Active share</span></span>
                             </div>
                         </div>
                     </div>
@@ -682,7 +682,7 @@
 
                     <!-- Server-Side Pagination Bar -->
                     <div id="employees-pagination-bar" class="dashboard-card" style="margin-top: 16px; padding: 12px 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
-                        <div id="dir-page-summary" style="font-size: 13px; color: var(--vs-text-secondary, #cbd5e1); font-family: var(--vs-font-mono, monospace);">
+                        <div id="dir-page-summary" role="status" style="font-size: 13px; color: var(--vs-text-secondary, #cbd5e1); font-family: var(--vs-font-mono, monospace);">
                             Showing 0 of 0 employees
                         </div>
                         <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
@@ -775,7 +775,7 @@
                     <!-- Search & Filter Controls for Projects -->
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; gap: 12px;">
                         <div style="display: flex; gap: 10px; align-items: center; flex: 1; min-width: 280px; max-width: 480px;">
-                            <input type="text" id="deployments-search-input" placeholder="Search tenders by project name, client, or location..." oninput="filterDeploymentProjects()" style="width: 100%; padding: 10px 14px; border-radius: 10px; background: var(--vs-surface-1); border: 1px solid var(--vs-border-subtle); color: var(--vs-text-primary); font-size: 13px;">
+                            <input type="text" id="deployments-search-input" aria-label="Search by project name, client or location" placeholder="Search tenders by project name, client, or location..." oninput="filterDeploymentProjects()" style="width: 100%; padding: 10px 14px; border-radius: 10px; background: var(--vs-surface-1); border: 1px solid var(--vs-border-subtle); color: var(--vs-text-primary); font-size: 13px;">
                         </div>
                         <div style="display: flex; gap: 8px; align-items: center;">
                             <select id="deployments-status-filter" aria-label="Filter deployments by status" onchange="filterDeploymentProjects()" style="padding: 10px 14px; border-radius: 10px; background: var(--vs-surface-1); border: 1px solid var(--vs-border-subtle); color: var(--vs-text-primary); font-size: 13px;">
@@ -1263,7 +1263,7 @@
                                 </div>
 
                                 <label class="studio-label" style="display: block; margin-bottom: 8px;">Select Guards for Printing / Batch Download</label>
-                                <div class="id-employee-checklist" id="id-employees-list-box">
+                                <div class="id-employee-checklist" id="id-employees-list-box" role="region" aria-label="Employees for batch printing">
                                     <!-- Populated dynamically via JS -->
                                 </div>
 
@@ -1342,7 +1342,7 @@
                                     <button type="button" class="btn btn-outline" id="btn-single-preview-duplex" data-surface="duplex" style="min-height: 44px;">Both Sides</button>
                                 </div>
                             </div>
-                            <div class="card-body studio-canvas-stage">
+                            <div class="card-body studio-canvas-stage" tabindex="0" role="region" aria-label="ID preview at print size">
                                 <div class="printable-id-card" id="printable-id-single">
                                 <div class="id-card-portrait">
                                     <!-- Header: Logo and Agency Details -->
@@ -3022,7 +3022,7 @@
                                         <select id="tpl-preview-emp-select" class="form-control studio-preview-select"></select>
                                     </div>
                                 </div>
-                                <div class="card-body studio-canvas-stage">
+                                <div class="card-body studio-canvas-stage" tabindex="0" role="region" aria-label="ID preview at print size">
                                     <div id="live-tpl-preview-container" class="studio-live-preview-container">
                                         <!-- Rendered dynamically -->
                                     </div>
@@ -3073,7 +3073,7 @@
                                 </div>
 
                                 <label class="record-checklist-label">Guard Profiles</label>
-                                <div class="id-employee-checklist record-checklist-box" id="rec-employees-list-box">
+                                <div class="id-employee-checklist record-checklist-box" id="rec-employees-list-box" tabindex="0" role="region" aria-label="Employee record selection">
                                     <!-- Populated dynamically via JS -->
                                 </div>
 
@@ -3098,7 +3098,7 @@
                                     </h3>
                                     <span class="badge badge-info" style="font-size: 11px;">A4 Official Format</span>
                                 </div>
-                                <div class="record-preview-stage">
+                                <div class="record-preview-stage" tabindex="0" role="region" aria-label="Employee record preview">
                                     <div class="printable-letterhead" id="printable-letterhead">
                                         <!-- Physical style form container -->
                                         <div class="printed-registration-form">
