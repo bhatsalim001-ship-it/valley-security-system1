@@ -2,7 +2,7 @@
 // Run through scripts/safe_test_runner.js on each revision with a fresh OMEGA_PRINT_FILE.
 // Use the post-repair reference. Older revisions intentionally fail the clipping checks.
 // Supply OMEGA_PRINT_REFERENCE on the second run. No credentials or payloads recorded.
-const { chromium } = require('playwright');
+const { chromium, firefox, webkit } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { startIsolatedServer } = require('./lib/testEnv');
@@ -18,7 +18,11 @@ async function measure() {
   ]}});
   let browser;
   try {
-    browser=await chromium.launch({executablePath:process.env.CHROME_PATH});
+    const engine=process.env.OMEGA_BROWSER || 'chromium';
+    const browserType={chromium,firefox,webkit}[engine];
+    assert.ok(browserType,'Choose chromium, firefox or webkit');
+    browser=await browserType.launch(engine==='chromium'?{executablePath:process.env.CHROME_PATH}:{});
+    console.log(engine,browser.version());
     const page=await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'reduce',serviceWorkers:'block'});
     page.setDefaultTimeout(8000);
     await page.goto(fixture.baseUrl+'/login.html');
@@ -58,6 +62,8 @@ async function measure() {
         for(const [,w,h] of cards) {
           assert.ok(Math.abs(w-expected[0])<0.02 && Math.abs(h-expected[1])<0.02,'Card size changed');
         }
+        const frontBarcodes=await page.locator('#printable-id-single .theme-organic-wave canvas[data-barcode-val]').count();
+        assert.equal(frontBarcodes,side==='back'?0:1);
         assert.equal(boxes.filter(([name])=>name==='barcode-canvas').length,side==='front'?0:1);
         assert.equal(boxes.filter(([name])=>name==='qr-canvas').length,side==='back'?0:1);
         for(const [name,w,h] of boxes) if(!w||!h) warnings.push({media,side,name,w,h});
@@ -76,6 +82,7 @@ async function measure() {
     assert.ok(geometry.recordPrint.every(n=>n>0));
     fs.writeFileSync(out,JSON.stringify({geometry,recordScreen,warnings},null,2)+'\n',{flag:'wx'});
     assert.deepEqual(warnings,[],'Zero-sized print element');
+    console.log('PASS front, back and combined screen and print geometry and record visibility');
     if(process.env.OMEGA_PRINT_REFERENCE) {
       const baseline=JSON.parse(fs.readFileSync(process.env.OMEGA_PRINT_REFERENCE,'utf8'));
       // The responsive record viewport may reflow. All card and physical print boxes must match.
