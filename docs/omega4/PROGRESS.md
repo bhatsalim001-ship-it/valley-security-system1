@@ -2,7 +2,7 @@
 
 Repository [bhatsalim001-ship-it/valley-security-system1](https://github.com/bhatsalim001-ship-it/valley-security-system1). Base `main` at `f7934f4ab848f58ae8dd9b992a081a519a0ee321`. Work only on `omega4-premium-ui-ux-transformation`.
 
-Last verified commit before this checkpoint: `71deb20869201d9e51779d4514a1c1e35e520247`. For the current SHA use `git rev-parse HEAD` after fetching the feature branch. A commit cannot include its own SHA. Review `git log -6 --oneline` and `git diff --stat f7934f4ab848f58ae8dd9b992a081a519a0ee321...HEAD` for subsequent changes.
+Last verified commit before this checkpoint: `b2e94f85a70946ffea83ec9fbb3c9cbf8c32ff39`. For the current SHA use `git rev-parse HEAD` after fetching the feature branch. A commit cannot include its own SHA. Review `git log -6 --oneline` and `git diff --stat f7934f4ab848f58ae8dd9b992a081a519a0ee321...HEAD` for subsequent changes.
 
 ## Continue from another account
 
@@ -10,12 +10,12 @@ Read [the original brief](BRIEF.md), UI_UX_BASELINE.md and REGRESSION_REPORT.md 
 
 ## Saved work and files
 
-Waves A–D saved. See public/obsidian.css, public/accessibility.css, public/index.html and public/app.js. Added preview regions, keyboard selection, card studio reflow, modal targets, and A4 scrolling. Reports and QA tools live with the branch.
+A–E implemented. Newest work touches public/app.js, public/accessibility.css, public/obsidian.css, public/login.html, public/register.html, public/offline.html, public/verification.html, public/upload-photo.html, public/sw.js, tests/omega4-contracts.js, tests/omega4-interactions.js, verify_directory_pagination_and_pool.test.js. The existing exact asset check now requires the actual deferred v31.0 script tag. No existing assertions removed. See baseline and regression docs. Worker cache generation updated for new public styling.
 
 ## Tests and open issues
 
-Baseline tests passed after local setup. A–C lint, build, contracts, phase 3, 8 and 11 passed. D passed build, contracts, test:print, phases 4 and 6. Phase 5 initially measured 43.7px during modal scaling. Removed scaling and ran twice with 45/45 both times and 73/73 phase 11. No physical printer test. Recheck 320px and light contrast.
+Build, lint, contract diff, keyboard/pointer smoke and version-specific directory test passed. 180 layout samples passed for 15 states across 12 widths, 10 selected axe rules. Final navigation race adjustment retested by smoke. Stock regression rerun in progress. No hardware print test, real devices or production database.
 
 ## Next task
 
-E: public pages, settings, dialogs. F: matrix, regression and keyboard retest, screenshot evidence, design and release review, PR.
+Complete F verification, save sanitized screenshots, publish updated design, visual and regression reports, compare full branch to main and open a human review PR. No merge or deploy.

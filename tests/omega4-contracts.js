@@ -15,9 +15,11 @@ function scan(root) {
     const html=read(page+'.html').replace(/<!--[\s\S]*?-->/g,'');
     const markup=html.replace(/<script\b[^>]*>([\s\S]*?)<\/script>/gi,(_,s)=>{js+='\n'+s;return '';})
       .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,'');
+    // Restrict form checks to tags so ordinary prose (e.g. "for") is not a field.
+    const tags=(markup.match(/<[a-z][^>]*>/gi)||[]).join('\n');
     inventory[page]={
       ids:select(markup,/\sid="([^"]+)"/g),
-      fields:select(markup,/\s((?:name|type|required|pattern|accept|autocomplete|for|value|formaction|method|action)(?:="[^"]*")?)(?=[\s>])/g),
+      fields:select(tags,/\s((?:name|type|required|pattern|accept|autocomplete|for|value|formaction|method|action)(?:="[^"]*")?)(?=[\s>])/g),
       data:select(markup,/\s(data-[\w-]+="[^"]*")/g),
       actions:select(markup,/\s(on\w+="[^"]+")/g),
       classes:select(markup,/\sclass="([^"]+)"/g).flatMap(s=>s.split(/\s+/)).sort(),

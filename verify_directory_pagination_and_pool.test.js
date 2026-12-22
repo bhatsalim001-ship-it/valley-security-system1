@@ -196,8 +196,8 @@ function runStaticAndUnitChecks() {
     'index.html disables autocomplete & spellcheck on #rec-search-employee'
   );
   check(
-    indexHtml.includes('src="app.js?v=30.0"'),
-    'index.html bumps app.js cache-buster to v=30.0'
+    indexHtml.includes('<script defer src="app.js?v=31.0"></script>'),
+    'index.html bumps app.js cache-buster to v=31.0 on the deferred bundle'
   );
   check(
     appJs.includes('function getEmployeePool()') &&

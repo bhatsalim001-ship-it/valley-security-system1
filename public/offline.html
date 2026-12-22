@@ -221,9 +221,10 @@
             }
         }
     </style>
-    <link rel="stylesheet" href="/accessibility.css?v=1">
+    <link rel="stylesheet" href="/fonts/fonts.css">
+    <link rel="stylesheet" href="/accessibility.css?v=4">
 </head>
-<body>
+<body class="portal portal-offline">
     <main class="offline-container" role="status" aria-live="polite">
         <div class="pulse-indicator" aria-hidden="true">
             <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -243,20 +244,20 @@
         </div>
 
         <h1>Connection Unavailable</h1>
-        <p>You are currently disconnected from the server. Valley Security System has preserved your application shell and cached resources for uninterrupted offline access.</p>
+        <p>We can’t reach the server. Check your connection and try again before leaving this page.</p>
 
-        <section class="features-panel" aria-label="Offline capabilities">
+        <section class="features-panel" aria-label="While disconnected">
             <div class="feature-item">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                <span>Cached card designs & templates remain viewable</span>
+                <span>Previously loaded resources may still be available.</span>
             </div>
             <div class="feature-item">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                <span>Print stylesheets and layouts remain operational</span>
+                <span>Check the preview before printing.</span>
             </div>
             <div class="feature-item">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-                <span>Database mutations will sync once reconnected</span>
+                <span>Reconnect and check that your latest changes were saved.</span>
             </div>
         </section>
 
@@ -274,7 +275,7 @@
             </a>
         </div>
 
-        <div class="status-footer" id="connection-status-msg">
+        <div class="status-footer" id="connection-status-msg" role="status">
             Listening for automatic reconnection...
         </div>
     </main>

@@ -831,7 +831,12 @@ function initSpaRouter() {
         item.addEventListener('click', (e) => {
             e.preventDefault();
             const targetView = item.getAttribute('data-view');
-            window.location.hash = targetView;
+            // Metric shortcuts can switch views while the URL still points to the dashboard.
+            if (window.location.hash === '#' + targetView && !item.classList.contains('active')) {
+                handleHashRoute();
+            } else {
+                window.location.hash = targetView;
+            }
         });
     });
 
@@ -21630,7 +21635,7 @@ function setupMobileSidebar() {
 
     document.getElementById('close-navigation')?.addEventListener('click', closeSidebar);
     const narrow = window.matchMedia('(max-width: 1023px)');
-    narrow.addEventListener('change', closeSidebar);
+    narrow.addEventListener('change', () => { if (!narrow.matches) closeSidebar(); });
     sidebar.addEventListener('keydown', (e) => {
         if (e.key !== 'Tab' || !narrow.matches || !sidebar.classList.contains('open')) return;
         const links = [...sidebar.querySelectorAll('a[href],button:not(:disabled)')].filter(el => el.getClientRects().length);

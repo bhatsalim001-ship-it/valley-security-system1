@@ -447,3 +447,82 @@
   .console .modal-header { flex-wrap:wrap; }
   .console .modal-header :is(h2,h3) { max-width:calc(100% - 58px); }
 }
+
+/* The overlay is a body child. Keep the drawer above it for actual taps. */
+@media (max-width:1023px) {
+  .console .app-container { z-index:auto; }
+  .console .sidebar { transition:transform .16s ease-out; }
+}
+.sidebar .nav-item.active {
+  background:var(--os-selected) !important; color:var(--os-info) !important;
+  border-color:transparent !important; box-shadow:none !important;
+}
+.sidebar .nav-item.active svg { color:inherit !important; }
+.sidebar .nav-item.active::before { background:currentColor !important; }
+.sidebar #sidebar-name-short { color:var(--os-gold) !important; text-shadow:none; }
+.console .btn.btn-delete-emp { color:var(--os-danger); border-color:color-mix(in srgb,var(--os-danger) 50%,var(--os-panel)); }
+.console .btn.btn-delete-emp:hover { background:#a52038; color:white; }
+.console .directory-status-select[data-status=Active] { color:var(--os-success); }
+.console .directory-status-select[data-status=Suspended] { color:var(--os-danger); }
+.console .directory-status-select[data-status=Pending] { color:var(--os-warning); }
+
+/* Settings, audit filters and role-restricted account controls */
+#view-settings .settings-section-grid {
+  grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--os-gap);
+}
+#view-settings :is(.settings-section-grid,.settings-card,.settings-company-group,.settings-field,.classification-pane,.sysinfo-row,.settings-card-title) {
+  min-width:0; max-width:100%; overflow-wrap:anywhere;
+}
+#view-settings :is(.classification-tabs-nav,.classification-add-form,.sysinfo-row,.settings-card-header,.backup-actions-container) {
+  flex-wrap:wrap; gap:10px;
+}
+#view-settings .settings-card-header { padding-bottom:14px; border-bottom:1px solid var(--os-line); }
+#view-settings .settings-card-title { font-size:16px; line-height:1.4; color:var(--os-ink); }
+#view-settings .settings-badge { font-size:12px; letter-spacing:0; color:var(--os-info); background:var(--os-selected); }
+#view-settings .classification-tab-btn { white-space:normal; min-height:44px; font-size:13px; color:var(--os-secondary); }
+#view-settings .classification-tab-btn.active { background:var(--os-selected); color:var(--os-info); }
+#view-settings .classification-add-form input { min-width:0; flex:1 1 145px; }
+#view-settings :is(.settings-field-input,.classification-add-form input) { padding:10px 12px; }
+#view-settings :is(.sysinfo-value,.sysinfo-label,.settings-info-callout) { font-size:13px; line-height:1.6; white-space:normal; overflow-wrap:anywhere; }
+#view-settings :is(.sysinfo-value,.sysinfo-label) { min-width:0; }
+#view-settings :is(.settings-field > div,.settings-card > div,.classification-add-form) { min-width:0; max-width:100%; }
+@media (max-width:1100px) {
+  #view-settings .settings-section-grid { grid-template-columns:minmax(0,1fr); }
+}
+@media (max-width:540px) {
+  #view-settings :is(.classification-tabs-nav,.classification-add-form,.backup-actions-container,.settings-field > div) { flex-wrap:wrap; }
+  #view-settings .settings-card > div:has(> .btn) { flex-wrap:wrap; }
+  #view-settings :is(.classification-add-form,.classification-tabs-nav) > button { flex:1 1 auto; }
+  #view-settings .settings-card { overflow:auto; }
+  #view-settings #rbac-admin-panel { max-width:100%; }
+  #view-settings .settings-card input { min-width:0 !important; }
+}
+
+/* Neutralize hard-coded dark colors in the legacy form stylesheet. */
+.console .main-header #global-search,
+.console .form-group :is(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=hidden],[type=file]),select,textarea) {
+  background-color:var(--os-raised) !important; border-color:var(--os-edge) !important;
+  color:var(--os-ink) !important; transition:border-color .12s !important;
+}
+.console .form-group :is(input,select,textarea):user-invalid { border-color:var(--os-danger) !important; }
+.console .directory-status-select[data-status=Active] { color:var(--os-success) !important; }
+.console .directory-status-select[data-status=Suspended],
+.console .directory-status-select[data-status=Fired] { color:var(--os-danger) !important; }
+.console .directory-status-select option { background:var(--os-panel); color:var(--os-ink); }
+.console.dark-theme :is(.dmy-date-wrapper,.form-group,.settings-field) :is(input,select) { color-scheme:dark; }
+.console .main-header,.console .header-right { transition:none; }
+.console .form-group :focus-visible,.console .main-header #global-search:focus-visible {
+  outline:3px solid var(--os-focus) !important; box-shadow:0 0 0 2px var(--os-panel) !important;
+}
+#view-id-cards .studio-label { white-space:normal; line-height:1.5; }
+.console .sidebar .creator-badge-btn { color:var(--os-ink); }
+@media (max-width:360px) {
+  .main-header .user-avatar { display:none; }
+  .main-header .user-widget { border:0; margin:0; padding:0; }
+  .main-header .header-right { min-width:0; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .console .modal-overlay:not(.hidden),.console .sidebar,.console .app-view:not(.hidden) {
+    animation:none !important; transition:none !important;
+  }
+}

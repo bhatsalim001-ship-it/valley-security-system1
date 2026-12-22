@@ -89,3 +89,119 @@ button:disabled { cursor: not-allowed; }
     :is(.portal,.console) :focus-visible { outline-color:Highlight !important; }
   }
 }
+
+/* Public routes share this allowlisted stylesheet, including the offline page. */
+@media screen {
+  body.portal {
+    font-family:var(--os-font); color:var(--os-ink); background:var(--os-canvas);
+    --text-primary:var(--os-ink); --text-secondary:var(--os-secondary);
+    --text-muted:var(--os-muted); --border-subtle:var(--os-line);
+    min-height:100dvh; padding:max(20px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+  }
+  .portal > :is(.login-container,.form-container,.verify-container,.offline-container,.container) {
+    margin:auto; background:var(--os-panel); border:1px solid var(--os-line);
+    border-radius:20px; padding:clamp(20px,4vw,36px); box-shadow:0 12px 44px #0002;
+    animation:none; backdrop-filter:none; -webkit-backdrop-filter:none;
+  }
+  .portal .ambient-glow { display:none; }
+  .portal :is(h1,.login-title,.form-title,.state-title) {
+    font-size:clamp(22px,4vw,28px); line-height:1.28; letter-spacing:-.035em;
+    text-transform:none; color:var(--os-ink); font-weight:700; text-wrap:balance;
+  }
+  .portal :is(.subtitle,.form-subtitle,.login-subtitle,.state-description,.feature-item,.placeholder-message,.info-value,.msg) {
+    font-size:14px; line-height:1.55; color:var(--os-secondary); overflow-wrap:anywhere;
+  }
+  .portal :is(.agency-name,.brand-title,.brand-badge) { color:var(--os-gold); font-weight:700; }
+  .portal :is(.agency-name,.brand-title) { font-size:17px; letter-spacing:.085em; }
+  .portal :is(.form-group label,.info-label,.emp-label) {
+    font-size:13px; font-weight:600; letter-spacing:normal; text-transform:none; color:var(--os-secondary);
+  }
+  .portal .form-group :is(input:not([type=file],[type=hidden],[type=checkbox],[type=radio]),select,textarea) {
+    min-width:0; width:100%; font-size:16px; min-height:46px; background:var(--os-canvas);
+    color:var(--os-ink); border:1px solid var(--os-edge); border-radius:var(--os-control);
+    box-shadow:none; color-scheme:dark; transition:border-color .14s;
+  }
+  .portal input::placeholder { opacity:1; color:var(--os-muted); }
+  .portal .form-group :is(input,select,textarea):user-invalid { border-color:var(--os-danger); }
+  .portal :is(.btn,.login-button,.btn-submit,.btn-crop-action,.btn-photo-action,.btn-camera) {
+    min-height:46px; padding:12px 16px; font:700 14px/1.45 var(--os-font); border-radius:9px;
+    text-transform:none; letter-spacing:normal; box-shadow:none; transition:background-color .14s;
+  }
+  .portal :is(.btn.btn-primary,.login-button,.btn-submit,.btn-crop-save,.btn-camera-snap) {
+    background:var(--os-action); border-color:transparent; color:white;
+  }
+  .portal :is(.btn.btn-primary,.login-button,.btn-submit,.btn-crop-save,.btn-camera-snap):hover:not(:disabled) {
+    background:var(--os-pressed); transform:none; box-shadow:none;
+  }
+  .portal :is(.btn.btn-secondary,.btn-photo-action,.btn-crop-cancel,.btn-crop-tool) {
+    color:var(--os-ink); border:1px solid var(--os-edge); background:var(--os-raised);
+  }
+  .portal :is(.login-footer p,.field-hint,.footer-note,.security-notice p,.status-footer,.brand-subtitle) {
+    font-size:12px !important; line-height:1.6; color:var(--os-muted) !important; overflow-wrap:anywhere;
+  }
+  .portal :is(.error-message,.msg-error) { color:var(--os-danger); font-size:14px; }
+  .portal :is(.success-message,.msg-success,.state-icon.success) { color:var(--os-success); }
+  .portal .login-container { max-width:470px; }
+  .portal .login-header { text-align:left; margin-bottom:20px; }
+  .portal-login .logo-section { flex-direction:row; justify-content:flex-start; margin-bottom:22px; gap:12px; }
+  .portal-login .logo-avatar-wrap { height:48px; width:48px; box-shadow:none; padding:2px; border-radius:12px; background:var(--os-gold); }
+  .portal-login .logo-avatar-img { border-radius:10px; }
+  .portal-login .security-banner {
+    background:var(--os-raised); border:1px solid var(--os-line); padding:12px;
+    gap:10px; border-radius:10px; margin-bottom:22px;
+  }
+  .portal-login .security-banner-icon,.portal-login .security-badge { color:var(--os-gold); }
+  .portal-login .security-banner-title { color:var(--os-ink); font-size:13px; text-transform:none; letter-spacing:0; }
+  .portal-login .security-banner-desc { color:var(--os-secondary); font-size:13px; line-height:1.5; }
+  .portal-login .login-button { min-height:50px; margin-top:0; font-size:16px; }
+  .portal-login .login-footer { margin-top:16px; padding-top:16px; }
+  .portal-login .security-notice { margin-top:16px; }
+  @media (min-width:900px) {
+    .portal-login .login-container {
+      max-width:930px; padding:40px 42px 36px clamp(410px,46vw,470px);
+      position:relative; overflow:hidden;
+    }
+    .portal-login .login-header {
+      position:absolute; inset:0 auto 0 0; width:calc(clamp(410px,46vw,470px) - 42px);
+      background:#192b40 url('/img/kashmir-mountains-front.png') center bottom / auto 22% no-repeat;
+      margin:0; padding:50px 38px; border-right:1px solid #32445b;
+      display:flex; flex-direction:column; align-items:flex-start;
+    }
+    .portal-login .logo-section { margin-bottom:auto; }
+    .portal-login .login-title { font-size:36px; }
+    .portal-login .login-subtitle { margin:12px 0 auto; font-size:16px; }
+  }
+  .portal .form-container { max-width:800px; }
+  .portal .form-header { text-align:left; margin-bottom:22px; }
+  .portal-register .logo-section { justify-content:flex-start; }
+  .portal-register .logo-icon { color:var(--os-gold); background:var(--os-raised); border:1px solid var(--os-gold); box-shadow:none; }
+  .portal-register .disclaimer-card { background:#27241f; border:1px solid #594931; border-radius:12px; }
+  .portal-register .disclaimer-content li { line-height:1.6; font-size:13px; color:#e8e1d5; }
+  .portal-register .form-step-header { gap:12px; flex-wrap:wrap; padding:12px 0; margin:18px 0 10px; }
+  .portal-register .step-pill { color:var(--os-info); background:var(--os-selected); font-size:12px; border:0; }
+  .portal-register .form-group { min-width:0; }
+  .portal-register :is(.photo-section,.receipt-card,.receipt-steps,.quality-hud) { background:var(--os-raised); border-color:var(--os-edge); border-radius:12px; }
+  .portal-register :is(.photo-actions,.cropper-controls-row,.cropper-footer) { flex-wrap:wrap; gap:10px; }
+  .portal-register :is(.btn-crop-tool,.btn-cropper-close,.toast-close) { min-width:44px; min-height:44px; }
+  .portal-register .cropper-overlay > .cropper-container { max-height:94dvh; overflow:auto; background:var(--os-panel); }
+  .portal-register .camera-overlay .camera-container { max-height:96dvh; overflow:auto; }
+  .portal .verify-container .brand-logo { color:var(--os-info); background:var(--os-selected); border:0; box-shadow:none; }
+  .portal .verification-status { font:700 16px/1.4 var(--os-font); letter-spacing:.02em; white-space:normal; max-width:100%; }
+  .portal .verification-status.status-verified { color:var(--os-success); background:#10352f; border:1px solid #286e5d; }
+  .portal .verification-status:is(.status-suspended,.status-notfound) { color:var(--os-danger); background:#3a1e2a; border:1px solid #854052; }
+  .portal .placeholder-message h2 { color:var(--os-ink); font-size:21px; margin-bottom:10px; }
+  .portal :is(.info-item,.emp-card,.features-panel) { background:var(--os-raised); border-color:var(--os-line); border-radius:10px; }
+  .portal .info-grid { gap:10px; }
+  .portal-upload-photo .photo-preview-box { border-color:var(--os-edge); border-radius:14px; max-width:100%; background:var(--os-canvas); }
+  .portal-upload-photo .brand-badge { font-size:12px; background:var(--os-raised); border:1px solid var(--os-line); }
+  .portal-upload-photo .emp-row { flex-wrap:wrap; gap:8px; overflow-wrap:anywhere; }
+  .portal-offline :is(.pulse-indicator,.dot) { animation:none; }
+  .portal-offline .actions { flex-wrap:wrap; }
+  .portal-offline .offline-container::before,.portal-offline .pulse-indicator::before { display:none; }
+  @media (max-width:480px) {
+    .portal .info-grid { grid-template-columns:minmax(0,1fr); }
+    .portal-register .form-grid { grid-template-columns:minmax(0,1fr); }
+    .portal-register .photo-actions > button { flex:1 1 100%; }
+    .portal-offline .actions > * { width:100%; }
+  }
+}
