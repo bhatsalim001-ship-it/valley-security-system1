@@ -42,3 +42,7 @@ Calculated using relative sRGB luminance and (lighter + .05) / (darker + .05). A
 - Use native controls where possible. Preserve role gates, disabled states, required input flags, skip links and status announcements. Selection for a batch stays independent of keyboard preview. Target 44 px for coarse interactions. Toast and modal text should wrap. Use 120–160 ms color or opacity transitions, never scale modal controls on entry. Preserve reduced motion and forced color focus outlines.
 - Do not add authentication exceptions for styling. All public screens load the shared stylesheet. Admin-specific styles load only via a screen link. Keep any new skin selectors outside card render trees, letterhead, QR code and UICE positioning. Update versioned asset URLs when their contents change.
 - For output specifics use the executable implementation. The PDF standard is 85.60 × 53.98 mm, legacy browser print uses 86 × 54 mm, and the high-resolution 300 DPI raster target is 1011 × 638 px, or rotated. These paths must be checked separately. Preserve the historic master document as context.
+
+## Record printing
+
+In public/styles.css, record-print-active suppresses non-record views, staff selectors and preview headings. Keep the official fields and signature footer intact. Card preview tools use hidden visibility in print to preserve artwork layout. Verify with tests/omega4-record-print.js after changing preview wrappers. A passing PDF comparison does not resolve the legacy back barcode warning documented in [regression evidence](REGRESSION_REPORT.md).

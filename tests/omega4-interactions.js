@@ -44,7 +44,13 @@ async function run(){
     await page.fill('#global-search','');
     await page.setViewportSize({width:1440,height:900});
     await page.click('[data-view=dashboard]');
-    await page.press('#stat-card-active','Enter');
+    // A hash change is asynchronous. Confirm the target is on screen and focused
+    // so Enter cannot land on the previous view's navigation link.
+    await visible('#view-dashboard');
+    await visible('#stat-card-active');
+    await page.focus('#stat-card-active');
+    await focused('#stat-card-active');
+    await page.keyboard.press('Enter');
     await visible('#view-employees');
     await focused('#emp-filter-search');
     assert.equal(await page.inputValue('#emp-filter-status'),'Active');
@@ -70,9 +76,15 @@ async function run(){
     }
     console.log('Standard HTML preview width and height across five widths',original);
     await page.click('[data-view=emp-record]');
-    await page.press('#rec-employees-list-box .id-checklist-item-info','Enter');
+    await visible('#view-emp-record');
+    await visible('#rec-employees-list-box .id-checklist-item-info');
+    await page.focus('#rec-employees-list-box .id-checklist-item-info');
+    await focused('#rec-employees-list-box .id-checklist-item-info');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>document.getElementById('rec-name').textContent==='Sam Example');
     await focused('#rec-employees-list-box .id-checklist-item-info');
     await page.click('[data-view=reports]');
+    await visible('#view-reports');
     await page.selectOption('#rep-type','active');
     await page.click('.reports-btn-compile');
     await visible('.reports-preview-card');
