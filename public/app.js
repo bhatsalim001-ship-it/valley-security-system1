@@ -744,7 +744,10 @@ function switchToView(targetView) {
 
     // Toggle sidebar active highlights
     navItems.forEach(n => {
-        if (n.getAttribute('data-view') === targetView) {
+        const active = n.getAttribute('data-view') === targetView;
+        if (active) n.setAttribute('aria-current', 'page');
+        else n.removeAttribute('aria-current');
+        if (active) {
             n.classList.add('active');
         } else {
             n.classList.remove('active');
@@ -888,7 +891,8 @@ function updateHeaderTitles(view) {
     const titles = {
         dashboard: { main: "Dashboard Overview", sub: "Valley Security operations control center." },
         employees: { main: "Employee Directory", sub: "Manage active and suspended security guards." },
-        deployments: { main: "Tender Deployments & Candidate Onboarding", sub: "Generate onboarding links, track guard intake progress live, and bulk-approve personnel." },
+        deployments: { main: "Deployments", sub: "Manage projects and candidate onboarding." },
+        "emp-registration": { main: "Employee details", sub: "Registration and employment records." },
         "id-cards": { main: "ID Badge Generator", sub: "Design, review, and print security clearance ID badges." },
         templates: { main: "ID Card Templates", sub: "Create, customize, and manage security ID layout configurations." },
         "emp-record": { main: "Employee Record - Letterhead", sub: "Print employee records on company letterhead with photo for office files." },
@@ -7761,6 +7765,21 @@ function setupEventHandlers() {
     
     // global search input
     document.getElementById('global-search').addEventListener('input', handleGlobalSearchInput);
+    const search = document.getElementById('global-search');
+    const matches = document.getElementById('search-results-dropdown');
+    search.closest('.search-bar-wrapper').addEventListener('keydown', (event) => {
+        if (matches.classList.contains('hidden')) return;
+        if (event.key === 'Escape') {
+            matches.classList.add('hidden');
+            search.focus();
+        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            const buttons = [...matches.querySelectorAll('button')];
+            if (!buttons.length) return;
+            event.preventDefault();
+            const next = buttons.indexOf(event.target) + (event.key === 'ArrowDown' ? 1 : -1);
+            (buttons[next] || search).focus();
+        }
+    });
 
     // === DEVELOPER PROFILE MODAL HANDLERS ===
     const developerModal = document.getElementById('developer-modal');
@@ -7813,10 +7832,10 @@ async function handleGlobalSearchInput() {
         dropdown.innerHTML = '<div class="search-dropdown-item text-muted">No guards match details.</div>';
     } else {
         dropdown.innerHTML = matches.map(emp => `
-            <div class="search-dropdown-item cursor-pointer" data-id="${escapeHtml(emp.id || '')}">
+            <button type="button" class="search-dropdown-item cursor-pointer" data-id="${escapeHtml(emp.id || '')}">
                 <span class="search-dropdown-name">${escapeHtml(toTitleCase(emp.name || emp.fullName || emp.id || 'Unnamed'))} (${escapeHtml(emp.id || '')})</span>
                 <span class="search-dropdown-meta">${escapeHtml(toTitleCase(emp.designation || 'Security Staff'))} • Status: ${escapeHtml(emp.status || 'Active')}</span>
-            </div>
+            </button>
         `).join('');
 
         // Wire selections inside dropdown
@@ -21566,13 +21585,29 @@ function setupMobileSidebar() {
         sidebar.classList.add('open');
         overlay.classList.add('active');
         toggleBtn.setAttribute('aria-expanded', 'true');
+        sidebar.querySelector('.nav-item.active, .nav-item[aria-current="page"]')?.focus();
+        if (!sidebar.contains(document.activeElement)) document.getElementById('close-navigation')?.focus();
     };
 
     const closeSidebar = () => {
         sidebar.classList.remove('open');
         overlay.classList.remove('active');
         toggleBtn.setAttribute('aria-expanded', 'false');
+        if (sidebar.contains(document.activeElement)) toggleBtn.focus();
     };
+
+    document.getElementById('close-navigation')?.addEventListener('click', closeSidebar);
+    const narrow = window.matchMedia('(max-width: 1023px)');
+    narrow.addEventListener('change', closeSidebar);
+    sidebar.addEventListener('keydown', (e) => {
+        if (e.key !== 'Tab' || !narrow.matches || !sidebar.classList.contains('open')) return;
+        const links = [...sidebar.querySelectorAll('a[href],button:not(:disabled)')].filter(el => el.getClientRects().length);
+        const first = links[0], last = links.at(-1);
+        if ((e.shiftKey && e.target === first) || (!e.shiftKey && e.target === last)) {
+            e.preventDefault();
+            (e.shiftKey ? last : first).focus();
+        }
+    });
 
     toggleBtn.addEventListener('click', () => {
         if (sidebar.classList.contains('open')) {

@@ -86,12 +86,12 @@
 <body class="console">
     <a class="skip" href="#workspace" onclick="event.preventDefault();document.getElementById('workspace').focus()">Skip to main content</a>
     <!-- Accessibility Skip Link (WCAG 2.1 AA 2.4.1) -->
-    <a href="#view-viewport" class="skip-to-content">Skip to main content</a>
+    <a href="#view-viewport" class="skip-to-content" onclick="event.preventDefault();document.getElementById('view-viewport').focus()">Skip to current view</a>
 
     <!-- Main App Container -->
     <div class="app-container">
         <!-- Sidebar Navigation -->
-        <aside class="sidebar">
+        <aside class="sidebar" id="workspace-navigation" aria-label="Workspace navigation">
             <div class="brand">
                 <div class="brand-logo">
                     <img class="w-full h-full object-cover" width="40" height="40" style="width: 100%; height: 100%; object-fit: cover;" src="/favicon.png" alt="Valley Security Badge Logo"/>
@@ -100,9 +100,10 @@
                     <span class="agency-title" id="sidebar-name-short">VALLEY</span>
                     <span class="agency-subtitle" id="sidebar-name-sub">SECURITY AGENCY</span>
                 </div>
+                <button type="button" id="close-navigation" aria-label="Close navigation"><i data-lucide="x"></i></button>
             </div>
-            
-            <nav class="nav-menu">
+
+            <nav class="nav-menu" aria-label="Main navigation">
                 <a href="#dashboard" class="nav-item active" data-view="dashboard">
                     <i data-lucide="layout-dashboard"></i>
                     <span>Dashboard</span>
@@ -173,16 +174,16 @@
             <!-- Header -->
             <header class="main-header">
                 <div class="header-left">
-                    <button type="button" id="btn-sidebar-toggle" class="sidebar-toggle-btn" aria-label="Toggle sidebar menu" aria-expanded="false">
+                    <button type="button" id="btn-sidebar-toggle" aria-controls="workspace-navigation" class="sidebar-toggle-btn" aria-label="Toggle sidebar menu" aria-expanded="false">
                         <i data-lucide="menu"></i>
                     </button>
-                    <h1 id="page-title">Dashboard Overview</h1>
+                    <h1 id="page-title" aria-live="polite">Dashboard Overview</h1>
                     <p id="page-subtitle" class="text-muted">Loading...</p>
                 </div>
                 <div class="search-bar-wrapper">
                     <i data-lucide="search" class="search-icon"></i>
-                    <input type="text" id="global-search" placeholder="Search task, employee, ID..." autocomplete="off" spellcheck="false" aria-label="Global search">
-                    <span class="search-shortcut">Ctrl F</span>
+                    <input type="text" id="global-search" placeholder="Search employees by name or ID" autocomplete="off" spellcheck="false" aria-label="Global search">
+                    <span class="search-shortcut" hidden>Ctrl F</span>
                     <div id="search-results-dropdown" class="search-dropdown hidden"></div>
                 </div>
                 <div class="header-right" style="position: relative;">
@@ -199,7 +200,7 @@
                         </div>
                         <div id="notifications-popover-body" class="notifications-popover-body"></div>
                     </div>
-                    <div class="admin-profile">
+                    <div class="admin-profile" hidden>
                         <div class="admin-details">
                             <span class="admin-name">HR Manager</span>
                             <span class="admin-role">Super Admin</span>
@@ -224,7 +225,7 @@
             </header>
 
             <!-- Views Containers -->
-            <div class="view-viewport" id="view-viewport">
+            <div class="view-viewport" id="view-viewport" tabindex="-1">
 
                 <!-- 1. DASHBOARD VIEW -->
                 <section id="view-dashboard" class="app-view">
@@ -4969,6 +4970,6 @@
     <div id="printable-id-bulk" class="hidden"></div>
 
     <!-- Script Entrypoint -->
-    <script defer src="app.js?v=30.0"></script>
+    <script defer src="app.js?v=31.0"></script>
 </body>
 </html>
