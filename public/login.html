@@ -469,11 +469,23 @@
             }
         }
     </style>
-    <link rel="stylesheet" href="/accessibility.css?v=1">
+    <link rel="stylesheet" href="/accessibility.css?v=4">
 </head>
-<body>
+<body class="portal portal-login">
 
     <main class="login-container" role="main">
+        <div class="login-header">
+            <div class="logo-section">
+                <div class="logo-avatar-wrap">
+                    <img src="/favicon.png" alt="Valley Security Logo" class="logo-avatar-img" onerror="this.style.display='none'; document.getElementById('login-logo-letter').style.display='flex';">
+                    <div id="login-logo-letter" class="logo-letter-fallback">V</div>
+                </div>
+                <div class="agency-name" id="login-firm-short">VALLEY SECURITY</div>
+            </div>
+            <h1 class="login-title">Administrator sign in</h1>
+            <p class="login-subtitle" id="login-firm-full">Valley Security Service Agency</p>
+        </div>
+
         <!-- Private Portal Security Warning -->
         <div class="security-banner">
             <div class="security-banner-icon">
@@ -485,24 +497,12 @@
             </div>
         </div>
 
-        <div class="login-header">
-            <div class="logo-section">
-                <div class="logo-avatar-wrap">
-                    <img src="/favicon.png" alt="Valley Security Logo" class="logo-avatar-img" onerror="this.style.display='none'; document.getElementById('login-logo-letter').style.display='flex';">
-                    <div id="login-logo-letter" class="logo-letter-fallback">V</div>
-                </div>
-                <div class="agency-name" id="login-firm-short">VALLEY SECURITY</div>
-            </div>
-            <h1 class="login-title">Admin Sign In</h1>
-            <p class="login-subtitle" id="login-firm-full">Valley Security Service Agency</p>
-        </div>
-
         <div id="error-msg" class="error-message" role="alert" aria-live="assertive"></div>
         <div id="success-msg" class="success-message" role="status" aria-live="polite"></div>
 
         <form id="login-form">
             <div class="form-group">
-                <label for="email">Admin Email Address</label>
+                <label for="email">Work email</label>
                 <div class="input-wrapper">
                     <span class="input-icon">
                         <i data-lucide="mail" style="width: 17px; height: 17px;"></i>
@@ -510,7 +510,7 @@
                     <input 
                         type="email" 
                         id="email" 
-                        placeholder="Work email address"
+                        placeholder="Enter your email"
                         required
                         autocomplete="email"
                     >
@@ -535,7 +535,7 @@
 
             <button type="submit" class="login-button" >
                 <div class="button-content">
-                    <span>Authenticate</span>
+                    <span>Sign in</span>
                     <i data-lucide="arrow-right" style="width: 16px; height: 16px;"></i>
                     <div class="loading-spinner" id="spinner"></div>
                 </div>

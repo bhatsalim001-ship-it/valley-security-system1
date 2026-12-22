@@ -79,18 +79,19 @@
     <script defer src="/assets/lucide.min.js" crossorigin="anonymous"></script>
     <script defer src="/assets/qrious.min.js" crossorigin="anonymous"></script>
     <script defer src="portrait-studio.js?v=1.1"></script>
-    <link rel="stylesheet" href="styles.css?v=23.0">
-    <link rel="stylesheet" href="/accessibility.css?v=1">
+    <link rel="stylesheet" href="styles.css?v=27.0">
+    <link rel="stylesheet" href="/accessibility.css?v=4">
+    <link rel="stylesheet" href="/obsidian.css?v=5" media="screen">
 </head>
-<body>
+<body class="console">
     <a class="skip" href="#workspace" onclick="event.preventDefault();document.getElementById('workspace').focus()">Skip to main content</a>
     <!-- Accessibility Skip Link (WCAG 2.1 AA 2.4.1) -->
-    <a href="#view-viewport" class="skip-to-content">Skip to main content</a>
+    <a href="#view-viewport" class="skip-to-content" onclick="event.preventDefault();document.getElementById('view-viewport').focus()">Skip to current view</a>
 
     <!-- Main App Container -->
     <div class="app-container">
         <!-- Sidebar Navigation -->
-        <aside class="sidebar">
+        <aside class="sidebar" id="workspace-navigation" aria-label="Workspace navigation">
             <div class="brand">
                 <div class="brand-logo">
                     <img class="w-full h-full object-cover" width="40" height="40" style="width: 100%; height: 100%; object-fit: cover;" src="/favicon.png" alt="Valley Security Badge Logo"/>
@@ -99,9 +100,10 @@
                     <span class="agency-title" id="sidebar-name-short">VALLEY</span>
                     <span class="agency-subtitle" id="sidebar-name-sub">SECURITY AGENCY</span>
                 </div>
+                <button type="button" id="close-navigation" aria-label="Close navigation"><i data-lucide="x"></i></button>
             </div>
-            
-            <nav class="nav-menu">
+
+            <nav class="nav-menu" aria-label="Main navigation">
                 <a href="#dashboard" class="nav-item active" data-view="dashboard">
                     <i data-lucide="layout-dashboard"></i>
                     <span>Dashboard</span>
@@ -172,16 +174,16 @@
             <!-- Header -->
             <header class="main-header">
                 <div class="header-left">
-                    <button type="button" id="btn-sidebar-toggle" class="sidebar-toggle-btn" aria-label="Toggle sidebar menu" aria-expanded="false">
+                    <button type="button" id="btn-sidebar-toggle" aria-controls="workspace-navigation" class="sidebar-toggle-btn" aria-label="Toggle sidebar menu" aria-expanded="false">
                         <i data-lucide="menu"></i>
                     </button>
-                    <h1 id="page-title">Dashboard Overview</h1>
+                    <h1 id="page-title" aria-live="polite">Dashboard Overview</h1>
                     <p id="page-subtitle" class="text-muted">Loading...</p>
                 </div>
                 <div class="search-bar-wrapper">
                     <i data-lucide="search" class="search-icon"></i>
-                    <input type="text" id="global-search" placeholder="Search task, employee, ID..." autocomplete="off" spellcheck="false" aria-label="Global search">
-                    <span class="search-shortcut">Ctrl F</span>
+                    <input type="text" id="global-search" placeholder="Search employees by name or ID" autocomplete="off" spellcheck="false" aria-label="Global search">
+                    <span class="search-shortcut" hidden>Ctrl F</span>
                     <div id="search-results-dropdown" class="search-dropdown hidden"></div>
                 </div>
                 <div class="header-right" style="position: relative;">
@@ -198,7 +200,7 @@
                         </div>
                         <div id="notifications-popover-body" class="notifications-popover-body"></div>
                     </div>
-                    <div class="admin-profile">
+                    <div class="admin-profile" hidden>
                         <div class="admin-details">
                             <span class="admin-name">HR Manager</span>
                             <span class="admin-role">Super Admin</span>
@@ -223,7 +225,7 @@
             </header>
 
             <!-- Views Containers -->
-            <div class="view-viewport" id="view-viewport">
+            <div class="view-viewport" id="view-viewport" tabindex="-1">
 
                 <!-- 1. DASHBOARD VIEW -->
                 <section id="view-dashboard" class="app-view">
@@ -231,7 +233,7 @@
                     <div id="pending-approval-alert" class="pending-alert-banner hidden">
                         <div class="pending-alert-content">
                             <i data-lucide="alert-circle" class="pending-alert-icon"></i>
-                            <span id="pending-approval-alert-text">You have 0 pending employee registrations awaiting review.</span>
+                            <span id="pending-approval-alert-text" role="status">You have 0 pending employee registrations awaiting review.</span>
                         </div>
                         <button class="btn btn-xs pending-alert-btn" onclick="showPendingApprovals()">Review Submissions</button>
                     </div>
@@ -256,44 +258,44 @@
 
                     <!-- Stats Grid -->
                     <div class="stats-grid">
-                        <div class="stat-card" id="stat-card-total">
+                        <div class="stat-card" role="button" tabindex="0" id="stat-card-total">
                             <div class="stat-card-header">
                                 <span class="stat-card-label">Total Guards</span>
                                 <span class="stat-card-action"><i data-lucide="arrow-up-right"></i></span>
                             </div>
                             <div class="stat-card-body">
                                 <span class="stat-card-value" id="stat-total-employees">0</span>
-                                <span class="stat-card-trend"><span class="badge-trend badge-trend-neutral">Active Base</span></span>
+                                <span class="stat-card-trend"><span class="badge-trend badge-trend-neutral">Directory</span></span>
                             </div>
                         </div>
-                        <div class="stat-card" id="stat-card-active">
+                        <div class="stat-card" role="button" tabindex="0" id="stat-card-active">
                             <div class="stat-card-header">
                                 <span class="stat-card-label">Active Guards</span>
                                 <span class="stat-card-action"><i data-lucide="arrow-up-right"></i></span>
                             </div>
                             <div class="stat-card-body">
                                 <span class="stat-card-value" id="stat-active-employees">0</span>
-                                <span class="stat-card-trend"><span class="badge-trend badge-trend-active">On Duty</span></span>
+                                <span class="stat-card-trend"><span class="badge-trend badge-trend-active">Active</span></span>
                             </div>
                         </div>
-                        <div class="stat-card" id="stat-card-expirations">
+                        <div class="stat-card" role="button" tabindex="0" id="stat-card-expirations">
                             <div class="stat-card-header">
                                 <span class="stat-card-label">ID Expirations</span>
                                 <span class="stat-card-action"><i data-lucide="arrow-up-right"></i></span>
                             </div>
                             <div class="stat-card-body">
                                 <span class="stat-card-value stat-value-danger" id="stat-expired-ids">0</span>
-                                <span class="stat-card-trend"><span class="badge-trend badge-trend-danger">Action Req</span></span>
+                                <span class="stat-card-trend"><span class="badge-trend badge-trend-danger">Review</span></span>
                             </div>
                         </div>
-                        <div class="stat-card" id="stat-card-rate">
+                        <div class="stat-card" role="button" tabindex="0" id="stat-card-rate">
                             <div class="stat-card-header">
                                 <span class="stat-card-label">Active Rate</span>
                                 <span class="stat-card-action"><i data-lucide="arrow-up-right"></i></span>
                             </div>
                             <div class="stat-card-body">
                                 <span class="stat-card-value" id="stat-active-rate">0%</span>
-                                <span class="stat-card-trend"><span class="badge-trend badge-trend-active">Optimal</span></span>
+                                <span class="stat-card-trend"><span class="badge-trend badge-trend-active">Active share</span></span>
                             </div>
                         </div>
                     </div>
@@ -680,7 +682,7 @@
 
                     <!-- Server-Side Pagination Bar -->
                     <div id="employees-pagination-bar" class="dashboard-card" style="margin-top: 16px; padding: 12px 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
-                        <div id="dir-page-summary" style="font-size: 13px; color: var(--vs-text-secondary, #cbd5e1); font-family: var(--vs-font-mono, monospace);">
+                        <div id="dir-page-summary" role="status" style="font-size: 13px; color: var(--vs-text-secondary, #cbd5e1); font-family: var(--vs-font-mono, monospace);">
                             Showing 0 of 0 employees
                         </div>
                         <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
@@ -773,7 +775,7 @@
                     <!-- Search & Filter Controls for Projects -->
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; gap: 12px;">
                         <div style="display: flex; gap: 10px; align-items: center; flex: 1; min-width: 280px; max-width: 480px;">
-                            <input type="text" id="deployments-search-input" placeholder="Search tenders by project name, client, or location..." oninput="filterDeploymentProjects()" style="width: 100%; padding: 10px 14px; border-radius: 10px; background: var(--vs-surface-1); border: 1px solid var(--vs-border-subtle); color: var(--vs-text-primary); font-size: 13px;">
+                            <input type="text" id="deployments-search-input" aria-label="Search by project name, client or location" placeholder="Search tenders by project name, client, or location..." oninput="filterDeploymentProjects()" style="width: 100%; padding: 10px 14px; border-radius: 10px; background: var(--vs-surface-1); border: 1px solid var(--vs-border-subtle); color: var(--vs-text-primary); font-size: 13px;">
                         </div>
                         <div style="display: flex; gap: 8px; align-items: center;">
                             <select id="deployments-status-filter" aria-label="Filter deployments by status" onchange="filterDeploymentProjects()" style="padding: 10px 14px; border-radius: 10px; background: var(--vs-surface-1); border: 1px solid var(--vs-border-subtle); color: var(--vs-text-primary); font-size: 13px;">
@@ -1261,7 +1263,7 @@
                                 </div>
 
                                 <label class="studio-label" style="display: block; margin-bottom: 8px;">Select Guards for Printing / Batch Download</label>
-                                <div class="id-employee-checklist" id="id-employees-list-box">
+                                <div class="id-employee-checklist" id="id-employees-list-box" role="region" aria-label="Employees for batch printing">
                                     <!-- Populated dynamically via JS -->
                                 </div>
 
@@ -1340,7 +1342,7 @@
                                     <button type="button" class="btn btn-outline" id="btn-single-preview-duplex" data-surface="duplex" style="min-height: 44px;">Both Sides</button>
                                 </div>
                             </div>
-                            <div class="card-body studio-canvas-stage">
+                            <div class="card-body studio-canvas-stage" tabindex="0" role="region" aria-label="ID preview at print size">
                                 <div class="printable-id-card" id="printable-id-single">
                                 <div class="id-card-portrait">
                                     <!-- Header: Logo and Agency Details -->
@@ -3020,7 +3022,7 @@
                                         <select id="tpl-preview-emp-select" class="form-control studio-preview-select"></select>
                                     </div>
                                 </div>
-                                <div class="card-body studio-canvas-stage">
+                                <div class="card-body studio-canvas-stage" tabindex="0" role="region" aria-label="ID preview at print size">
                                     <div id="live-tpl-preview-container" class="studio-live-preview-container">
                                         <!-- Rendered dynamically -->
                                     </div>
@@ -3071,7 +3073,7 @@
                                 </div>
 
                                 <label class="record-checklist-label">Guard Profiles</label>
-                                <div class="id-employee-checklist record-checklist-box" id="rec-employees-list-box">
+                                <div class="id-employee-checklist record-checklist-box" id="rec-employees-list-box" tabindex="0" role="region" aria-label="Employee record selection">
                                     <!-- Populated dynamically via JS -->
                                 </div>
 
@@ -3096,7 +3098,7 @@
                                     </h3>
                                     <span class="badge badge-info" style="font-size: 11px;">A4 Official Format</span>
                                 </div>
-                                <div class="record-preview-stage">
+                                <div class="record-preview-stage" tabindex="0" role="region" aria-label="Employee record preview">
                                     <div class="printable-letterhead" id="printable-letterhead">
                                         <!-- Physical style form container -->
                                         <div class="printed-registration-form">
@@ -4968,6 +4970,6 @@
     <div id="printable-id-bulk" class="hidden"></div>
 
     <!-- Script Entrypoint -->
-    <script defer src="app.js?v=30.0"></script>
+    <script defer src="app.js?v=33.0"></script>
 </body>
 </html>

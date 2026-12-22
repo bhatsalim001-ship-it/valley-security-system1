@@ -1,0 +1,140 @@
+{
+  "geometry": {
+    "front-screen": [
+      [
+        "card",
+        500,
+        320
+      ],
+      [
+        "qr-canvas",
+        54,
+        54
+      ],
+      [
+        "",
+        116,
+        24
+      ]
+    ],
+    "front-print": [
+      [
+        "card",
+        325.031,
+        204.094
+      ],
+      [
+        "qr-canvas",
+        49.125,
+        49.125
+      ],
+      [
+        "",
+        116,
+        24
+      ]
+    ],
+    "back-screen": [
+      [
+        "card",
+        500,
+        320
+      ],
+      [
+        "barcode-canvas",
+        158,
+        36
+      ]
+    ],
+    "back-print": [
+      [
+        "card",
+        325.031,
+        204.094
+      ],
+      [
+        "barcode-canvas",
+        0,
+        36
+      ]
+    ],
+    "duplex-screen": [
+      [
+        "card",
+        500,
+        320
+      ],
+      [
+        "qr-canvas",
+        54,
+        54
+      ],
+      [
+        "",
+        116,
+        24
+      ],
+      [
+        "card",
+        500,
+        320
+      ],
+      [
+        "barcode-canvas",
+        158,
+        36
+      ]
+    ],
+    "duplex-print": [
+      [
+        "card",
+        325.031,
+        204.094
+      ],
+      [
+        "qr-canvas",
+        49.125,
+        49.125
+      ],
+      [
+        "",
+        116,
+        24
+      ],
+      [
+        "card",
+        325.031,
+        204.094
+      ],
+      [
+        "barcode-canvas",
+        0,
+        36
+      ]
+    ],
+    "recordPrint": [
+      1016,
+      1034
+    ]
+  },
+  "recordScreen": [
+    692,
+    1249
+  ],
+  "warnings": [
+    {
+      "media": "print",
+      "side": "back",
+      "name": "barcode-canvas",
+      "w": 0,
+      "h": 36
+    },
+    {
+      "media": "print",
+      "side": "duplex",
+      "name": "barcode-canvas",
+      "w": 0,
+      "h": 36
+    }
+  ]
+}

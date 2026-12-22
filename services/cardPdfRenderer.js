@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const PDFDocument = require('pdfkit');
 const QRCode = require('qrcode');
+const JsBarcode = require('jsbarcode');
 const templatesLib = require('../lib/templates');
 
 const LOCAL_IMG_CACHE = new Map();
@@ -216,32 +217,34 @@ function drawVectorBarcode(doc, value, box, opts = {}) {
   const fg = parseHexColor(opts.lineColor, '#0f172a');
   const showLabel = opts.showLabel !== false;
   const labelH = showLabel ? Math.min(10, box.height * 0.28) : 0;
-  const padX = Math.max(2, box.width * 0.05);
-  const padY = 2;
-  const barAreaW = box.width - padX * 2;
-  const barAreaH = Math.max(6, box.height - labelH - padY * 2);
+  const padY = Math.min(2, (box.height - labelH) * 0.2);
+  const barAreaH = box.height - labelH - padY * 2;
+
+  // The object renderer returns the same modules as the browser canvas,
+  // including start, checksum and stop patterns. Keep the PDF fully vector.
+  const format = String(opts.format || 'CODE128').toUpperCase();
+  if (!['CODE128', 'CODE39', 'EAN13'].includes(format)) {
+    throw new Error('Unsupported card barcode format');
+  }
+  const output = {};
+  try {
+    JsBarcode(output, text, { format, displayValue: false, margin: 0 });
+  } catch {
+    // JsBarcode's exception can contain the raw employee data.
+    throw new Error(`Invalid card barcode value for ${format}`);
+  }
+  const modules = output.encodings.map(part => part.data).join('');
+  const quiet = format === 'EAN13' ? 11 : 10;
+  const unit = box.width / (modules.length + 2 * quiet);
 
   doc.save();
   doc.rect(box.x, box.y, box.width, box.height).fill(bg);
-
-  // Deterministic bit sequence encoding value for visual barcode parity
-  const bits = [];
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
-    for (let b = 6; b >= 0; b--) {
-      bits.push((code >> b) & 1);
-    }
-    bits.push(0);
+  // Draw contiguous bars as one path. Rounding individual modules or imposing
+  // a minimum stroke width can merge adjacent bars on small cards.
+  for (const run of modules.matchAll(/1+/g)) {
+    doc.rect(box.x + (quiet + run.index) * unit, box.y + padY, run[0].length * unit, barAreaH);
   }
-  const barCount = Math.max(24, bits.length);
-  const barW = barAreaW / barCount;
-  doc.fillColor(fg);
-  for (let i = 0; i < barCount; i++) {
-    const bit = bits[i % bits.length];
-    if (bit || i === 0 || i === 2 || i === barCount - 1 || i === barCount - 3) {
-      doc.rect(box.x + padX + i * barW, box.y + padY, Math.max(0.5, barW * 0.72), barAreaH).fill();
-    }
-  }
+  doc.fill(fg);
 
   if (showLabel) {
     doc.font('Courier-Bold').fontSize(Math.max(5.5, labelH * 0.85)).fillColor(fg);
@@ -1328,6 +1331,7 @@ async function renderCardFace(doc, {
       case 'barcode': {
         const codeVal = resolveCardTokens(p.value || '{{emp_id}}', emp, validityYears, issueDate) || (emp.id || 'VSA-0000');
         drawVectorBarcode(doc, codeVal, box, {
+          format: p.format,
           background: p.background || '#ffffff',
           lineColor: p.lineColor || '#0f172a',
           showLabel: p.showLabel !== false

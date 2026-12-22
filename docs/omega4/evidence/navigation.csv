@@ -1,0 +1,15 @@
+screen,reference1ms,reference2ms,reference3ms,revised1ms,revised2ms,revised3ms,referenceMedianMs,revisedMedianMs
+register,542,459,371,225,249,203,459,225
+verification,138,137,115,104,104,122,137,104
+upload-photo,89,105,103,72,106,87,103,87
+offline,106,72,80,89,89,67,80,89
+login,134,92,106,105,88,106,106,105
+dashboard,429,406,387,345,328,461,406,345
+employees,67,69,69,66,71,70,69,70
+deployments,53,38,40,55,38,40,40,40
+emp-registration,88,59,54,52,56,73,59,56
+id-cards,173,199,154,155,150,206,173,155
+templates,138,139,206,139,142,148,139,142
+emp-record,55,55,56,55,72,71,55,71
+reports,88,88,70,71,106,88,88,88
+settings,77,71,70,56,71,72,71,71

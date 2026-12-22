@@ -386,6 +386,11 @@
         }
 
         /* Camera Modal Overlay */
+        /* Keep dismissed controls out of the tab order and accessibility tree. */
+        .camera-overlay:not(.active), .cropper-overlay:not(.active) {
+            display: none;
+        }
+
         .camera-overlay {
             position: fixed;
             top: 0;
@@ -1263,9 +1268,9 @@
             }
         }
     </style>
-    <link rel="stylesheet" href="/accessibility.css?v=1">
+    <link rel="stylesheet" href="/accessibility.css?v=4">
 </head>
-<body>
+<body class="portal portal-register">
     <div class="ambient-glow">
         <div class="glow-orb orb-1"></div>
         <div class="glow-orb orb-2"></div>
@@ -1483,7 +1488,7 @@
     </main>
 
     <!-- CAMERA SCREEN VIEW -->
-    <div class="camera-overlay" id="camera-modal">
+    <div class="camera-overlay" id="camera-modal" role="dialog" aria-modal="true" aria-label="Take a portrait">
         <div class="camera-container">
             <div style="display:flex; align-items:center; justify-content:space-between; width:100%;">
                 <h3 style="font-family: 'Plus Jakarta Sans', sans-serif; font-size: 18px; font-weight: 700; color: #fff;">Position face in oval frame</h3>
@@ -1514,7 +1519,7 @@
     </div>
 
     <!-- SUCCESS STATE PANEL -->
-    <div class="form-container view-state" id="view-success-panel">
+    <div class="form-container view-state" role="status" id="view-success-panel">
         <div class="state-icon success">
             <i data-lucide="check-circle-2" style="width: 36px; height: 36px;"></i>
         </div>
@@ -2333,6 +2338,39 @@
         }
 
         setupCropperControls();
+
+        // The camera and cropper already own teardown and media cleanup.
+        // Camera capture opens the cropper in the same turn. Keep the original
+        // form control until both dialogs are closed.
+        let portraitOpener;
+        for (const [id, cancel] of [['camera-modal', '.btn-camera-cancel'], ['cropper-modal', '#btn-cancel-cropper']]) {
+            const dialog = document.getElementById(id);
+            const active = () => dialog.classList.contains('active');
+            new MutationObserver(() => {
+                if (active()) {
+                    portraitOpener ??= document.activeElement;
+                    dialog.querySelector(cancel).focus();
+                } else if (portraitOpener && !document.querySelector('.camera-overlay.active,.cropper-overlay.active')) {
+                    portraitOpener.focus();
+                    portraitOpener = null;
+                }
+            }).observe(dialog, {attributes:true, attributeFilter:['class']});
+            dialog.addEventListener('keydown', event => {
+                if (!active()) return;
+                if (event.key === 'Escape') {
+                    event.preventDefault();
+                    dialog.querySelector(cancel).click();
+                }
+                if (event.key !== 'Tab') return;
+                const items = [...dialog.querySelectorAll('button:enabled,input:enabled,select:enabled,[tabindex="0"]')]
+                    .filter(el => el.getClientRects().length);
+                const first = items[0], last = items[items.length - 1];
+                if ((event.shiftKey && event.target === first) || (!event.shiftKey && event.target === last)) {
+                    event.preventDefault();
+                    (event.shiftKey ? last : first).focus();
+                }
+            });
+        }
 
         let currentFacingMode = 'user'; // 'user' for guard selfie, 'environment' for supervisor taking photo
 

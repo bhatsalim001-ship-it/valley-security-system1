@@ -744,7 +744,10 @@ function switchToView(targetView) {
 
     // Toggle sidebar active highlights
     navItems.forEach(n => {
-        if (n.getAttribute('data-view') === targetView) {
+        const active = n.getAttribute('data-view') === targetView;
+        if (active) n.setAttribute('aria-current', 'page');
+        else n.removeAttribute('aria-current');
+        if (active) {
             n.classList.add('active');
         } else {
             n.classList.remove('active');
@@ -828,7 +831,12 @@ function initSpaRouter() {
         item.addEventListener('click', (e) => {
             e.preventDefault();
             const targetView = item.getAttribute('data-view');
-            window.location.hash = targetView;
+            // Metric shortcuts can switch views while the URL still points to the dashboard.
+            if (window.location.hash === '#' + targetView && !item.classList.contains('active')) {
+                handleHashRoute();
+            } else {
+                window.location.hash = targetView;
+            }
         });
     });
 
@@ -888,7 +896,8 @@ function updateHeaderTitles(view) {
     const titles = {
         dashboard: { main: "Dashboard Overview", sub: "Valley Security operations control center." },
         employees: { main: "Employee Directory", sub: "Manage active and suspended security guards." },
-        deployments: { main: "Tender Deployments & Candidate Onboarding", sub: "Generate onboarding links, track guard intake progress live, and bulk-approve personnel." },
+        deployments: { main: "Deployments", sub: "Manage projects and candidate onboarding." },
+        "emp-registration": { main: "Employee details", sub: "Registration and employment records." },
         "id-cards": { main: "ID Badge Generator", sub: "Design, review, and print security clearance ID badges." },
         templates: { main: "ID Card Templates", sub: "Create, customize, and manage security ID layout configurations." },
         "emp-record": { main: "Employee Record - Letterhead", sub: "Print employee records on company letterhead with photo for office files." },
@@ -1897,7 +1906,7 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
 
             card.innerHTML = `
                 <div class="directory-card-select">
-                    <input type="checkbox" class="directory-select-item" data-id="${escapeHtml(emp.id)}" ${isChecked}>
+                    <input type="checkbox" class="directory-select-item" aria-label="Select ${escapeHtml(emp.name || emp.id)} (${escapeHtml(emp.id)})" data-id="${escapeHtml(emp.id)}" ${isChecked}>
                 </div>
                 <div class="directory-card-photo">
                     ${showPhoto}
@@ -1932,7 +1941,7 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
         } else {
             const row = document.createElement('tr');
             row.innerHTML = `
-                <td><input type="checkbox" class="directory-select-item" data-id="${escapeHtml(emp.id)}" ${isChecked}></td>
+                <td><input type="checkbox" class="directory-select-item" aria-label="Select ${escapeHtml(emp.name || emp.id)} (${escapeHtml(emp.id)})" data-id="${escapeHtml(emp.id)}" ${isChecked}></td>
                 <td><strong>${escapeHtml(emp.id)}</strong></td>
                 <td>
                     <div class="d-flex align-items-center gap-2">
@@ -2287,6 +2296,18 @@ function populateIdEmployeeSelect(filterQuery = '') {
     populateIdEmployeeChecklist();
 }
 
+function activateEmployeePreview(event) {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    const item = event.currentTarget.closest('.id-checklist-item');
+    const list = item.parentElement;
+    const id = item.dataset.id;
+    item.click();
+    // Preview refresh rebuilds the list synchronously.
+    const next = [...list.querySelectorAll('.id-checklist-item')].find(row => row.dataset.id === id);
+    next?.querySelector('.id-checklist-item-info')?.focus({ preventScroll: true });
+}
+
 function populateIdEmployeeChecklist() {
     const listContainer = document.getElementById('id-employees-list-box');
     if (!listContainer) return;
@@ -2334,7 +2355,7 @@ function populateIdEmployeeChecklist() {
 
             listHtml += `
                 <div class="id-checklist-item ${isActive}" data-id="${escapeHtml(emp.id || '')}">
-                    <input type="checkbox" class="id-checklist-item-checkbox" data-id="${escapeHtml(emp.id || '')}" ${isChecked} style="margin: 0;">
+                    <input type="checkbox" class="id-checklist-item-checkbox" aria-label="Include ${escapeHtml(emp.name || emp.id)} (${escapeHtml(emp.id)}) in batch" data-id="${escapeHtml(emp.id || '')}" ${isChecked} style="margin: 0;">
                     <div class="id-checklist-item-avatar">
                         ${avatarHtml}
                     </div>
@@ -2373,8 +2394,13 @@ function populateIdEmployeeChecklist() {
         });
     });
 
-    // Wire up row clicks
+    // Keyboard preview is separate from batch inclusion.
     listContainer.querySelectorAll('.id-checklist-item').forEach(item => {
+        const details = item.querySelector('.id-checklist-item-info');
+        details.tabIndex = 0;
+        details.setAttribute('role', 'button');
+        details.setAttribute('aria-pressed', String(item.classList.contains('active-preview')));
+        details.addEventListener('keydown', activateEmployeePreview);
         item.addEventListener('click', (e) => {
             if (e.target.classList.contains('id-checklist-item-checkbox')) return;
             const empId = item.getAttribute('data-id');
@@ -6875,7 +6901,7 @@ function exportReportToCSV() {
     const table = document.getElementById('report-result-table');
     const rows = table.querySelectorAll('tr');
     
-    let csvContent = "data:text/csv;charset=utf-8,";
+    let csvContent = '';
     
     rows.forEach(row => {
         const cols = row.querySelectorAll('th, td');
@@ -6886,13 +6912,15 @@ function exportReportToCSV() {
         csvContent += rowData.join(",") + "\r\n";
     });
 
-    const encodedUri = encodeURI(csvContent);
+    // Keep reserved URL characters such as # inside the downloaded data.
+    const csvUrl = URL.createObjectURL(new Blob([csvContent], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
+    link.setAttribute("href", csvUrl);
     link.setAttribute("download", `VSA_Operational_Report_${new Date().toISOString().substring(0,10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(csvUrl), 1000);
 }
 
 /* ==========================================================================
@@ -7151,6 +7179,16 @@ function setupEventHandlers() {
         setVal('emp-filter-date-to', '');
         if (VSA_STATE.directoryPagination) VSA_STATE.directoryPagination.page = 1;
     };
+
+    // Delegate keyboard activation to the existing filter and view handlers.
+    document.querySelectorAll('.stats-grid .stat-card[role="button"]').forEach(card => {
+        card.addEventListener('keydown', event => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            card.click();
+            document.getElementById('emp-filter-search')?.focus();
+        });
+    });
 
     // KPI stats cards redirection filters
     const kpiTotal = document.getElementById('stat-card-total');
@@ -7761,6 +7799,21 @@ function setupEventHandlers() {
     
     // global search input
     document.getElementById('global-search').addEventListener('input', handleGlobalSearchInput);
+    const search = document.getElementById('global-search');
+    const matches = document.getElementById('search-results-dropdown');
+    search.closest('.search-bar-wrapper').addEventListener('keydown', (event) => {
+        if (matches.classList.contains('hidden')) return;
+        if (event.key === 'Escape') {
+            matches.classList.add('hidden');
+            search.focus();
+        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            const buttons = [...matches.querySelectorAll('button')];
+            if (!buttons.length) return;
+            event.preventDefault();
+            const next = buttons.indexOf(event.target) + (event.key === 'ArrowDown' ? 1 : -1);
+            (buttons[next] || search).focus();
+        }
+    });
 
     // === DEVELOPER PROFILE MODAL HANDLERS ===
     const developerModal = document.getElementById('developer-modal');
@@ -7813,10 +7866,10 @@ async function handleGlobalSearchInput() {
         dropdown.innerHTML = '<div class="search-dropdown-item text-muted">No guards match details.</div>';
     } else {
         dropdown.innerHTML = matches.map(emp => `
-            <div class="search-dropdown-item cursor-pointer" data-id="${escapeHtml(emp.id || '')}">
+            <button type="button" class="search-dropdown-item cursor-pointer" data-id="${escapeHtml(emp.id || '')}">
                 <span class="search-dropdown-name">${escapeHtml(toTitleCase(emp.name || emp.fullName || emp.id || 'Unnamed'))} (${escapeHtml(emp.id || '')})</span>
                 <span class="search-dropdown-meta">${escapeHtml(toTitleCase(emp.designation || 'Security Staff'))} • Status: ${escapeHtml(emp.status || 'Active')}</span>
-            </div>
+            </button>
         `).join('');
 
         // Wire selections inside dropdown
@@ -8738,8 +8791,13 @@ function populateRecEmployeeChecklist() {
     listContainer.innerHTML = listHtml;
     lucide.createIcons();
 
-    // Wire up row clicks
+    // Keyboard preview is separate from batch inclusion.
     listContainer.querySelectorAll('.id-checklist-item').forEach(item => {
+        const details = item.querySelector('.id-checklist-item-info');
+        details.tabIndex = 0;
+        details.setAttribute('role', 'button');
+        details.setAttribute('aria-pressed', String(item.classList.contains('active-preview')));
+        details.addEventListener('keydown', activateEmployeePreview);
         item.addEventListener('click', () => {
             const empId = item.getAttribute('data-id');
             document.getElementById('rec-select-employee').value = empId;
@@ -19186,6 +19244,8 @@ function generateUiceCardHtml(emp, layout, template, validityYears = 3, issueDat
     const width = layout.width || 500;
     const height = layout.height || 320;
     const isHoriz = width >= height;
+    // Only the standard designer grid participates in the fixed-size print rules.
+    const standardGrid = (width === 500 && height === 320) || (width === 320 && height === 500);
     const bg = layout.background || {};
     const borderRadius = bg.borderRadius !== undefined ? bg.borderRadius : 14;
 
@@ -19205,7 +19265,7 @@ function generateUiceCardHtml(emp, layout, template, validityYears = 3, issueDat
 
     return `
         <div class="visual-id-card-render-wrapper" style="display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; align-items: center; width: 100%;">
-            <div class="visual-id-card-render ${isHoriz ? 'id-card-horizontal' : 'id-card-vertical'}" style="position: relative; width: ${width}px; height: ${height}px; border-radius: ${borderRadius}px; overflow: hidden; background: ${bg.color || '#ffffff'}; border: ${bg.borderWidth || 2}px solid ${bg.accent || '#009688'}; box-shadow: 0 4px 15px rgba(0,0,0,0.15); box-sizing: border-box; font-family: ${(template && template.font) || "'Plus Jakarta Sans', sans-serif"};">
+            <div class="visual-id-card-render ${isHoriz ? 'id-card-horizontal' : 'id-card-vertical'}${standardGrid ? ' uice-standard-artwork' : ''}" style="position: relative; width: ${width}px; height: ${height}px; border-radius: ${borderRadius}px; overflow: hidden; background: ${bg.color || '#ffffff'}; border: ${bg.borderWidth || 2}px solid ${bg.accent || '#009688'}; box-shadow: 0 4px 15px rgba(0,0,0,0.15); box-sizing: border-box; font-family: ${(template && template.font) || "'Plus Jakarta Sans', sans-serif"};">
                 <div style="position: absolute; inset: 0; pointer-events: none; z-index: 0; background: ${bg.color || '#ffffff'};"></div>
                 <div style="position: absolute; inset: 0; z-index: 1;">
                     ${elementsHtml}
@@ -21566,13 +21626,29 @@ function setupMobileSidebar() {
         sidebar.classList.add('open');
         overlay.classList.add('active');
         toggleBtn.setAttribute('aria-expanded', 'true');
+        sidebar.querySelector('.nav-item.active, .nav-item[aria-current="page"]')?.focus();
+        if (!sidebar.contains(document.activeElement)) document.getElementById('close-navigation')?.focus();
     };
 
     const closeSidebar = () => {
         sidebar.classList.remove('open');
         overlay.classList.remove('active');
         toggleBtn.setAttribute('aria-expanded', 'false');
+        if (sidebar.contains(document.activeElement)) toggleBtn.focus();
     };
+
+    document.getElementById('close-navigation')?.addEventListener('click', closeSidebar);
+    const narrow = window.matchMedia('(max-width: 1023px)');
+    narrow.addEventListener('change', () => { if (!narrow.matches) closeSidebar(); });
+    sidebar.addEventListener('keydown', (e) => {
+        if (e.key !== 'Tab' || !narrow.matches || !sidebar.classList.contains('open')) return;
+        const links = [...sidebar.querySelectorAll('a[href],button:not(:disabled)')].filter(el => el.getClientRects().length);
+        const first = links[0], last = links.at(-1);
+        if ((e.shiftKey && e.target === first) || (!e.shiftKey && e.target === last)) {
+            e.preventDefault();
+            (e.shiftKey ? last : first).focus();
+        }
+    });
 
     toggleBtn.addEventListener('click', () => {
         if (sidebar.classList.contains('open')) {
