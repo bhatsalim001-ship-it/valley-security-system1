@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 const { chromium } = require('playwright');
-const { startIsolatedServer } = require('./lib/testEnv');
+const { renderEmployeeCardPdf } = require('../services/cardPdfRenderer');
+const { startIsolatedServer, loginApi } = require('./lib/testEnv');
 
 const employee = id => ({id, employeeCode:id, name:'Test Example', fullName:'Test Example',
   designation:'Security Guard', department:'Test Office', documents:{}, status:'Active'});
@@ -23,7 +24,7 @@ function scan(pdf, expected, size=[210,297]) {
         assert.equal(url.pathname,'/verification.html');
         qrs.push(url.searchParams.get('id'));
       } else {
-        assert.equal(format,'Code 128');
+        assert.equal(format,expected[i].format || 'Code 128');
         barcodes.push(text);
       }
     }
@@ -46,7 +47,8 @@ async function browserPrint(page) {
 async function checkBrowser(page) {
   await page.evaluate(()=>{window.print=()=>{window.printRequested=true;};});
   await page.click('[data-view=id-cards]');
-  await page.waitForSelector('#printable-id-single .theme-organic-wave');
+  await page.click(`#id-employees-list-box [data-id="${id}"] .id-checklist-item-info`);
+  await page.waitForSelector(`#printable-id-single .theme-organic-wave [data-barcode-val="${id}"]`);
   for (const layout of ['horizontal','vertical']) {
     // Exercise both standard artwork grids on an in-memory template, without saving settings.
     await page.evaluate(layout=>{
@@ -76,12 +78,53 @@ async function checkBrowser(page) {
   }
 }
 
+async function checkVector(fixture) {
+  const {headers}=await loginApi(fixture.baseUrl,fixture.users[0].email,fixture.passes.superAdmin);
+  const download=async (endpoint,data)=>{
+    const response=await fetch(fixture.baseUrl+'/api/cards/'+endpoint,{
+      method:'POST',headers,body:JSON.stringify(data)
+    });
+    assert.equal(response.status,200);
+    assert.match(response.headers.get('content-type'),/^application\/pdf/);
+    return Buffer.from(await response.arrayBuffer());
+  };
+  for (const orientation of ['landscape','portrait']) {
+    const pdf=await download('export-pdf',{employeeId:id,orientation,side:'duplex'});
+    scan(pdf,[{bars:[],qr:[id]},{bars:[id],qr:[]}],
+      orientation==='landscape'?[85.6,53.98]:[53.98,85.6]);
+    console.log('PASS vector',orientation,'front and back');
+  }
+  const sheet=await download('export-sheet-pdf',{
+    employeeIds:sheetIds,layoutType:'8up',duplexMode:'duplex-mirrored'
+  });
+  scan(sheet,[{bars:[],qr:sheetIds},{bars:sheetIds,qr:[]}]);
+  console.log('PASS vector mirrored sheet');
+
+  const custom = (format,value)=>renderEmployeeCardPdf({
+    employee:employee(id),baseUrl:fixture.baseUrl,
+    template:{layouts:{horizontal:{elements:[
+      {type:'barcode',x:40,y:105,width:420,height:95,properties:{format,value}}
+    ]}}}
+  });
+  for (const [format,value,symbology,decoded] of [
+    ['CODE128','{{emp_id}}','Code 128',id],
+    ['CODE39','TEAM-42','Code 39','TEAM-42'],
+    ['EAN13','590123412345','EAN-13','5901234123457']
+  ]) {
+    const {buffer}=await custom(format,value);
+    scan(buffer,[{format:symbology,bars:[decoded],qr:[]}],[85.6,53.98]);
+    console.log('PASS vector template',format);
+  }
+  await assert.rejects(custom('EAN13',id),{message:'Invalid card barcode value for EAN13'});
+}
+
 async function run() {
   assert.equal(process.env.VSA_TEST_MODE,'1');
   assert.ok(!process.env.DATABASE_URL && !process.env.TEST_DATABASE_URL);
-  const fixture=await startIsolatedServer({port:4389,seedDb:{employees:[employee(id)]}});
+  const fixture=await startIsolatedServer({port:4389,seedDb:{employees:[id,...sheetIds].map(employee)}});
   let browser;
   try {
+    await checkVector(fixture);
     browser=await chromium.launch({executablePath:process.env.CHROME_PATH});
     const page=await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'reduce',serviceWorkers:'block'});
     page.setDefaultTimeout(10000);
