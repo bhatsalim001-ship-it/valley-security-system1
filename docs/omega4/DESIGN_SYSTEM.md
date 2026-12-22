@@ -45,4 +45,10 @@ Calculated using relative sRGB luminance and (lighter + .05) / (darker + .05). A
 
 ## Record printing
 
-In public/styles.css, record-print-active suppresses non-record views, staff selectors and preview headings. Keep the official fields and signature footer intact. Card preview tools use hidden visibility in print to preserve artwork layout. Verify with tests/omega4-record-print.js after changing preview wrappers. A passing PDF comparison does not resolve the legacy back barcode warning documented in [regression evidence](REGRESSION_REPORT.md).
+In public/styles.css, record-print-active suppresses non-record views, staff selectors and preview headings. Keep the official fields and signature footer intact. Card preview tools use hidden visibility in print to preserve artwork layout. Verify with tests/omega4-record-print.js after changing preview wrappers.
+
+## Card output
+
+Keep fixed-coordinate artwork inside its physical wrapper. Direct browser cards use 86 × 54 mm. Standard designer sheet cells use 85.6 × 54 mm. Preserve portrait rotation, the quiet area around each code and the dimensions of printed QR marks. Keep nonstandard designer dimensions independent. The vector renderer uses JsBarcode modules in existing boxes. Test the payload with the chosen symbology. Invalid combinations can prevent export.
+
+Use omega4-print.js for card bounds, omega4-scan.js for decoded output and the [physical checklist](REGRESSION_REPORT.md#physical-acceptance-checklist) for printer and driver acceptance. Comparing the old screen and print dimensions alone missed the original clipping.

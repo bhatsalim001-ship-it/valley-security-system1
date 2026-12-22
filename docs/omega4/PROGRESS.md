@@ -1,32 +1,41 @@
 # OMEGA⁴ · Resume here
 
-Repository [bhatsalim001-ship-it/valley-security-system1](https://github.com/bhatsalim001-ship-it/valley-security-system1). Base `main` at `f7934f4ab848f58ae8dd9b992a081a519a0ee321`. Work only on `omega4-premium-ui-ux-transformation` with [draft PR #5](https://github.com/bhatsalim001-ship-it/valley-security-system1/pull/5). No merge or deployment.
+[bhatsalim001-ship-it/valley-security-system1](https://github.com/bhatsalim001-ship-it/valley-security-system1) · [draft PR #5](https://github.com/bhatsalim001-ship-it/valley-security-system1/pull/5) · 22 December 2026
 
-Last verified checkpoint for application code is `f230cc9`. Fetch the branch and use `git rev-parse HEAD`, `git log -6 --oneline` and `git diff --stat f7934f4...HEAD` for the current SHA and changes. A commit cannot store its own SHA.
+**Keep the release on hold.** The automated barcode defects were reproduced and repaired. The next step is [physical print acceptance](REGRESSION_REPORT.md#physical-acceptance-checklist) with synthetic cards. No merge, deployment or production data changes.
 
-## Continue from another account
+|Checkpoint|Value|
+|---|---|
+|Base|main at `f7934f4ab848f58ae8dd9b992a081a519a0ee321`|
+|Working branch|`omega4-premium-ui-ux-transformation`|
+|Starting point for this continuation|`2d1144b`|
+|Last application change|`f230cc9e9cc5cf888c4488d745ade5ce615a4068`|
+|Latest test checkpoint|`5f7a0ea`. The following handoff commit changes documentation and measurements only. Use `git rev-parse HEAD` for the exact tip.|
 
-Read [brief](BRIEF.md), [regression report](REGRESSION_REPORT.md), [transformation report](TRANSFORMATION_REPORT.md) and [baseline](UI_UX_BASELINE.md). Verify the branch and check PR comments. Commit and push on this branch after each milestone, updating this file. Use only disposable fixtures and scripts/safe_test_runner.js. Keep credentials, employee data, captures and raw logs out of Git. Preserve DOM hooks, permissions, APIs, QR payloads, physical paper sizes, front default, bulk output and record isolation.
+## Resume from another account
+
+Fetch the working branch, verify its upstream and compare `git log -10 --oneline` and `git diff --stat f7934f4...HEAD` with this table. Check PR #5 for new review comments. Read the [brief](BRIEF.md), [regression report](REGRESSION_REPORT.md), [transformation report](TRANSFORMATION_REPORT.md) and [baseline](UI_UX_BASELINE.md). Use the [design system](DESIGN_SYSTEM.md) and [visual review](VISUAL_REVIEW.md) for UI work. Commit this file with each milestone and push to the same branch. Leave the PR in draft.
+
+Use disposable local fixtures and the [reproduction instructions](REGRESSION_REPORT.md#reproduction). Keep secrets, staff data, raw logs, print files and captures out of Git. Preserve permissions, DOM hooks, APIs, QR payloads, physical sizes, front default, bulk behavior and isolation of employee records.
 
 ## Saved work
 
-- Through 2d1144b, the interface, print privacy fix, six OMEGA checks and reports were saved. See [design system](DESIGN_SYSTEM.md), [visual review](VISUAL_REVIEW.md) and the previous 16 npm targets and eight supplementary suites in the regression report.
-- Resumed 22 December 2026. Confirmed PR head and base, no actionable review comments. Clean npm ci, Node 24.22.3, Chromium 156. Contract inventory against main passed. The unmodified omega4-print.js matched the saved geometry exactly, including **0 × 36** back and combined barcodes. [New print investigation](REGRESSION_REPORT.md#continuation-print-investigation) covers clipped front codes and the separate PDF encoding defect. Documentation only at this checkpoint.
+|Commit|Changes and evidence|
+|---|---|
+|Through 2d1144b|Redesign of nine authenticated views in both themes and five standalone pages. Employee record print isolation, six OMEGA checks and initial reports.|
+|d04e959|Reproduced a zero-width barcode in browser printing, front clipping and undecodable vector bars. Historical print-before.json and print-after.json both contain the defect.|
+|ddd156f|Fit the two standard card faces within their existing print frames. Updated public/styles.css, index.html and sw.js. Strengthened omega4-print.js and added omega4-scan.js, tests/lib/scanPrintedCodes.py and [repaired dimensions](evidence/print-repaired.json).|
+|679aeeb|Replaced simulated bars in services/cardPdfRenderer.js with vector modules from existing JsBarcode. Added custom format, invalid EAN-13 and downloaded card checks.|
+|6711a50|Repaired Firefox drawer focus and CSV truncation at #. Updated public/styles.css, obsidian.css, app.js, index.html, sw.js and the deferred script assertion. Added signed photo and CSV coverage in omega4-workflows.js and multi-engine interactions.|
+|6e0208a|Added omega4-worker.js and omega4-zoom.js. Verified isolated PostgreSQL audit, browser zoom, local worker migration and network recovery.|
+|438ebd4|Marked standard designer grids in public/app.js and scaled their print artwork in styles.css. Updated asset versions and the directory test. Expanded scans for mirrored 8-up and 9-up sheets.|
+|f230cc9|Removed hidden camera controls from the tab order in public/register.html and restored focus across camera and crop dialogs. Added omega4-camera.js. Cache v30, app v33.0, styles v27.0, Obsidian v5.|
+|5f7a0ea|Extended omega4-print.js to check three engines and require a front barcode. Recorded [276 paired layout samples](evidence/layout-156.csv) and the physical acceptance procedure.|
 
-- Browser fix after d04e959. public/styles.css now fits the standard front and back in their physical print frames. public/index.html references styles v25.0 and public/sw.js uses v27. Updated tests/omega4-print.js and added tests/omega4-scan.js, tests/lib/scanPrintedCodes.py and [new geometry](evidence/print-repaired.json). Chromium scan checks passed six single or combined samples and two back sheets at 300 dpi. Geometry comparison, two-person privacy and npm run test:print passed. See [setup and results](REGRESSION_REPORT.md#browser-print-repair).
+## Verified and still open
 
-- PDF repair after ddd156f. services/cardPdfRenderer.js now draws actual barcode modules inside existing boxes. tests/omega4-scan.js passed browser and PDF scans, three custom formats and invalid EAN-13 rejection. [Vector evidence and compatibility note](REGRESSION_REPORT.md#vector-pdf-repair). Lint, print and phase 6 passed.
-
-- Follow-up after 679aeeb. Fixed Firefox mobile drawer focus in styles.css and obsidian.css and CSV truncation in app.js. Updated index.html, sw.js and the deferred bundle check in verify_directory_pagination_and_pool.test.js. Current styles v26.0, Obsidian v5, app v32.0, worker v28. tests/omega4-interactions.js passed Chromium and Firefox. tests/omega4-workflows.js passed signed photo submission, reuse rejection and four CSV comparisons. [Details](REGRESSION_REPORT.md#drawer-photo-and-csv-checks).
-
-- On 6711a50 all 16 npm targets, eight supplementary suites and 40 isolated PostgreSQL checks passed. Added tests/omega4-worker.js and tests/omega4-zoom.js. [Worker, native zoom and layout rerun](REGRESSION_REPORT.md#follow-up-verification-on-6711a50) passed. An expanded print probe found a further issue on the designer sheet front. Its fixed-position QR was clipped in both orientations.
-
-- After 6e0208a the designer's standard artwork now scales into the existing cells. Updated public/app.js, styles.css, index.html, sw.js and the deferred script assertion. App v33.0, styles v27.0, Obsidian v5, worker v29. Expanded the JS and Python scanner checks. Both orientations, back-only and mirrored browser sheets, direct printing, vector exports and the three template formats decoded. [Details](REGRESSION_REPORT.md#mirrored-designer-output).
-
-- After 438ebd4, fixed invisible focus targets and camera-to-cropper focus return in public/register.html. Updated public/sw.js to v30 and added tests/omega4-camera.js. The synthetic camera, onboarding, installed worker upgrade, native zoom, phase 9, layout, lint and build checks passed. Phase 6 passed all 29 checks when repeated separately. [Results](REGRESSION_REPORT.md#camera-and-final-rechecks).
-
-- On f230cc9, tests/omega4-print.js now checks the front barcode explicitly and accepts OMEGA_BROWSER. The interaction and geometry checks passed in Chromium, Firefox and WebKit. [Cross-engine results](REGRESSION_REPORT.md#three-engine-checks) and [276 layout pairs](evidence/layout-156.csv) are recorded. Safari record pagination and real output remain pending.
-
-## Next task
-
-Refresh the handoff, comparison evidence and draft summary. **Hold release** pending physical print, assistive technology and device checks. Keep PR #5 in draft.
+- All 16 npm targets and eight supplementary suites passed with documented reruns. A 500-card job reached 509 ms on one health probe during concurrent scanning. The unchanged test passed separately with a 342 ms peak against a 500 ms limit. There are no outstanding failed assertions from these runs. Revisit concurrent load before release.
+- Eleven OMEGA scripts and the isolated PostgreSQL audit passed within the scopes in the [regression matrix](REGRESSION_REPORT.md). Browser layout and navigation were checked in Chromium, Firefox and WebKit. Only Chromium browser pages and the application PDF exports were independently scanned at 300 dpi. Combined browser preview is side by side. A duplex PDF has separate pages.
+- The [six-run timing comparison](evidence/navigation-156.csv) showed a slower ID card view at a median of 311.5 ms versus 258 ms on main. Profile initialization on representative hardware. No production performance claim.
+- **Next task** is to document actual stock dimensions, driver settings, scanner results, mirrored feed alignment, physical QR and barcode readability and letterhead pagination. Check Safari wrapping because the WebKit record measured 8 CSS px narrower. Review custom barcode values, especially numeric EAN-13. Incompatible custom settings now stop PDF generation.
+- Check a screen reader, mobile camera permissions, rotation, interrupted photo upload, a real installed worker upgrade and network transitions on test devices. External identity and OCR providers, backup and restore, live load and all possible templates remain unverified. Use authorized test systems only. No migration is needed.
