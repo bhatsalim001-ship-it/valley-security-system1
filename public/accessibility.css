@@ -51,3 +51,41 @@ button:disabled { cursor: not-allowed; }
   #view-settings .settings-card { padding-inline:14px; }
   #rbac-admin-panel .form-row { grid-template-columns: minmax(0,1fr); }
 }
+
+/* Valley Obsidian · shared screen tokens. Avoid changing physical output. */
+@media screen {
+  :root {
+    --os-canvas:#f2f5f8; --os-panel:#fff; --os-raised:#f6f8fb;
+    --os-line:#d9e1e9; --os-edge:#8795a7;
+    --os-ink:#162337; --os-secondary:#41536a; --os-muted:#54647a;
+    --os-focus:#125bba; --os-action:#2356ad; --os-pressed:#173e82;
+    --os-info:#1a539f; --os-success:#07654d; --os-warning:#894a08;
+    --os-danger:#ac243b; --os-gold:#795821; --os-selected:#e2eefc;
+    --os-hover:#ecf2f8; --os-disabled:#617084;
+    --os-control:8px; --os-radius:14px; --os-gap:16px;
+    --os-pad:clamp(14px,1.5vw,24px);
+    --os-font:'Plus Jakarta Sans',system-ui,sans-serif;
+    --os-shadow:0 1px 3px #1729420a;
+  }
+  body:is(.dark-theme,.portal) {
+    --os-canvas:#0c1119; --os-panel:#131b27; --os-raised:#192332;
+    --os-line:#2b3748; --os-edge:#677a92;
+    --os-ink:#f2f6fc; --os-secondary:#c2cedd; --os-muted:#a1b1c6;
+    --os-focus:#8dc7ff; --os-action:#3866c1; --os-pressed:#264f9f;
+    --os-info:#a4caff; --os-success:#52dbb1; --os-warning:#ffcb78;
+    --os-danger:#ff94a6; --os-gold:#dec187; --os-selected:#203856;
+    --os-hover:#1d2939; --os-disabled:#96a6bd;
+    --os-shadow:0 2px 4px #0001;
+  }
+  :is(.portal,.console) :focus-visible {
+    outline:3px solid var(--os-focus) !important;
+    outline-offset:2px;
+    box-shadow:0 0 0 2px var(--os-panel) !important;
+  }
+  :is(.portal,.console) :is(button,input,select,textarea):disabled {
+    cursor:not-allowed;
+  }
+  @media (forced-colors:active) {
+    :is(.portal,.console) :focus-visible { outline-color:Highlight !important; }
+  }
+}

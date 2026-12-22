@@ -1,0 +1,83 @@
+/* Admin screen only. styles.css still owns print, card art and legacy classes. */
+.console {
+  --vs-canvas:var(--os-canvas);
+  --vs-surface-1:var(--os-panel);
+  --vs-surface-2:var(--os-raised);
+  --vs-surface-3:var(--os-line);
+  --vs-text-primary:var(--os-ink);
+  --vs-text-secondary:var(--os-secondary);
+  --vs-text-muted:var(--os-muted);
+  --vs-border-subtle:var(--os-line);
+  --vs-border-strong:var(--os-edge);
+  --vs-border-interactive:var(--os-focus);
+  --sidebar-width:236px;
+  --text-primary:var(--os-ink);
+  --text-secondary:var(--os-secondary);
+  --text-muted:var(--os-muted);
+  --input-bg:var(--os-raised);
+  --glass-border:var(--os-line);
+  --glass-background:var(--os-panel);
+  color:var(--os-ink);
+  background:var(--os-canvas);
+}
+.console :is(.dashboard-card,.settings-card,.record-controls-card,.record-preview-card,.reports-filter-card,.reports-preview-card,.directory-card) {
+  min-width:0;
+  background:var(--os-panel);
+  border:1px solid var(--os-line);
+  border-radius:var(--os-radius);
+  box-shadow:var(--os-shadow);
+}
+.console :is(.dashboard-card,.settings-card,.record-controls-card,.reports-filter-card,.reports-preview-card) {
+  padding:var(--os-pad);
+}
+.console :is(.btn,.reports-btn-compile,.reports-btn-export,.btn-backup-export,.quick-action-btn) {
+  min-height:38px;
+  max-width:100%;
+  padding:9px 14px;
+  border-radius:var(--os-control);
+  font:600 13px/1.35 var(--os-font);
+  text-transform:none;
+  letter-spacing:normal;
+  white-space:normal;
+  box-shadow:none;
+  transition:background-color .14s,border-color .14s,color .14s;
+}
+.console .btn.btn-xs { padding:6px 10px; min-height:32px; font-size:12px; }
+.console :is(.btn.btn-outline,.reports-btn-export,.btn-backup-export,.quick-action-btn) {
+  background:var(--os-raised); border:1px solid var(--os-edge); color:var(--os-ink);
+}
+.console :is(.btn.btn-primary,.reports-btn-compile,.qa-btn-primary) {
+  border:1px solid transparent; background:var(--os-action); color:white;
+}
+.console :is(.btn.btn-primary,.reports-btn-compile,.qa-btn-primary):hover:not(:disabled) {
+  background:var(--os-pressed); color:white; transform:none;
+}
+.console .btn.btn-outline:hover:not(:disabled) {
+  background:var(--os-hover); color:var(--os-ink); border-color:var(--os-info); transform:none;
+}
+.console .btn.btn-danger { background:#aa243b; border-color:transparent; color:white; }
+.console .btn:disabled { opacity:1; background:var(--os-raised); color:var(--os-disabled); border:1px dashed var(--os-edge); }
+.console :is(.form-group,.reports-form-group,.record-filter-item,.luxury-form,.id-card-filter-bar,.settings-card,.modal-content)
+  :is(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=hidden]),select,textarea) {
+  min-width:0;
+  max-width:100%;
+  min-height:42px;
+  font-size:14px;
+  background-color:var(--os-raised);
+  color:var(--os-ink);
+  border:1px solid var(--os-edge);
+  border-radius:var(--os-control);
+  box-shadow:none;
+}
+.console :is(.form-group,.reports-form-group,.record-filter-item,.luxury-form,.id-card-filter-bar,.settings-card) label {
+  color:var(--os-secondary); font-size:13px; text-transform:none; letter-spacing:normal;
+}
+.console :is(input,textarea)::placeholder { color:var(--os-muted); opacity:1; }
+.console :is(input[type=checkbox],input[type=radio]) { accent-color:var(--os-action); cursor:pointer; }
+.console :is(input,select,textarea):user-invalid { border-color:var(--os-danger); }
+.console :is(.app-view,.dashboard-row,.card-body,.form-group,.view-viewport) { min-width:0; }
+@media (max-width:768px), (pointer:coarse) {
+  .console :is(.btn,.quick-action-btn,.reports-btn-compile,.reports-btn-export,.btn-backup-export) { min-height:44px; }
+  .console :is(.form-group,.reports-form-group,.record-filter-item,.luxury-form,.id-card-filter-bar,.settings-card,.modal-content)
+    :is(input:not([type=checkbox],[type=radio],[type=range],[type=color]),select,textarea) { font-size:16px; min-height:44px; }
+}
