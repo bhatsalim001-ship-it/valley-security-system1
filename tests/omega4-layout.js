@@ -59,7 +59,15 @@ async function review() {
             paint:window.lastPaint,shift:window.layoutShift,heap:performance.memory?.usedJSHeapSize};
         });
         if([1440,390].includes(width)){
-          await page.screenshot({path:path.join(output,name+'-'+width+'.jpg'),quality:87,animations:'disabled',mask:[page.locator('.avatar-glow img')],maskColor:'#263142'});
+          await page.screenshot({path:path.join(output,name+'-'+width+'.jpg'),quality:87,animations:'disabled',
+            style:'.reg-form-header * { visibility:hidden !important; }',maskColor:'#263142',
+            // Keep attribution, contact details, signatures and encoded marks out of review captures.
+            mask:[page.locator([
+              '.avatar-glow img', '.creator-badge-heading', '.creator-name', '.login-footer strong',
+              '#verify-license-no', '#verify-footer-address', '.reg-form-header', '#settings-firm-address',
+              '#settings-firm-license', '.visual-id-card-render canvas', '.visual-id-card-render img',
+              '.visual-id-card-render svg[width="150"]'
+            ].map(selector=>selector+':visible').join(','))]});
         }
         if(width===1440 && !quick){
           if(!await page.evaluate(()=>!!window.axe)) await page.evaluate(require('axe-core').source);

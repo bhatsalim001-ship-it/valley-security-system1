@@ -2,7 +2,7 @@
 
 Repository [bhatsalim001-ship-it/valley-security-system1](https://github.com/bhatsalim001-ship-it/valley-security-system1). Base `main` at `f7934f4ab848f58ae8dd9b992a081a519a0ee321`. Work only on `omega4-premium-ui-ux-transformation`.
 
-Last verified commit before this checkpoint: `37aec8b540101dd2d94cda7e679b8cb09c2001bc`. For the current SHA use `git rev-parse HEAD` after fetching the feature branch. A commit cannot include its own SHA. Review `git log -6 --oneline` and `git diff --stat f7934f4ab848f58ae8dd9b992a081a519a0ee321...HEAD` for subsequent changes.
+Last verified commit before this checkpoint: `706d4658fc49cb9a2b28c7af30e93210dccc8fac`. For the current SHA use `git rev-parse HEAD` after fetching the feature branch. A commit cannot include its own SHA. Review `git log -6 --oneline` and `git diff --stat f7934f4ab848f58ae8dd9b992a081a519a0ee321...HEAD` for subsequent changes.
 
 ## Continue from another account
 
@@ -10,12 +10,12 @@ Read [the original brief](BRIEF.md), UI_UX_BASELINE.md and REGRESSION_REPORT.md 
 
 ## Saved work and files
 
-A through F implemented. Final pass covers public/obsidian.css, tests/omega4-layout.js, tests/omega4-print.js, DESIGN_SYSTEM.md and the evidence directory with layout results and before/after measurements. The earlier directory pagination test now strictly checks the v31.0 deferred script tag. Screenshot comparisons are kept private. Run the layout harness in isolated checkouts to regenerate them.
+Implemented A through F. Application code at 706d465. Updated baseline and regression matrix, masked the optional layout captures and added a separate local navigation and text enlargement check. See [regression evidence](REGRESSION_REPORT.md) and [design system](DESIGN_SYSTEM.md). No binary screenshots in the branch. Use synthetic checks to reproduce locally.
 
 ## Tests and open issues
 
-All 16 npm checks and 8 additional checks passed. Local synthetic Chromium checks passed for contracts and interactions. Of 276 layout samples, 64 had nested overflow originally and none do now. Selected axe findings at 1440 px went from 169 affected nodes to zero. Direct Chromium print emulation reports a zero-width back barcode on both main and branch. PDF checks passed. Review actual printed cards and scan codes before release. No physical printer, real devices, PostgreSQL or production data tested.
+All 16 npm checks and eight supplemental suites passed. The two zoom-equivalent tests and larger text sample showed no measured container overflow on this branch. The directory asset test checks the actual deferred v31.0 tag. Review the existing zero-width back barcode in Chromium print emulation before live use. Manual hardware, real devices, assistive technology, external providers and PostgreSQL remain outstanding.
 
 ## Next task
 
-Finish the review reports, check the full GitHub diff and open a draft PR for human review. Leave main and production unchanged.
+Finish visual and transformation reports. Verify the GitHub diff and open the draft review PR. Do not merge or deploy.
