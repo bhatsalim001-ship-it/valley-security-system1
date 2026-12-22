@@ -3516,6 +3516,44 @@ g.chart-bar-group:hover rect {
         background: transparent !important;
     }
 
+    /* Keep controls out of paper output without shifting the fixed artwork. */
+    #view-id-cards .id-card-preview-container .studio-canvas-header {
+        visibility: hidden !important;
+    }
+
+    /* Record output must never include the last card, search or staff list.
+       The older single-card rule above otherwise restores a hidden view. */
+    body.record-print-active #view-viewport > .app-view:not(#view-emp-record),
+    body.record-print-active #view-emp-record .record-controls-column,
+    body.record-print-active #view-emp-record .record-preview-header {
+        display: none !important;
+    }
+
+    body.record-print-active #view-emp-record .record-layout-row {
+        margin-top: 0;
+    }
+
+    body.record-print-active #view-emp-record .record-preview-stage {
+        padding-block: 14px;
+    }
+
+    body.record-print-active #view-emp-record .reg-form-footer {
+        break-inside: avoid;
+    }
+
+    body.record-print-active #view-emp-record .record-preview-column {
+        /* Keep the preview track when the controls no longer occupy column one. */
+        grid-column: -2 / -1;
+    }
+
+    body.record-print-active #view-emp-record .record-preview-card,
+    body.record-print-active #view-emp-record .record-preview-stage {
+        overflow: visible;
+        background: white;
+        border-color: transparent;
+        box-shadow: none;
+    }
+
     /* If printing employee record */
     body.record-print-active {
         background: #ffffff !important;
