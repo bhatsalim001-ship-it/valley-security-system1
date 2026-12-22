@@ -5389,9 +5389,8 @@ body::before {
 }
 
 /* Active navigation item border and accent color */
-.nav-item {
-    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1) !important;
-}
+/* The screen theme transitions colors only. Inherited visibility must
+   switch immediately so keyboard focus can enter the mobile drawer. */
 .nav-item:hover {
     transform: translateX(4px);
     background: rgba(255, 255, 255, 0.03) !important;

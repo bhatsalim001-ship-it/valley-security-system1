@@ -1,7 +1,7 @@
 'use strict';
 // Optional browser companion to omega4-layout.js. Requires Playwright on NODE_PATH.
 const assert = require('node:assert/strict');
-const { chromium } = require('playwright');
+const { chromium, firefox, webkit } = require('playwright');
 const { startIsolatedServer } = require('./lib/testEnv');
 async function run(){
   assert.equal(process.env.VSA_TEST_MODE,'1');
@@ -11,7 +11,11 @@ async function run(){
   ]}});
   let browser;
   try {
-    browser=await chromium.launch({executablePath:process.env.CHROME_PATH});
+    const engine=process.env.OMEGA_BROWSER || 'chromium';
+    const browserType={chromium,firefox,webkit}[engine];
+    assert.ok(browserType,'Choose chromium, firefox or webkit');
+    browser=await browserType.launch(engine==='chromium'?{executablePath:process.env.CHROME_PATH}:{});
+    console.log(engine,browser.version());
     const page=await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'reduce'});
     page.setDefaultTimeout(7500);
     const errors=[];
@@ -27,6 +31,7 @@ async function run(){
     await visible('#view-dashboard');
     await page.waitForSelector('.sidebar-overlay',{state:'attached'});
     await page.setViewportSize({width:320,height:720});
+    await visible('#btn-sidebar-toggle');
     await page.press('#btn-sidebar-toggle','Enter');
     await focused('.sidebar .nav-item.active');
     await page.keyboard.press('Escape');

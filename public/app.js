@@ -6901,7 +6901,7 @@ function exportReportToCSV() {
     const table = document.getElementById('report-result-table');
     const rows = table.querySelectorAll('tr');
     
-    let csvContent = "data:text/csv;charset=utf-8,";
+    let csvContent = '';
     
     rows.forEach(row => {
         const cols = row.querySelectorAll('th, td');
@@ -6912,13 +6912,15 @@ function exportReportToCSV() {
         csvContent += rowData.join(",") + "\r\n";
     });
 
-    const encodedUri = encodeURI(csvContent);
+    // Keep reserved URL characters such as # inside the downloaded data.
+    const csvUrl = URL.createObjectURL(new Blob([csvContent], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
+    link.setAttribute("href", csvUrl);
     link.setAttribute("download", `VSA_Operational_Report_${new Date().toISOString().substring(0,10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(csvUrl), 1000);
 }
 
 /* ==========================================================================

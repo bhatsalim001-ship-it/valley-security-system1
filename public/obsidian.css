@@ -522,7 +522,8 @@
   .main-header .header-right { min-width:0; }
 }
 @media (prefers-reduced-motion:reduce) {
-  .console .modal-overlay:not(.hidden),.console .sidebar,.console .app-view:not(.hidden) {
+  /* Even a fractional transition on inherited visibility blocks focus on open. */
+  .console .modal-overlay:not(.hidden),.console .sidebar,.console .sidebar *,.console .app-view:not(.hidden) {
     animation:none !important; transition:none !important;
   }
 }

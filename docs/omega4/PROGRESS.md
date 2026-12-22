@@ -2,7 +2,7 @@
 
 Repository [bhatsalim001-ship-it/valley-security-system1](https://github.com/bhatsalim001-ship-it/valley-security-system1). Base `main` at `f7934f4ab848f58ae8dd9b992a081a519a0ee321`. Work only on `omega4-premium-ui-ux-transformation` with [draft PR #5](https://github.com/bhatsalim001-ship-it/valley-security-system1/pull/5). No merge or deployment.
 
-Last verified checkpoint before this commit is `ddd156f`. Fetch the branch and use `git rev-parse HEAD`, `git log -6 --oneline` and `git diff --stat f7934f4...HEAD` for the current SHA and changes. A commit cannot store its own SHA.
+Last verified checkpoint before this commit is `679aeeb`. Fetch the branch and use `git rev-parse HEAD`, `git log -6 --oneline` and `git diff --stat f7934f4...HEAD` for the current SHA and changes. A commit cannot store its own SHA.
 
 ## Continue from another account
 
@@ -17,6 +17,8 @@ Read [brief](BRIEF.md), [regression report](REGRESSION_REPORT.md), [transformati
 
 - PDF repair after ddd156f. services/cardPdfRenderer.js now draws actual barcode modules inside existing boxes. tests/omega4-scan.js passed browser and PDF scans, three custom formats and invalid EAN-13 rejection. [Vector evidence and compatibility note](REGRESSION_REPORT.md#vector-pdf-repair). Lint, print and phase 6 passed.
 
+- Follow-up after 679aeeb. Fixed Firefox mobile drawer focus in styles.css and obsidian.css and CSV truncation in app.js. Updated index.html, sw.js and the deferred bundle check in verify_directory_pagination_and_pool.test.js. Current styles v26.0, Obsidian v5, app v32.0, worker v28. tests/omega4-interactions.js passed Chromium and Firefox. tests/omega4-workflows.js passed signed photo submission, reuse rejection and four CSV comparisons. [Details](REGRESSION_REPORT.md#drawer-photo-and-csv-checks).
+
 ## Next task
 
-Firefox 153 opened the mobile drawer but retained focus on the toggle. Investigate and repeat the regression matrix and remaining browser checks. **Hold release.** Physical printing, real camera, screen reader, other engines, installed worker, successful photo invitation and CSV checks remain open.
+Complete the full rerun, worker upgrade and review reports. **Hold release** for physical printer/scanner alignment, camera, screen reader and device checks. Keep PR #5 in draft.
