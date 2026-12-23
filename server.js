@@ -630,7 +630,12 @@ app.use(helmet({
 // SECURITY: Permissions-Policy header
 app.use((req, res, next) => {
   if (/^\/(api\/|kill-switch)/i.test(req.path) || /\.(csv|vcf)$/i.test(req.path)) res.set('Cache-Control','private, no-store');
-  if (req.path !== '/verification.html' || req.originalUrl.includes('?')) res.set('X-Robots-Tag','noindex, nofollow, noarchive');
+  const isPublicIndexable =
+    (req.path === '/' && !req.cookies?.auth_token && !req.originalUrl.includes('?')) ||
+    (req.path === '/verification.html' && !req.originalUrl.includes('?')) ||
+    req.path === '/robots.txt' ||
+    req.path === '/sitemap.xml';
+  if (!isPublicIndexable) res.set('X-Robots-Tag','noindex, nofollow, noarchive');
   if (production) {
     const sendJson = res.json.bind(res);
     res.json = data => res.statusCode >= 500 && req.path !== '/api/health'
@@ -1424,7 +1429,7 @@ async function protectHtmlPages(req, res, next) {
 
   const token = req.cookies.auth_token;
   if (!token) {
-    return res.redirect('/');
+    return res.redirect('/login.html');
   }
 
   try {
@@ -1432,12 +1437,16 @@ async function protectHtmlPages(req, res, next) {
     next();
   } catch (err) {
     res.clearCookie('auth_token');
-    return res.redirect('/');
+    return res.redirect('/login.html');
   }
 }
 
 app.get('/login', (req, res) => {
-  res.redirect('/');
+  res.redirect('/login.html');
+});
+
+app.get('/home.html', (req, res) => {
+  res.redirect(301, '/');
 });
 
 // Serve protected dashboard index page with disabled cache headers
@@ -1452,7 +1461,7 @@ const noCacheOptions = {
 app.get('/', async (req, res) => {
   const token = req.cookies.auth_token;
   if (!token) {
-    return res.sendFile(path.join(__dirname, 'public', 'login.html'), noCacheOptions);
+    return res.sendFile(path.join(__dirname, 'public', 'home.html'));
   }
 
   try {
@@ -1460,7 +1469,7 @@ app.get('/', async (req, res) => {
     res.sendFile(path.join(__dirname, 'public', 'index.html'), noCacheOptions);
   } catch (err) {
     res.clearCookie('auth_token');
-    res.sendFile(path.join(__dirname, 'public', 'login.html'), noCacheOptions);
+    res.sendFile(path.join(__dirname, 'public', 'home.html'));
   }
 });
 
