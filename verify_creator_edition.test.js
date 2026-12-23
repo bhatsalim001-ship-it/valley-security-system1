@@ -214,14 +214,15 @@ async function run() {
   try {
     await waitForHealth();
 
-    // (a) Valid VSA-1526 token returns creatorEdition + real count + zero PII
+    // (a) Valid VSA-1526 token returns creatorEdition + real count + real SHA-256 ref + zero PII
     const r1 = await fetch(`${BASE_URL}/api/verify-card?id=VSA-1526&token=tok-vsa-1526-valid`);
     const p1 = await r1.json();
     check(
-      r1.status === 200 && p1.verdict === 'VALID' && p1.creatorEdition?.edition === 'ED. 001' &&
+      r1.status === 200 && p1.verdict === 'VALID' && p1.creatorEdition?.edition === '№ 001' &&
+      /^[0-9A-F]{4}-[0-9A-F]{4}$/.test(p1.creatorEdition?.shaFingerprint || '') &&
       p1.creatorEdition?.verifiedScans >= 6 && Array.isArray(p1.creatorEdition?.dailyScans) &&
       p1.creatorEdition.dailyScans.length === 36,
-      'Valid VSA-1526 returns creatorEdition with real scan stats (36-day buckets)'
+      'Valid VSA-1526 returns creatorEdition with real SHA-256 ref and scan stats (36-day buckets)'
     );
     const serialized = JSON.stringify(p1);
     check(
@@ -270,7 +271,7 @@ async function run() {
     await cdp.send('Page.navigate', { url: `${BASE_URL}/verification.html?id=VSA-1526&token=tok-vsa-1526-valid` });
     let loaded = false;
     for (let i = 0; i < 40; i++) {
-      const ok = await cdp.evaluate("Boolean(document.querySelector('.creator-shell') && document.querySelector('.creator-avatar-ring img')?.complete)");
+      const ok = await cdp.evaluate("Boolean(document.querySelector('.cs-shell') && document.querySelector('.cs-portrait-frame img')?.complete)");
       if (ok) { loaded = true; break; }
       await new Promise((r) => setTimeout(r, 150));
     }
@@ -279,27 +280,34 @@ async function run() {
     const metrics = await cdp.evaluate(`({
       creatorMode: document.body.classList.contains('creator-mode'),
       overflowX: document.documentElement.scrollWidth - window.innerWidth,
-      name: document.querySelector('.creator-name')?.innerText || '',
-      scansText: document.querySelector('.creator-scans-value')?.innerText || '',
-      bars: document.querySelectorAll('.creator-spark-bar').length,
-      logoLoaded: (document.querySelector('.creator-shield-crop img')?.naturalWidth || 0) > 0,
-      photoLoaded: (document.querySelector('.creator-avatar-ring img')?.naturalWidth || 0) > 0
+      firstName: document.querySelector('.cs-split-left')?.innerText || '',
+      bpCells: document.querySelectorAll('.cs-bp-cell').length,
+      logoLoaded: (document.querySelector('.cs-shield-btn img')?.naturalWidth || 0) > 0,
+      photoLoaded: (document.querySelector('.cs-portrait-frame img')?.naturalWidth || 0) > 0,
+      certText: document.querySelector('.cs-cert-card')?.innerText || ''
     })`);
-    check(loaded && metrics.creatorMode && metrics.name === 'Salim Bhat', 'Browser renders Creator Edition for valid VSA-1526');
+    check(loaded && metrics.creatorMode && metrics.firstName.toUpperCase() === 'SALIM' && metrics.certText.toUpperCase().includes('OFFICIAL VERIFICATION RESOLVED'), 'Browser renders Swiss Synthesis Creator Edition for valid VSA-1526');
     check(metrics.overflowX <= 1, `No horizontal overflow on 390px phone (delta=${metrics.overflowX}px)`);
-    check(metrics.bars === 36 && metrics.logoLoaded && metrics.photoLoaded, 'VSA logo, portrait photo, and 36 sparkline bars rendered cleanly');
+    check(metrics.bpCells === 4 && metrics.logoLoaded && metrics.photoLoaded, 'VSA shield, portrait photo, and 4 blueprint cells rendered cleanly');
 
     if (SCREENSHOT_PATH) {
       const shot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
       fs.mkdirSync(path.dirname(SCREENSHOT_PATH), { recursive: true });
       fs.writeFileSync(SCREENSHOT_PATH, Buffer.from(shot.data, 'base64'));
       console.log(`  INFO: Saved screenshot to ${SCREENSHOT_PATH}`);
+
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: 660, height: 1080, deviceScaleFactor: 2, mobile: false });
+      await new Promise((r) => setTimeout(r, 250));
+      const dShot = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
+      const dPath = SCREENSHOT_PATH.replace(/\.png$/i, '_desktop.png');
+      fs.writeFileSync(dPath, Buffer.from(dShot.data, 'base64'));
+      console.log(`  INFO: Saved desktop screenshot to ${dPath}`);
     }
 
     // Modal open + Escape close
     await cdp.evaluate("document.getElementById('creator-verified-trigger').click()");
-    const modalOpen = await cdp.evaluate("Boolean(document.getElementById('creator-record-modal')?.innerText.includes('Official Card Record'))");
-    check(modalOpen, 'Clicking Identity Verified opens Official Card Record modal');
+    const modalOpen = await cdp.evaluate("Boolean(document.getElementById('creator-record-modal')?.innerText.toUpperCase().includes('OFFICIAL CARD RECORD'))");
+    check(modalOpen, 'Clicking Official Verification Resolved certificate opens Official Card Record modal');
     await cdp.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
     const modalClosed = await cdp.evaluate("!document.getElementById('creator-record-modal')");
     check(modalClosed, 'Pressing Escape closes Official Card Record modal');

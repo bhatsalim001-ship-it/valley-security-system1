@@ -376,26 +376,26 @@
         }
 
         /* =====================================================================
-           CREATOR EDITION — Exclusively unlocked by server for valid VSA-1526
+           CREATOR EDITION — Swiss Synthesis (server-gated for valid VSA-1526)
            ===================================================================== */
         body.creator-mode {
-            background: #050608;
+            background: #07090b;
             padding: 0;
             align-items: flex-start;
             justify-content: center;
         }
 
         body.creator-mode .verify-container {
-            max-width: 440px;
+            max-width: 620px;
             width: 100%;
             min-height: 100vh;
             padding: 0;
             border-radius: 0;
             border: none;
-            border-left: 1px solid rgba(255, 255, 255, 0.06);
-            border-right: 1px solid rgba(255, 255, 255, 0.06);
-            background: #050608;
-            box-shadow: 0 30px 90px rgba(0, 0, 0, 0.9);
+            border-left: 1px solid rgba(255, 255, 255, 0.08);
+            border-right: 1px solid rgba(255, 255, 255, 0.08);
+            background: #0a0c0e;
+            box-shadow: 0 32px 96px rgba(0, 0, 0, 0.88);
             backdrop-filter: none;
             -webkit-backdrop-filter: none;
             text-align: left;
@@ -407,504 +407,463 @@
             display: none;
         }
 
-        .creator-shell {
+        .cs-shell {
             position: relative;
             width: 100%;
             min-height: 100vh;
-            background: #050608;
-            color: #f8fafc;
+            background-color: #0a0c0e;
+            background-image:
+                linear-gradient(90deg,
+                    transparent calc(25% - 0.5px), rgba(255, 255, 255, 0.055) calc(25% - 0.5px), rgba(255, 255, 255, 0.055) 25%, transparent 25%,
+                    transparent calc(50% - 0.5px), rgba(255, 255, 255, 0.055) calc(50% - 0.5px), rgba(255, 255, 255, 0.055) 50%, transparent 50%,
+                    transparent calc(75% - 0.5px), rgba(255, 255, 255, 0.055) calc(75% - 0.5px), rgba(255, 255, 255, 0.055) 75%, transparent 75%);
+            color: #f4f1ea;
             overflow: hidden;
-            padding-bottom: max(22px, env(safe-area-inset-bottom, 22px));
         }
 
-        .creator-hero-bg {
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            height: 360px;
-            background:
-                linear-gradient(180deg, rgba(5, 6, 8, 0.72) 0%, rgba(5, 6, 8, 0.08) 38%, rgba(5, 6, 8, 0.45) 72%, #050608 100%),
-                url('/img/creator-kashmir-hero.jpg') center 30% / cover no-repeat;
-            z-index: 0;
-            pointer-events: none;
-        }
-
-        .creator-contours {
-            position: absolute;
-            right: -12px;
-            top: 400px;
-            width: 240px;
-            height: 240px;
-            opacity: 0.14;
-            pointer-events: none;
-            z-index: 0;
-        }
-
-        .creator-inner {
+        .cs-topbar {
             position: relative;
-            z-index: 2;
-            padding: max(22px, env(safe-area-inset-top, 22px)) 20px 0 20px;
-        }
-
-        .creator-topbar {
+            z-index: 3;
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 10px;
+            gap: 12px;
+            padding: max(14px, env(safe-area-inset-top, 14px)) 16px 12px 16px;
+            background: rgba(10, 12, 14, 0.92);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.14);
         }
 
-        .creator-brand-left {
+        .cs-brand {
             display: flex;
             align-items: center;
             gap: 10px;
             min-width: 0;
         }
 
-        .creator-shield-btn {
+        .cs-shield-btn {
             background: transparent;
             border: none;
             padding: 0;
-            width: 44px;
-            height: 46px;
+            width: 34px;
+            height: 38px;
             flex-shrink: 0;
             cursor: pointer;
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            border-radius: 8px;
+            border-radius: 4px;
         }
 
-        .creator-shield-crop {
-            width: 42px;
-            height: 44px;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-        }
-
-        .creator-shield-crop img {
+        .cs-shield-btn img {
             width: 100%;
             height: 100%;
             object-fit: contain;
             display: block;
-            filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.55));
         }
 
-        .creator-brand-divider {
-            width: 2px;
-            height: 36px;
-            background: linear-gradient(180deg, #ff2a3c, #b91c2c);
-            flex-shrink: 0;
-            box-shadow: 0 0 10px rgba(255, 42, 60, 0.55);
-        }
-
-        .creator-brand-text {
-            line-height: 1.08;
-            min-width: 0;
-        }
-
-        .creator-brand-name {
+        .cs-brand-title {
             font-family: 'Plus Jakarta Sans', sans-serif;
-            font-size: 18px;
+            font-size: 11px;
             font-weight: 800;
-            color: #ffffff;
-            letter-spacing: -0.02em;
-            white-space: nowrap;
-        }
-
-        .creator-brand-sub {
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            font-size: 15px;
-            font-weight: 400;
-            color: rgba(248, 250, 252, 0.9);
-            letter-spacing: -0.01em;
-            white-space: nowrap;
-        }
-
-        .creator-admin-pill {
-            display: inline-flex;
-            align-items: center;
-            gap: 7px;
-            padding: 6px 13px;
-            border-radius: 999px;
-            border: 1px solid rgba(255, 70, 88, 0.55);
-            background: rgba(10, 10, 14, 0.68);
-            box-shadow: 0 0 14px rgba(255, 42, 60, 0.28), inset 0 0 8px rgba(255, 42, 60, 0.12);
-            font-family: 'Space Mono', monospace;
-            font-size: 11px;
-            font-weight: 700;
-            letter-spacing: 0.14em;
-            color: #f8fafc;
-            flex-shrink: 0;
-        }
-
-        .creator-red-dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            background: #ff2638;
-            box-shadow: 0 0 10px rgba(255, 38, 56, 0.9);
-            flex-shrink: 0;
-        }
-
-        .creator-tagline-strip {
-            margin: 8px 0 0 56px;
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            font-size: 8.5px;
-            font-weight: 600;
-            letter-spacing: 0.14em;
-            color: rgba(241, 245, 249, 0.72);
+            letter-spacing: 0.08em;
+            color: #f4f1ea;
             text-transform: uppercase;
-            white-space: nowrap;
+            line-height: 1.25;
         }
 
-        .creator-identity-row {
-            margin-top: 122px;
-            display: flex;
-            align-items: center;
-            gap: 14px;
-        }
-
-        .creator-avatar-ring {
-            width: 118px;
-            height: 118px;
-            border-radius: 50%;
-            padding: 2.5px;
-            flex-shrink: 0;
-            background: linear-gradient(145deg, #ffffff 0%, #ff8a95 38%, #e11d38 78%, #ff3b52 100%);
-            box-shadow:
-                0 0 26px rgba(255, 38, 56, 0.45),
-                0 14px 30px rgba(0, 0, 0, 0.75);
-        }
-
-        .creator-avatar-ring img {
-            width: 100%;
-            height: 100%;
-            border-radius: 50%;
-            object-fit: cover;
-            object-position: center 18%;
-            display: block;
-            background: #171920;
-            filter: grayscale(100%) contrast(1.08);
-        }
-
-        .creator-verified-pill {
-            flex: 1;
-            min-width: 0;
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            padding: 13px 16px;
-            min-height: 62px;
-            border-radius: 999px;
-            border: 1px solid rgba(255, 62, 82, 0.42);
-            background: linear-gradient(135deg, rgba(20, 14, 18, 0.88), rgba(9, 10, 14, 0.9));
-            box-shadow:
-                0 10px 26px rgba(0, 0, 0, 0.55),
-                0 0 20px rgba(255, 38, 56, 0.14),
-                inset 0 1px 0 rgba(255, 255, 255, 0.08);
-            cursor: pointer;
-            text-align: left;
-            color: #ffffff;
-        }
-
-        .creator-check-circle {
-            width: 30px;
-            height: 30px;
-            border-radius: 50%;
-            background: linear-gradient(145deg, #ff2a3c, #d90429);
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            flex-shrink: 0;
-            box-shadow: 0 0 14px rgba(255, 38, 56, 0.65);
-        }
-
-        .creator-verified-title {
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            font-size: 16px;
-            font-weight: 700;
-            color: #ffffff;
-            line-height: 1.15;
-            white-space: nowrap;
-        }
-
-        .creator-verified-id {
+        .cs-brand-sub {
             font-family: 'Space Mono', monospace;
-            font-size: 11px;
-            letter-spacing: 0.14em;
-            color: rgba(226, 232, 240, 0.8);
-            margin-top: 3px;
-        }
-
-        body.creator-mode h1.creator-name {
-            margin-top: 14px;
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            font-size: 42px;
-            font-weight: 800;
-            line-height: 1.04;
-            letter-spacing: -0.03em;
-            color: #ffffff;
-        }
-
-        .creator-role {
-            margin-top: 4px;
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            font-size: 17px;
-            font-weight: 400;
-            color: rgba(226, 232, 240, 0.82);
-        }
-
-        .creator-name-accent {
-            width: 48px;
-            height: 3px;
-            border-radius: 999px;
-            background: linear-gradient(90deg, #ff1f33, #ff5465);
-            margin-top: 12px;
-            box-shadow: 0 0 12px rgba(255, 31, 51, 0.6);
-        }
-
-        .creator-founder-row {
-            margin-top: 16px;
-            padding-top: 14px;
-            border-top: 1px solid rgba(255, 255, 255, 0.14);
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 10px;
-        }
-
-        .creator-founder-left {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            font-size: 12px;
-            font-weight: 700;
-            letter-spacing: 0.2em;
-            color: #eac76e;
-            white-space: nowrap;
-        }
-
-        .creator-founder-rule {
-            flex: 1;
-            height: 1px;
-            background: linear-gradient(90deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.04));
-        }
-
-        .creator-ed-pill {
-            font-family: 'Space Mono', monospace;
-            font-size: 10px;
-            font-weight: 700;
-            letter-spacing: 0.14em;
-            color: #eac76e;
-            border: 1px solid rgba(234, 199, 110, 0.55);
-            background: rgba(234, 199, 110, 0.06);
-            padding: 3px 10px;
-            border-radius: 999px;
-            white-space: nowrap;
-        }
-
-        .creator-quote {
-            margin-top: 14px;
-            font-family: Georgia, 'Times New Roman', serif;
-            font-style: italic;
-            font-size: 21px;
-            line-height: 1.32;
-            color: #f8fafc;
-            letter-spacing: -0.01em;
-            position: relative;
-        }
-
-        .creator-quote-mark {
-            color: #ef233c;
-            font-style: normal;
-            font-weight: 700;
-            font-size: 26px;
-            line-height: 0;
-            vertical-align: -2px;
-        }
-
-        .creator-section-label {
-            margin-top: 22px;
-            margin-bottom: 12px;
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            font-family: 'Space Mono', monospace;
-            font-size: 11px;
-            font-weight: 700;
-            letter-spacing: 0.18em;
-            color: rgba(226, 232, 240, 0.72);
-            text-transform: uppercase;
-        }
-
-        .creator-slashes {
-            color: #ef233c;
-            letter-spacing: 1px;
-            font-weight: 700;
-        }
-
-        .creator-bento {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 9px;
-        }
-
-        .creator-tile {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            padding: 12px 9px;
-            min-height: 60px;
-            border-radius: 13px;
-            background: linear-gradient(155deg, rgba(18, 20, 26, 0.96), rgba(9, 10, 14, 0.98));
-            border: 1px solid rgba(255, 62, 82, 0.36);
-            box-shadow:
-                inset 0 1px 0 rgba(255, 255, 255, 0.06),
-                0 6px 18px rgba(0, 0, 0, 0.48),
-                0 0 16px rgba(239, 35, 60, 0.14);
-        }
-
-        .creator-tile-icon {
-            width: 22px;
-            height: 22px;
-            color: #f8fafc;
-            flex-shrink: 0;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            filter: drop-shadow(0 0 6px rgba(239, 35, 60, 0.45));
-        }
-
-        .creator-tile-title {
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            font-size: 12.5px;
-            font-weight: 700;
-            color: #ffffff;
-            line-height: 1.18;
-            white-space: nowrap;
-        }
-
-        .creator-tile-sub {
-            font-family: 'Plus Jakarta Sans', sans-serif;
             font-size: 8.5px;
-            color: rgba(186, 196, 212, 0.78);
+            letter-spacing: 0.08em;
+            color: rgba(203, 213, 225, 0.7);
+            text-transform: uppercase;
             margin-top: 2px;
-            line-height: 1.15;
-            white-space: nowrap;
+            line-height: 1.2;
         }
 
-        .creator-scans-card {
-            margin-top: 16px;
-            padding: 14px 16px;
-            border-radius: 16px;
-            background: linear-gradient(145deg, rgba(16, 14, 19, 0.96), rgba(8, 8, 12, 0.98));
-            border: 1px solid rgba(255, 62, 82, 0.45);
-            box-shadow:
-                inset 0 1px 0 rgba(255, 255, 255, 0.07),
-                0 0 22px rgba(239, 35, 60, 0.18),
-                0 10px 24px rgba(0, 0, 0, 0.6);
-            display: flex;
-            align-items: flex-end;
-            justify-content: space-between;
-            gap: 14px;
-        }
-
-        .creator-scans-left {
+        .cs-verify-meta {
+            text-align: right;
+            border-left: 1px solid rgba(255, 255, 255, 0.14);
+            padding-left: 12px;
             flex-shrink: 0;
         }
 
-        .creator-scans-label {
+        .cs-verify-ok {
             display: inline-flex;
             align-items: center;
-            gap: 7px;
-            font-family: 'Space Mono', monospace;
+            gap: 5px;
+            font-family: 'Plus Jakarta Sans', sans-serif;
             font-size: 10px;
-            letter-spacing: 0.15em;
+            font-weight: 800;
+            letter-spacing: 0.09em;
+            color: #34d399;
+            text-transform: uppercase;
+            white-space: nowrap;
+        }
+
+        .cs-verify-line {
+            font-family: 'Space Mono', monospace;
+            font-size: 8px;
+            letter-spacing: 0.06em;
+            color: rgba(203, 213, 225, 0.76);
+            margin-top: 2px;
+            white-space: nowrap;
+        }
+
+        .cs-meta-rail {
+            position: relative;
+            z-index: 3;
+            padding: 7px 14px;
+            text-align: center;
+            font-family: 'Space Mono', monospace;
+            font-size: 8.5px;
+            letter-spacing: 0.09em;
             color: rgba(226, 232, 240, 0.78);
             text-transform: uppercase;
+            background: rgba(10, 12, 14, 0.96);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
-        .creator-scans-value {
-            margin-top: 4px;
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            font-size: 36px;
-            font-weight: 800;
-            line-height: 1;
-            color: #ffffff;
-            font-variant-numeric: tabular-nums;
-            letter-spacing: -0.02em;
-        }
-
-        .creator-scans-sep {
-            width: 1px;
-            height: 44px;
-            background: rgba(255, 255, 255, 0.12);
-            flex-shrink: 0;
-            align-self: center;
-        }
-
-        .creator-sparkline {
-            flex: 1;
-            height: 48px;
-            display: flex;
-            align-items: flex-end;
-            gap: 2.5px;
-            min-width: 0;
-        }
-
-        .creator-spark-bar {
-            flex: 1;
-            min-width: 2px;
-            border-radius: 2px 2px 1px 1px;
-            background: linear-gradient(180deg, #ff3547 0%, #b91c2c 100%);
-            box-shadow: 0 0 6px rgba(255, 42, 60, 0.35);
-        }
-
-        .creator-spark-bar.is-idle {
-            height: 4px;
-            background: rgba(239, 35, 60, 0.32);
-            box-shadow: none;
-        }
-
-        .creator-bottom-wave {
+        .cs-hero {
             position: relative;
-            z-index: 1;
-            margin-top: 14px;
+            padding: 28px 16px 54px 16px;
+            background:
+                linear-gradient(180deg, rgba(10, 12, 14, 0.35) 0%, rgba(10, 12, 14, 0.12) 45%, rgba(10, 12, 14, 0.72) 82%, #0a0c0e 100%),
+                url('/img/creator-kashmir-dusk.jpg') center 38% / cover no-repeat;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .cs-hero-grid {
+            position: relative;
+            z-index: 2;
+            display: grid;
+            grid-template-columns: 1fr auto 1fr;
+            align-items: center;
+            gap: 12px;
+        }
+
+        body.creator-mode h1.cs-split-name,
+        body.creator-mode .cs-split-name {
+            font-family: 'Cinzel', Georgia, serif;
+            font-weight: 700;
+            font-size: clamp(26px, 7.6vw, 52px);
+            line-height: 0.95;
+            letter-spacing: 0.03em;
+            color: #f4f1ea;
+            text-transform: uppercase;
+            text-shadow: 0 6px 26px rgba(0, 0, 0, 0.65);
+            margin: 0;
+        }
+
+        .cs-split-left {
+            text-align: right;
+        }
+
+        .cs-split-right {
+            text-align: left;
+        }
+
+        .cs-portrait-frame {
+            width: clamp(118px, 31vw, 178px);
+            aspect-ratio: 3 / 4;
+            overflow: hidden;
+            border-radius: 3px;
+            border: 1px solid rgba(214, 194, 146, 0.42);
+            background: #14181e;
+            box-shadow: 0 22px 46px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.06);
+            position: relative;
+        }
+
+        .cs-portrait-frame img {
             width: 100%;
-            height: 48px;
+            height: 100%;
+            object-fit: cover;
+            object-position: center 14%;
             display: block;
+            filter: contrast(1.06) saturate(0.9) brightness(0.96);
+        }
+
+        .cs-portrait-frame::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(180deg, rgba(10, 12, 14, 0) 64%, rgba(10, 12, 14, 0.48) 100%);
             pointer-events: none;
         }
 
-        .creator-micro-footer {
+        .cs-role-block {
             position: relative;
             z-index: 2;
-            padding: 0 20px;
-            margin-top: -14px;
+            margin-top: 18px;
             display: flex;
-            align-items: center;
+            align-items: flex-end;
             justify-content: space-between;
-            gap: 8px;
-            font-family: 'Space Mono', monospace;
-            font-size: 9px;
-            letter-spacing: 0.08em;
-            color: rgba(148, 163, 184, 0.65);
+            gap: 12px;
+            flex-wrap: wrap;
         }
 
-        .creator-record-btn {
-            background: transparent;
-            border: none;
-            color: rgba(226, 232, 240, 0.78);
+        .cs-role-title {
+            font-family: Georgia, 'Times New Roman', serif;
+            font-size: clamp(16px, 4.2vw, 20px);
+            font-weight: 400;
+            color: #f4f1ea;
+            line-height: 1.2;
+        }
+
+        .cs-role-sub {
             font-family: 'Space Mono', monospace;
             font-size: 9px;
+            letter-spacing: 0.1em;
+            color: rgba(226, 232, 240, 0.78);
+            text-transform: uppercase;
+            margin-top: 4px;
+        }
+
+        .cs-script-wrap {
+            text-align: right;
+        }
+
+        .cs-script-name {
+            font-family: Georgia, 'Times New Roman', serif;
+            font-style: italic;
+            font-size: 20px;
+            color: #d4bc84;
+            line-height: 1.05;
+        }
+
+        .cs-script-caption {
+            font-family: 'Space Mono', monospace;
+            font-size: 7.5px;
             letter-spacing: 0.08em;
-            text-decoration: underline;
+            color: rgba(203, 213, 225, 0.68);
+            text-transform: uppercase;
+            margin-top: 2px;
+        }
+
+        .cs-cert-wrap {
+            position: relative;
+            z-index: 4;
+            margin: -34px auto 0 auto;
+            padding: 0 18px;
+            max-width: 408px;
+        }
+
+        .cs-cert-card {
+            position: relative;
+            width: 100%;
+            text-align: left;
             cursor: pointer;
-            padding: 8px 4px;
-            min-height: 36px;
+            border: 1px solid rgba(18, 20, 24, 0.22);
+            border-radius: 10px;
+            padding: 16px 18px;
+            background: #ece8df;
+            color: #14171c;
+            box-shadow:
+                0 22px 48px rgba(0, 0, 0, 0.72),
+                0 1px 0 rgba(255, 255, 255, 0.75) inset;
+            overflow: hidden;
+            display: block;
+            transition: transform 180ms ease;
+        }
+
+        .cs-cert-card:hover {
+            transform: translateY(-2px);
+        }
+
+        .cs-cert-guilloche {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            opacity: 0.26;
+            pointer-events: none;
+        }
+
+        .cs-cert-body {
+            position: relative;
+            z-index: 2;
+        }
+
+        .cs-cert-head {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-size: 12px;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            color: #111318;
+            text-transform: uppercase;
+            padding-bottom: 9px;
+            border-bottom: 1px solid rgba(17, 19, 24, 0.14);
+        }
+
+        .cs-cert-rows {
+            margin-top: 9px;
+            font-family: 'Space Mono', monospace;
+            font-size: 9px;
+            line-height: 1.65;
+            color: #2b3038;
+            letter-spacing: 0.03em;
+            padding-right: 78px;
+        }
+
+        .cs-cert-rows strong {
+            color: #0e1014;
+            font-weight: 700;
+        }
+
+        .cs-cert-org {
+            margin-top: 10px;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-size: 10.5px;
+            font-weight: 800;
+            letter-spacing: 0.03em;
+            color: #111318;
+            text-transform: uppercase;
+            padding-right: 78px;
+        }
+
+        .cs-cert-foot {
+            font-family: 'Space Mono', monospace;
+            font-size: 7px;
+            letter-spacing: 0.05em;
+            color: #474f5c;
+            text-transform: uppercase;
+            margin-top: 2px;
+            padding-right: 78px;
+        }
+
+        .cs-cert-seals {
+            position: absolute;
+            right: 12px;
+            bottom: 12px;
+            z-index: 2;
+            display: flex;
+            align-items: flex-end;
+            gap: 6px;
+            pointer-events: none;
+        }
+
+        .cs-holo-square {
+            width: 34px;
+            height: 34px;
+            border-radius: 4px;
+            border: 1px solid rgba(17, 19, 24, 0.2);
+            background:
+                linear-gradient(135deg, #c9d6e2 0%, #f1e6d2 26%, #bfd8d2 50%, #e1d4ec 74%, #cbd5e1 100%);
+            box-shadow: inset 0 0 8px rgba(255, 255, 255, 0.75);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Space Mono', monospace;
+            font-size: 7px;
+            font-weight: 700;
+            color: rgba(17, 19, 24, 0.65);
+            letter-spacing: 0.05em;
+        }
+
+        .cs-quote-section {
+            position: relative;
+            padding: 36px 26px 32px 26px;
+            text-align: center;
+        }
+
+        .cs-contours-bg {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            opacity: 0.12;
+            pointer-events: none;
+        }
+
+        .cs-quote {
+            position: relative;
+            z-index: 2;
+            font-family: Georgia, 'Times New Roman', serif;
+            font-style: italic;
+            font-size: clamp(18px, 4.9vw, 24px);
+            line-height: 1.42;
+            color: #f4f1ea;
+            max-width: 460px;
+            margin: 0 auto;
+        }
+
+        .cs-quote-attr {
+            position: relative;
+            z-index: 2;
+            margin-top: 16px;
+            font-family: 'Space Mono', monospace;
+            font-size: 8.5px;
+            letter-spacing: 0.14em;
+            color: #c9b078;
+            text-transform: uppercase;
+        }
+
+        .cs-blueprints {
+            position: relative;
+            z-index: 2;
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            border-top: 1px solid rgba(255, 255, 255, 0.12);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+            background: rgba(8, 10, 12, 0.6);
+        }
+
+        .cs-bp-cell {
+            padding: 18px 12px 16px 12px;
+            border-right: 1px solid rgba(255, 255, 255, 0.09);
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+        }
+
+        .cs-bp-cell:last-child {
+            border-right: none;
+        }
+
+        .cs-bp-svg {
+            width: 100%;
+            height: 62px;
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .cs-bp-title {
+            font-family: 'Space Mono', monospace;
+            font-size: 8.5px;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+            color: #f4f1ea;
+            text-transform: uppercase;
+            line-height: 1.3;
+        }
+
+        .cs-bp-sub {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-size: 9px;
+            color: rgba(148, 163, 184, 0.85);
+            line-height: 1.35;
+            margin-top: 4px;
+        }
+
+        .cs-footer {
+            position: relative;
+            z-index: 2;
+            padding: 12px 14px max(16px, env(safe-area-inset-bottom, 16px)) 14px;
+            text-align: center;
+            font-family: 'Space Mono', monospace;
+            font-size: 7.5px;
+            letter-spacing: 0.08em;
+            color: rgba(148, 163, 184, 0.72);
+            text-transform: uppercase;
+            line-height: 1.5;
         }
 
         .creator-modal-backdrop {
@@ -922,35 +881,37 @@
 
         .creator-modal {
             width: 100%;
-            max-width: 380px;
-            border-radius: 18px;
-            background: #0c0d12;
-            border: 1px solid rgba(255, 62, 82, 0.42);
-            box-shadow: 0 25px 60px rgba(0, 0, 0, 0.85), 0 0 24px rgba(239, 35, 60, 0.16);
+            max-width: 390px;
+            border-radius: 10px;
+            background: #ece8df;
+            border: 1px solid rgba(17, 19, 24, 0.25);
+            box-shadow: 0 28px 70px rgba(0, 0, 0, 0.82);
             padding: 20px;
-            color: #f8fafc;
+            color: #111318;
         }
 
         .creator-modal-head {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            margin-bottom: 14px;
+            margin-bottom: 12px;
         }
 
         .creator-modal-title {
             font-family: 'Plus Jakarta Sans', sans-serif;
-            font-size: 16px;
-            font-weight: 700;
+            font-size: 15px;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
         }
 
         .creator-modal-close {
             width: 40px;
             height: 40px;
-            border-radius: 10px;
-            border: 1px solid rgba(255, 255, 255, 0.14);
-            background: rgba(255, 255, 255, 0.04);
-            color: #f8fafc;
+            border-radius: 6px;
+            border: 1px solid rgba(17, 19, 24, 0.2);
+            background: rgba(17, 19, 24, 0.05);
+            color: #111318;
             cursor: pointer;
             font-size: 18px;
             line-height: 1;
@@ -960,7 +921,7 @@
             display: flex;
             flex-direction: column;
             gap: 10px;
-            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            border-top: 1px solid rgba(17, 19, 24, 0.16);
             padding-top: 12px;
         }
 
@@ -973,33 +934,45 @@
         }
 
         .creator-modal-row span:first-child {
-            color: #94a3b8;
+            color: #4b5563;
             text-transform: uppercase;
             font-family: 'Space Mono', monospace;
-            font-size: 10px;
-            letter-spacing: 0.08em;
+            font-size: 9.5px;
+            letter-spacing: 0.06em;
         }
 
         .creator-modal-row span:last-child {
-            color: #f8fafc;
+            color: #0f172a;
             font-weight: 700;
             text-align: right;
             font-family: 'Space Mono', monospace;
-            font-size: 11px;
+            font-size: 10.5px;
         }
 
-        @media (max-width: 380px) {
-            .creator-inner {
-                padding: max(18px, env(safe-area-inset-top, 18px)) 14px 0 14px;
+        @media (max-width: 539px) {
+            .cs-topbar {
+                padding: max(12px, env(safe-area-inset-top, 12px)) 12px 10px 12px;
+                gap: 8px;
             }
-            .creator-brand-name { font-size: 16px; }
-            .creator-brand-sub { font-size: 13px; }
-            .creator-tagline-strip { font-size: 7.5px; margin-left: 52px; }
-            .creator-avatar-ring { width: 100px; height: 100px; }
-            .creator-name { font-size: 36px; }
-            .creator-quote { font-size: 20px; }
-            .creator-tile-title { font-size: 12.5px; }
-            .creator-tile-sub { font-size: 8.5px; }
+            .cs-brand-title { font-size: 9.5px; }
+            .cs-brand-sub { font-size: 7.5px; }
+            .cs-verify-meta { padding-left: 8px; }
+            .cs-verify-ok { font-size: 9px; }
+            .cs-verify-line { font-size: 7px; }
+            .cs-meta-rail { font-size: 7.4px; letter-spacing: 0.05em; white-space: normal; line-height: 1.55; }
+            .cs-blueprints {
+                grid-template-columns: repeat(2, 1fr);
+            }
+            .cs-bp-cell:nth-child(2n) {
+                border-right: none;
+            }
+            .cs-bp-cell:nth-child(-n+2) {
+                border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+            }
+            .cs-cert-rows { padding-right: 68px; font-size: 8.5px; }
+            .cs-holo-square { width: 30px; height: 30px; }
+            .cs-role-block { flex-direction: column; align-items: flex-start; }
+            .cs-script-wrap { text-align: left; }
         }
     </style>
     <link rel="stylesheet" href="/accessibility.css?v=4">
@@ -1117,177 +1090,185 @@
             const photoUrl = sanitizeImageUrl(guard.photo, fallbackAvatar);
             const totalScans = Math.max(1, Number(ce.verifiedScans || 1));
             const rawDaily = Array.isArray(ce.dailyScans) ? ce.dailyScans.map((n) => Math.max(0, Number(n || 0))) : [];
-            const series = rawDaily.length === 36 ? rawDaily : new Array(36).fill(0).map((_, i) => (i === 35 ? 1 : 0));
-            const maxBar = Math.max(1, ...series);
-
-            const barsHtml = series.map((count) => {
-                if (count <= 0) {
-                    return '<span class="creator-spark-bar is-idle" aria-hidden="true"></span>';
-                }
-                const pct = Math.max(18, Math.round((count / maxBar) * 100));
-                return `<span class="creator-spark-bar" style="height:${pct}%" title="${count} valid scan${count === 1 ? '' : 's'}"></span>`;
-            }).join('');
-
+            const nameParts = String(guard.name || 'Salim Bhat').trim().split(/\s+/);
+            const firstName = escapeHtml(nameParts[0] || 'SALIM');
+            const lastName = escapeHtml(nameParts.slice(1).join(' ') || 'BHAT');
             const displayName = escapeHtml(guard.name || 'Salim Bhat');
             const displayRole = escapeHtml(guard.designation || 'Administrative Controller');
             const displayId = escapeHtml(guard.id || 'VSA-1526');
-            const displayBadge = escapeHtml(ce.badge || 'ADMIN');
-            const displayLabel = escapeHtml(ce.label || 'FOUNDER & CREATOR');
-            const displayEdition = escapeHtml(ce.edition || 'ED. 001');
-            const displayTagline = escapeHtml(ce.tagline || 'I built this system for the people who keep the Valley safe.');
+            const displayEdition = escapeHtml(ce.edition || '№ 001');
+            const displayBadge = escapeHtml(ce.badge || 'FOUNDER EDITION');
+            const displayLabel = escapeHtml(ce.label || 'SALIM BHAT — THE MIND BEHIND THE SYSTEM');
+            const displayTagline = escapeHtml(ce.tagline || 'What began as a vision became a system. What drives it forward is the belief that excellence is never the destination — it is the standard.');
+            const shaFp = escapeHtml(ce.shaFingerprint || 'VERIFIED');
+            const scansLabel = escapeHtml(totalScans.toLocaleString('en-IN'));
+
+            // Build oscilloscope pulse line derived subtly from real daily activity (fallback steady heartbeat shape)
+            const waveSamples = rawDaily.length >= 12 ? rawDaily.slice(-12) : [0, 0, 1, 0, 2, 1, 0, 3, 1, 0, 2, 1];
+            const waveMax = Math.max(1, ...waveSamples);
+            const pulsePoints = waveSamples.map((v, i) => {
+                const x = Math.round((i / (waveSamples.length - 1)) * 120);
+                const amp = v > 0 ? Math.min(20, 6 + Math.round((v / waveMax) * 14)) : (i % 3 === 1 ? 4 : 2);
+                const y = i % 2 === 0 ? 28 - amp : 28 + Math.round(amp * 0.78);
+                return `${x},${y}`;
+            }).join(' ');
+
             const titleEl = document.getElementById('verify-page-title');
-            if (titleEl) titleEl.innerText = `${guard.name || 'Salim Bhat'} — Verified Creator Pass`;
+            if (titleEl) titleEl.innerText = `${guard.name || 'Salim Bhat'} — Official Creator Record`;
 
             document.body.classList.add('creator-mode');
             container.innerHTML = `
-                <div class="creator-shell" data-verdict="VALID" data-creator-edition="true">
-                    <div class="creator-hero-bg" aria-hidden="true"></div>
-                    <svg class="creator-contours" viewBox="0 0 240 240" fill="none" aria-hidden="true">
-                        <path d="M240 20C170 40 165 95 110 118C55 141 42 188 0 220" stroke="#e2e8f0" stroke-width="1"/>
-                        <path d="M240 42C180 60 175 112 125 132C75 152 60 198 18 232" stroke="#e2e8f0" stroke-width="0.9"/>
-                        <path d="M240 66C190 82 184 128 140 148C96 168 82 208 42 240" stroke="#e2e8f0" stroke-width="0.8"/>
-                        <path d="M240 92C200 105 196 146 156 164C116 182 104 218 72 240" stroke="#e2e8f0" stroke-width="0.7"/>
-                        <path d="M240 118C210 130 206 164 172 180C138 196 128 224 104 240" stroke="#e2e8f0" stroke-width="0.6"/>
-                        <path d="M240 146C218 156 216 182 190 196C164 210 156 230 138 240" stroke="#e2e8f0" stroke-width="0.5"/>
-                    </svg>
-
-                    <div class="creator-inner">
-                        <header class="creator-topbar">
-                            <div class="creator-brand-left">
-                                <button type="button" class="creator-shield-btn" id="creator-shield-trigger" aria-label="Valley Security Agency emblem">
-                                    <span class="creator-shield-crop">
-                                        <img src="/img/vsa-shield-white.png" alt="Valley Security Agency Shield">
-                                    </span>
-                                </button>
-                                <span class="creator-brand-divider" aria-hidden="true"></span>
-                                <div class="creator-brand-text">
-                                    <div class="creator-brand-name">Valley Security</div>
-                                    <div class="creator-brand-sub">Service Agency</div>
-                                </div>
+                <div class="cs-shell" data-verdict="VALID" data-creator-edition="true">
+                    <header class="cs-topbar">
+                        <div class="cs-brand">
+                            <button type="button" class="cs-shield-btn" id="creator-shield-trigger" aria-label="Valley Security Service Agency emblem">
+                                <img src="/img/vsa-shield-white.png" alt="Valley Security Agency Shield">
+                            </button>
+                            <div>
+                                <div class="cs-brand-title">Valley Security Service Agency</div>
+                                <div class="cs-brand-sub">VSA // Official Verification Portal</div>
                             </div>
-                            <span class="creator-admin-pill">
-                                <span class="creator-red-dot" aria-hidden="true"></span>
-                                ${displayBadge}
-                            </span>
-                        </header>
-                        <div class="creator-tagline-strip">SECURITY &nbsp;|&nbsp; MANPOWER &nbsp;|&nbsp; FACILITY MANAGEMENT</div>
+                        </div>
+                        <div class="cs-verify-meta">
+                            <div class="cs-verify-ok">
+                                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                                <span>Identity Verified</span>
+                            </div>
+                            <div class="cs-verify-line">STATUS: ACTIVE // ${displayId}</div>
+                            <div class="cs-verify-line">SHA-256: ${shaFp}</div>
+                        </div>
+                    </header>
 
-                        <section class="creator-identity-row" aria-label="Verified Identity">
-                            <div class="creator-avatar-ring">
+                    <div class="cs-meta-rail">
+                        ${displayBadge} ${displayEdition} &nbsp;//&nbsp; SRINAGAR, KASHMIR &nbsp;//&nbsp; 34&deg;05'N 74&deg;48'E &nbsp;//&nbsp; SCANS: ${scansLabel}
+                    </div>
+
+                    <section class="cs-hero" aria-label="Verified Identity Hero">
+                        <div class="cs-hero-grid">
+                            <h1 class="cs-split-name cs-split-left">${firstName}</h1>
+                            <div class="cs-portrait-frame">
                                 <img src="${escapeHtml(photoUrl)}" alt="${displayName}">
                             </div>
-                            <button type="button" class="creator-verified-pill" id="creator-verified-trigger" aria-label="View full verification record">
-                                <span class="creator-check-circle" aria-hidden="true">
-                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-                                </span>
-                                <span>
-                                    <span class="creator-verified-title" style="display:block;">Identity Verified</span>
-                                    <span class="creator-verified-id" style="display:block;">${displayId}</span>
-                                </span>
-                            </button>
-                        </section>
-
-                        <h1 class="creator-name">${displayName}</h1>
-                        <p class="creator-role">${displayRole}</p>
-                        <div class="creator-name-accent" aria-hidden="true"></div>
-
-                        <div class="creator-founder-row">
-                            <span class="creator-founder-left">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="#eac76e" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-                                ${displayLabel}
-                            </span>
-                            <span class="creator-founder-rule" aria-hidden="true"></span>
-                            <span class="creator-ed-pill">${displayEdition}</span>
+                            <div class="cs-split-name cs-split-right" aria-hidden="true">${lastName}</div>
                         </div>
 
-                        <blockquote class="creator-quote">
-                            <span class="creator-quote-mark" aria-hidden="true">&ldquo;</span>
-                            ${displayTagline}
-                            <span class="creator-quote-mark" aria-hidden="true">&rdquo;</span>
-                        </blockquote>
-
-                        <div class="creator-section-label">
-                            <span class="creator-slashes" aria-hidden="true">///</span>
-                            <span>BUILT BY SALIM</span>
+                        <div class="cs-role-block">
+                            <div>
+                                <div class="cs-role-title">${displayRole}</div>
+                                <div class="cs-role-sub">Employee ID: ${displayId} &middot; ${displayBadge}</div>
+                            </div>
+                            <div class="cs-script-wrap">
+                                <div class="cs-script-name">${displayName}</div>
+                                <div class="cs-script-caption">The Mind Behind the System</div>
+                            </div>
                         </div>
+                    </section>
 
-                        <section class="creator-bento" aria-label="Systems built by Salim">
-                            <div class="creator-tile">
-                                <span class="creator-tile-icon" aria-hidden="true">
-                                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3M14 20h6"/></svg>
-                                </span>
-                                <div>
-                                    <div class="creator-tile-title">ID &amp; QR Engine</div>
-                                    <div class="creator-tile-sub">Generate &middot; Verify &middot; Manage</div>
+                    <div class="cs-cert-wrap">
+                        <button type="button" class="cs-cert-card" id="creator-verified-trigger" aria-label="Open Official Card Record details">
+                            <svg class="cs-cert-guilloche" viewBox="0 0 400 180" preserveAspectRatio="none" fill="none" aria-hidden="true">
+                                <path d="M-20 40 Q80 0 180 40 T380 40 T440 40" stroke="#7c7262" stroke-width="0.6"/>
+                                <path d="M-20 55 Q80 15 180 55 T380 55 T440 55" stroke="#7c7262" stroke-width="0.6"/>
+                                <path d="M-20 70 Q80 30 180 70 T380 70 T440 70" stroke="#7c7262" stroke-width="0.6"/>
+                                <path d="M-20 85 Q80 45 180 85 T380 85 T440 85" stroke="#7c7262" stroke-width="0.5"/>
+                                <path d="M-20 115 Q80 155 180 115 T380 115 T440 115" stroke="#7c7262" stroke-width="0.6"/>
+                                <path d="M-20 130 Q80 170 180 130 T380 130 T440 130" stroke="#7c7262" stroke-width="0.6"/>
+                                <circle cx="315" cy="95" r="56" stroke="#7c7262" stroke-width="0.6"/>
+                                <circle cx="315" cy="95" r="46" stroke="#7c7262" stroke-width="0.5" stroke-dasharray="3 2"/>
+                                <circle cx="315" cy="95" r="36" stroke="#7c7262" stroke-width="0.5"/>
+                            </svg>
+                            <div class="cs-cert-body">
+                                <div class="cs-cert-head">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#15803d" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                                    <span>Official Verification Resolved</span>
                                 </div>
-                            </div>
-                            <div class="creator-tile">
-                                <span class="creator-tile-icon" aria-hidden="true">
-                                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-                                </span>
-                                <div>
-                                    <div class="creator-tile-title">Bulk PDF Studio</div>
-                                    <div class="creator-tile-sub">Create &middot; Merge &middot; Export</div>
+                                <div class="cs-cert-rows">
+                                    <div>CREDENTIAL: <strong>${displayId}</strong></div>
+                                    <div>STATUS: <strong>AUTHORIZED &amp; ACTIVE</strong></div>
+                                    <div>DESIGNATION: <strong>${escapeHtml((guard.designation || 'Administrative Controller').toUpperCase())}</strong></div>
                                 </div>
+                                <div class="cs-cert-org">Valley Security Service Agency</div>
+                                <div class="cs-cert-foot">Authentication Validated // Official Verification Record</div>
                             </div>
-                            <div class="creator-tile">
-                                <span class="creator-tile-icon" aria-hidden="true">
-                                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
-                                </span>
-                                <div>
-                                    <div class="creator-tile-title">Live Verification</div>
-                                    <div class="creator-tile-sub">Real-time &middot; Secure &middot; Reliable</div>
-                                </div>
+                            <div class="cs-cert-seals" aria-hidden="true">
+                                <svg width="34" height="34" viewBox="0 0 40 40" fill="none">
+                                    <circle cx="20" cy="20" r="17" stroke="rgba(17,19,24,0.34)" stroke-width="1"/>
+                                    <circle cx="20" cy="20" r="13" stroke="rgba(17,19,24,0.28)" stroke-width="0.8" stroke-dasharray="2 1.8"/>
+                                    <circle cx="20" cy="20" r="8" stroke="rgba(17,19,24,0.3)" stroke-width="0.8"/>
+                                    <text x="20" y="22.5" text-anchor="middle" font-family="Space Mono, monospace" font-size="6.5" font-weight="700" fill="rgba(17,19,24,0.55)">VSA</text>
+                                </svg>
+                                <span class="cs-holo-square">001</span>
                             </div>
-                            <div class="creator-tile">
-                                <span class="creator-tile-icon" aria-hidden="true">
-                                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><line x1="12" y1="12" x2="18.3" y2="5.7"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>
-                                </span>
-                                <div>
-                                    <div class="creator-tile-title">Tender Radar</div>
-                                    <div class="creator-tile-sub">Find &middot; Track &middot; Get Alerts</div>
-                                </div>
-                            </div>
-                        </section>
-
-                        <section class="creator-scans-card" aria-label="Verified scan count">
-                            <div class="creator-scans-left">
-                                <div class="creator-scans-label">
-                                    <span class="creator-red-dot" aria-hidden="true"></span>
-                                    <span>VERIFIED SCANS</span>
-                                </div>
-                                <div class="creator-scans-value">${escapeHtml(totalScans.toLocaleString('en-IN'))}</div>
-                            </div>
-                            <span class="creator-scans-sep" aria-hidden="true"></span>
-                            <div class="creator-sparkline" role="img" aria-label="Daily valid scans over the last 36 days">
-                                ${barsHtml}
-                            </div>
-                        </section>
+                        </button>
                     </div>
 
-                    <svg class="creator-bottom-wave" viewBox="0 0 440 52" preserveAspectRatio="none" aria-hidden="true">
-                        <defs>
-                            <linearGradient id="creatorWaveGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                                <stop offset="0%" stop-color="#ff1f33" stop-opacity="0.15"/>
-                                <stop offset="28%" stop-color="#ff2a3c" stop-opacity="0.9"/>
-                                <stop offset="55%" stop-color="#ff6b7a" stop-opacity="0.5"/>
-                                <stop offset="82%" stop-color="#e11d38" stop-opacity="0.95"/>
-                                <stop offset="100%" stop-color="#ff1f33" stop-opacity="0.18"/>
-                            </linearGradient>
-                            <linearGradient id="creatorWaveFill" x1="0%" y1="0%" x2="0%" y2="100%">
-                                <stop offset="0%" stop-color="#ff1f33" stop-opacity="0.24"/>
-                                <stop offset="100%" stop-color="#050608" stop-opacity="0"/>
-                            </linearGradient>
-                        </defs>
-                        <path d="M0 10 C80 12, 115 44, 210 38 C305 32, 340 10, 440 18 L440 52 L0 52 Z" fill="url(#creatorWaveFill)"/>
-                        <path d="M0 10 C80 12, 115 44, 210 38 C305 32, 340 10, 440 18" stroke="url(#creatorWaveGrad)" stroke-width="1.6" fill="none"/>
-                        <path d="M0 24 C95 44, 155 48, 255 30 C335 16, 385 10, 440 12" stroke="url(#creatorWaveGrad)" stroke-width="1.1" opacity="0.65" fill="none"/>
-                    </svg>
+                    <section class="cs-quote-section" aria-label="Founder statement">
+                        <svg class="cs-contours-bg" viewBox="0 0 620 200" preserveAspectRatio="none" fill="none" aria-hidden="true">
+                            <path d="M-10 30C60 50 90 120 150 140" stroke="#e2e8f0" stroke-width="0.8"/>
+                            <path d="M-10 55C50 75 80 145 135 168" stroke="#e2e8f0" stroke-width="0.7"/>
+                            <path d="M-10 82C40 102 70 170 115 196" stroke="#e2e8f0" stroke-width="0.6"/>
+                            <path d="M630 105C560 125 530 155 470 198" stroke="#e2e8f0" stroke-width="0.8"/>
+                            <path d="M630 130C575 148 545 175 498 202" stroke="#e2e8f0" stroke-width="0.7"/>
+                            <path d="M630 156C590 170 568 188 530 204" stroke="#e2e8f0" stroke-width="0.6"/>
+                        </svg>
+                        <blockquote class="cs-quote">&ldquo;${displayTagline}&rdquo;</blockquote>
+                        <div class="cs-quote-attr">${displayLabel}</div>
+                    </section>
 
-                    <div class="creator-micro-footer">
-                        <span>Srinagar, J&amp;K &middot; Official Pass</span>
-                        <button type="button" class="creator-record-btn" id="creator-record-trigger">Card Record</button>
-                    </div>
+                    <section class="cs-blueprints" aria-label="Core systems built by Salim">
+                        <div class="cs-bp-cell">
+                            <div class="cs-bp-svg" aria-hidden="true">
+                                <svg width="58" height="58" viewBox="0 0 60 60" fill="none" stroke="rgba(244,241,234,0.78)" stroke-width="1.2">
+                                    <rect x="6" y="6" width="16" height="16"/><rect x="10" y="10" width="8" height="8" fill="rgba(244,241,234,0.72)"/>
+                                    <rect x="38" y="6" width="16" height="16"/><rect x="42" y="10" width="8" height="8" fill="rgba(244,241,234,0.72)"/>
+                                    <rect x="6" y="38" width="16" height="16"/><rect x="10" y="42" width="8" height="8" fill="rgba(244,241,234,0.72)"/>
+                                    <path d="M28 8v8M28 22v10M28 38v16M8 28h10M24 28h10M40 28h14M38 38h8v8h-8zM50 38v16M38 50h10"/>
+                                </svg>
+                            </div>
+                            <div class="cs-bp-title">01 // ID &amp; QR Engine</div>
+                            <div class="cs-bp-sub">Generate &middot; Verify &middot; Manage</div>
+                        </div>
+                        <div class="cs-bp-cell">
+                            <div class="cs-bp-svg" aria-hidden="true">
+                                <svg width="58" height="58" viewBox="0 0 60 60" fill="none" stroke="rgba(244,241,234,0.78)" stroke-width="1.1">
+                                    <path d="M16 8h20l10 10v34H16V8z"/>
+                                    <path d="M36 8v10h10"/>
+                                    <line x1="22" y1="24" x2="40" y2="24"/><line x1="22" y1="30" x2="40" y2="30"/><line x1="22" y1="36" x2="32" y2="36"/>
+                                    <circle cx="38" cy="42" r="5" stroke="#c9b078"/>
+                                    <path d="M10 14H6v34h4M50 18h4v28h-4" opacity="0.45"/>
+                                </svg>
+                            </div>
+                            <div class="cs-bp-title">02 // Bulk PDF Studio</div>
+                            <div class="cs-bp-sub">Create &middot; Merge &middot; Export</div>
+                        </div>
+                        <div class="cs-bp-cell">
+                            <div class="cs-bp-svg" aria-hidden="true">
+                                <svg width="108" height="56" viewBox="0 0 120 56" fill="none">
+                                    <path d="M0 14h120M0 28h120M0 42h120M20 0v56M40 0v56M60 0v56M80 0v56M100 0v56" stroke="rgba(255,255,255,0.08)" stroke-width="0.7"/>
+                                    <polyline points="${pulsePoints}" stroke="#e11d38" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+                                </svg>
+                            </div>
+                            <div class="cs-bp-title">03 // Live Verification</div>
+                            <div class="cs-bp-sub">Real-time &middot; Secure &middot; Valid</div>
+                        </div>
+                        <div class="cs-bp-cell">
+                            <div class="cs-bp-svg" aria-hidden="true">
+                                <svg width="58" height="58" viewBox="0 0 60 60" fill="none" stroke="rgba(244,241,234,0.72)" stroke-width="1">
+                                    <circle cx="30" cy="30" r="22" opacity="0.45"/><circle cx="30" cy="30" r="14" opacity="0.65"/><circle cx="30" cy="30" r="6" opacity="0.9"/>
+                                    <line x1="6" y1="30" x2="54" y2="30" opacity="0.35"/><line x1="30" y1="6" x2="30" y2="54" opacity="0.35"/>
+                                    <line x1="30" y1="30" x2="46" y2="14" stroke="#f4f1ea" stroke-width="1.4"/>
+                                    <circle cx="42" cy="18" r="2.2" fill="#34d399" stroke="none"/>
+                                    <path d="M4 12V4h8M48 4h8v8M56 48v8h-8M12 56H4v-8" opacity="0.5"/>
+                                </svg>
+                            </div>
+                            <div class="cs-bp-title">04 // Tender Radar</div>
+                            <div class="cs-bp-sub">Find &middot; Track &middot; Get Alerts</div>
+                        </div>
+                    </section>
+
+                    <footer class="cs-footer">
+                        ${displayId} // System Architecture Record &middot; Valley Security Service Agency // Official Verification Record &middot; ${new Date().getFullYear()}
+                    </footer>
                 </div>
             `;
 
@@ -1318,12 +1299,13 @@
                         <div class="creator-modal-rows">
                             <div class="creator-modal-row"><span>Employee ID</span><span>${displayId}</span></div>
                             <div class="creator-modal-row"><span>Card Serial</span><span>${escapeHtml(card.cardUid || '-')}</span></div>
-                            <div class="creator-modal-row"><span>Status</span><span style="color:#4ade80;">ACTIVE &middot; VERIFIED</span></div>
+                            <div class="creator-modal-row"><span>SHA-256 Ref</span><span>${shaFp}</span></div>
+                            <div class="creator-modal-row"><span>Status</span><span style="color:#15803d;">ACTIVE &middot; VERIFIED</span></div>
                             <div class="creator-modal-row"><span>Department</span><span>${escapeHtml(guard.department || '-')}</span></div>
                             <div class="creator-modal-row"><span>Issued</span><span>${escapeHtml(formatDt(card.issuedAt))}</span></div>
                             <div class="creator-modal-row"><span>Valid Until</span><span>${escapeHtml(formatDt(card.expiresAt))}${daysLeft !== null ? ` (${daysLeft}d)` : ''}</span></div>
                             <div class="creator-modal-row"><span>Edition</span><span>${displayEdition}</span></div>
-                            <div class="creator-modal-row"><span>Verified Scans</span><span>${escapeHtml(totalScans.toLocaleString('en-IN'))}</span></div>
+                            <div class="creator-modal-row"><span>Verified Scans</span><span>${scansLabel}</span></div>
                         </div>
                     </div>
                 `;
@@ -1344,10 +1326,8 @@
             };
 
             const verifiedBtn = document.getElementById('creator-verified-trigger');
-            const recordBtn = document.getElementById('creator-record-trigger');
             const shieldBtn = document.getElementById('creator-shield-trigger');
             if (verifiedBtn) verifiedBtn.addEventListener('click', openCreatorModal);
-            if (recordBtn) recordBtn.addEventListener('click', openCreatorModal);
             if (shieldBtn) {
                 let taps = 0;
                 let resetTimer = null;
