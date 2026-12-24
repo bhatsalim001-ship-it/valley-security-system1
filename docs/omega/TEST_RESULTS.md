@@ -62,3 +62,6 @@ its route assertion for delegation and reran (19 passed). No live providers.
 
 ## OMEGA-006
 tests/omega-directory.js passed JSON and disposable PostgreSQL 17.12. Chromium with OMEGA_BROWSER=1 and external Playwright passed fresh dashboard inbox and expiry drill-down. The first UI assertion targeted only table rows, corrected to include default card view. Build, lint and phase 3 (52) passed. Phase 8 initially failed launching Chromium, passed 28 with isolated container launcher. Count only Pending in the inbox. Pending Verification remains a separate directory status. Use the newest issued card ahead of legacy dates.
+
+## OMEGA-007
+tests/omega-registration.js passed on JSON and disposable PostgreSQL. Concurrent identical requests returned one success and one conflict. Confirmed one card, selected project, media compensation on JSON and journal failure rollback on PostgreSQL. Chromium delayed 404 test passed after targeting the actual custom alert. Safe runner onboarding portal 66, smart capture 67 and audit 40 passed. Build and lint passed. No cross-process load test or crash simulation.
