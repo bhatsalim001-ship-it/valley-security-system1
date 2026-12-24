@@ -4245,7 +4245,9 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
 
           if (needsInMemoryCalc) {
             const dbRes = await pool.query(`SELECT data FROM employees ${whereClause} ORDER BY id ASC`, values);
-            let candidates = dbRes.rows.map(r => r.data).filter(e => employeesLib.matchesEmployeeFilters(e, activeFilterSpec));
+            const rows = dbRes.rows.map(r => r.data);
+            activeFilterSpec.latestCards = await cardsLib.loadLatestCards(pool, rows);
+            let candidates = rows.filter(e => employeesLib.matchesEmployeeFilters(e, activeFilterSpec));
             totalCount = candidates.length;
             if (cursor) {
               candidates = candidates.filter(e => e.id > cursor);
@@ -4294,8 +4296,14 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
           emps = dbRes.rows.map(r => r.data);
           totalCount = emps.length;
         }
+        if (isSummary && !activeFilterSpec.latestCards) {
+          activeFilterSpec.latestCards = await cardsLib.loadLatestCards(pool, emps);
+        }
       } else {
         const db = readLocalDbSnapshot();
+        if (isSummary || cardStatus || status === 'expired') {
+          activeFilterSpec.latestCards = employeesLib.latestCardsByEmployee(db.id_cards || []);
+        }
         let allEmps = (db.employees || [])
           .filter(e => employeesLib.matchesEmployeeFilters(e, activeFilterSpec))
           .sort((a, b) => String(a.id || '').localeCompare(String(b.id || '')));
@@ -4357,7 +4365,7 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
           joiningDate: emp.joiningDate,
           cardIssueDate: emp.cardIssueDate || '',
           cardValidity: emp.cardValidity || 3,
-          cardStatus: employeesLib.computeCardStatus(emp),
+          cardStatus: employeesLib.computeCardStatus(emp, new Date(), activeFilterSpec.latestCards?.get(emp.id)),
           documentationComplete: employeesLib.isDocumentationComplete(emp),
           documents: {
             photo: tokenPhoto || '',

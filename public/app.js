@@ -1891,7 +1891,7 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
             docsText = `${adh} | ${pv}`;
         }
 
-        const isExpired = emp.cardStatus === 'EXPIRED' || emp.cardStatus === 'EXPIRING_SOON' || getCardExpirationDate(emp) <= new Date(Date.now() + 30 * 86400 * 1000);
+        const isExpired = emp.cardStatus === 'EXPIRED' || emp.cardStatus === 'EXPIRING_SOON' || (!emp.cardStatus && getCardExpirationDate(emp) <= new Date(Date.now() + 30 * 86400 * 1000));
         const renewBtnHtml = isExpired ? `<button class="btn btn-xs btn-outline btn-renew-card-img" data-id="${escapeHtml(emp.id)}">Renew ID</button>` : '';
         const dupBadgeHtml = emp.duplicateFlag ? `<span class="badge badge-pending" style="font-size: 10px; margin-left: 4px;" title="Duplicate review flag open">DUP</span>` : '';
         const archBadgeHtml = emp.isArchived ? `<span class="badge badge-suspended" style="font-size: 10px; margin-left: 4px;" title="Archived record">ARCHIVED</span>` : '';
@@ -7210,7 +7210,7 @@ function setupEventHandlers() {
     const kpiExpirations = document.getElementById('stat-card-expirations');
     if (kpiExpirations) {
         kpiExpirations.addEventListener('click', () => {
-            resetDirectoryFilters({ cardStatus: 'expiring' });
+            resetDirectoryFilters({ status: 'Active', cardStatus: 'expiring' });
             switchToView('employees');
         });
     }
@@ -22091,11 +22091,38 @@ function setupInboxModalHandlers() {
     }
 }
 
-// Render the entire Inbox (both tabs, update counter dot in header)
-function renderInbox() {
-    renderInboxPendingList();
-    renderInboxRejectedList();
-    updateInboxBadgeCounter();
+// The directory page intentionally excludes onboarding records. Load the inbox independently.
+let inboxRows = [];
+let inboxRequest = 0;
+async function renderInbox() {
+    const request = ++inboxRequest;
+    const bodies = ['pending', 'rejected'].map(tab => document.getElementById('inbox-' + tab + '-table-body'));
+    const message = text => bodies.forEach(body => {
+        if (body) body.innerHTML = '<tr><td colspan="8">' + text + '</td></tr>';
+    });
+    inboxRows = [];
+    message('Loading submissions…');
+    try {
+        const groups = await Promise.all(['Pending', 'Rejected'].map(async status => {
+            const rows = [];
+            let page = 1;
+            while (true) {
+                const res = await fetch(`/api/employees?fields=summary&status=${status}&page=${page}&limit=100`);
+                if (!res.ok) throw Error('Inbox unavailable');
+                const result = await res.json();
+                rows.push(...result.employees.filter(emp => emp.status === status));
+                if (!result.hasMore) return rows;
+                page++;
+            }
+        }));
+        if (request !== inboxRequest) return;
+        inboxRows = groups.flat();
+        renderInboxPendingList();
+        renderInboxRejectedList();
+        updateInboxBadgeCounter();
+    } catch {
+        if (request === inboxRequest) message('Could not load submissions. Reopen the inbox to retry.');
+    }
 }
 
 // Update the red notification dot on the mail icon in the header
@@ -22117,7 +22144,7 @@ function updateInboxBadgeCounter() {
 // Approve ALL currently visible pending submissions in one click
 async function approveAllPending() {
     const filterLocVal = document.getElementById('inbox-filter-location')?.value || '';
-    const pendingList = VSA_STATE.employees.filter(emp => {
+    const pendingList = inboxRows.filter(emp => {
         const matchesStatus = emp.status === 'Pending';
         const matchesLocation = !filterLocVal || emp.department === filterLocVal;
         return matchesStatus && matchesLocation;
@@ -22147,7 +22174,7 @@ async function approveAllPending() {
             const response = await fetch(`/api/employees/${emp.id}`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(emp)
+                body: JSON.stringify({ status: emp.status, rejectionReason: emp.rejectionReason, rejectionDate: emp.rejectionDate })
             });
             if (!response.ok) throw new Error(`Failed for ${emp.id}`);
             successCount++;
@@ -22175,7 +22202,7 @@ function renderInboxPendingList() {
     tbody.innerHTML = '';
     
     const filterLocVal = document.getElementById('inbox-filter-location')?.value || '';
-    const pendingList = VSA_STATE.employees.filter(emp => {
+    const pendingList = inboxRows.filter(emp => {
         const matchesStatus = emp.status === 'Pending';
         const matchesLocation = !filterLocVal || emp.department === filterLocVal;
         return matchesStatus && matchesLocation;
@@ -22247,7 +22274,7 @@ function renderInboxPendingList() {
     tbody.querySelectorAll('.btn-inbox-approve').forEach(btn => {
         btn.addEventListener('click', async () => {
             const empId = btn.getAttribute('data-id');
-            const emp = VSA_STATE.employees.find(e => e.id === empId);
+            const emp = inboxRows.find(e => e.id === empId);
             if (!emp) return;
 
             if (!await vsaConfirm(`Approve onboarding profile for ${emp.name}?`, { title: 'Approve Onboarding', confirmText: 'Approve' })) return;
@@ -22265,13 +22292,16 @@ function renderInboxPendingList() {
                 const response = await fetch(`/api/employees/${encodeURIComponent(empId)}`, {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(emp)
+                    body: JSON.stringify({ status: emp.status, rejectionReason: emp.rejectionReason, rejectionDate: emp.rejectionDate })
                 });
                 
                 if (!response.ok) throw new Error('Failed to approve registration on server');
+                await fetchData();
+                renderInbox();
             } catch (err) {
                 showToast('Error approving: ' + err.message);
-                fetchData();
+                await fetchData();
+                renderInbox();
             }
         });
     });
@@ -22285,7 +22315,7 @@ function renderInboxPendingList() {
             const cleanReason = reason.trim() || "Details or photo did not meet requirements.";
             
             try {
-                const emp = VSA_STATE.employees.find(e => e.id === empId);
+                const emp = inboxRows.find(e => e.id === empId);
                 if (!emp) return;
                 
                 emp.status = 'Rejected';
@@ -22303,13 +22333,16 @@ function renderInboxPendingList() {
                 const response = await fetch(`/api/employees/${encodeURIComponent(empId)}`, {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(emp)
+                    body: JSON.stringify({ status: emp.status, rejectionReason: emp.rejectionReason, rejectionDate: emp.rejectionDate })
                 });
                 
                 if (!response.ok) throw new Error('Failed to reject registration on server');
+                await fetchData();
+                renderInbox();
             } catch (err) {
                 showToast('Error rejecting: ' + err.message);
-                fetchData();
+                await fetchData();
+                renderInbox();
             }
         });
     });
@@ -22317,8 +22350,8 @@ function renderInboxPendingList() {
 }
 
 // Open onboarding preview detailed modal
-function openOnboardingPreview(empId) {
-    const emp = VSA_STATE.employees.find(e => e.id === empId);
+async function openOnboardingPreview(empId) {
+    const emp = await ensureEmployeeLoaded(empId);
     if (!emp) return;
     
     document.getElementById('preview-onboard-name').textContent = toTitleCase(emp.name);
@@ -22389,7 +22422,7 @@ function openOnboardingPreview(empId) {
             const response = await fetch(`/api/employees/${empId}`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(emp)
+                body: JSON.stringify({ status: emp.status, rejectionReason: emp.rejectionReason, rejectionDate: emp.rejectionDate })
             });
             
             if (!response.ok) throw new Error('Failed to approve registration');
@@ -22414,7 +22447,7 @@ function openOnboardingPreview(empId) {
             const response = await fetch(`/api/employees/${empId}`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(emp)
+                body: JSON.stringify({ status: emp.status, rejectionReason: emp.rejectionReason, rejectionDate: emp.rejectionDate })
             });
             
             if (!response.ok) throw new Error('Failed to reject registration');
@@ -22450,7 +22483,7 @@ function renderInboxRejectedList() {
     tbody.innerHTML = '';
     
     const filterLocVal = document.getElementById('inbox-filter-location')?.value || '';
-    const rejectedList = VSA_STATE.employees.filter(emp => {
+    const rejectedList = inboxRows.filter(emp => {
         const matchesStatus = emp.status === 'Rejected';
         const matchesLocation = !filterLocVal || emp.department === filterLocVal;
         return matchesStatus && matchesLocation;
@@ -22491,7 +22524,7 @@ function renderInboxRejectedList() {
             // Reopen in registration form
             document.getElementById('inbox-modal').classList.add('hidden');
             // Temporarily set its status to pending when re-reviewing so approval buttons display
-            const emp = VSA_STATE.employees.find(e => e.id === empId);
+            const emp = inboxRows.find(e => e.id === empId);
             if (emp) emp.status = 'Pending';
             window.location.hash = `emp-registration?mode=edit&id=${empId}`;
         });
@@ -22508,14 +22541,15 @@ function renderInboxRejectedList() {
                     row.classList.add('row-optimistic-deleted');
                     setTimeout(() => row.remove(), 80);
                 }
-                VSA_STATE.employees = VSA_STATE.employees.filter(e => e.id !== empId);
+                inboxRows = inboxRows.filter(e => e.id !== empId);
                 showToast(`Rejected record ${empId} deleted.`);
 
                 const response = await fetch(`/api/employees/${encodeURIComponent(empId)}`, { method: 'DELETE' });
                 if (!response.ok) throw new Error('Deletion failed on server');
             } catch (err) {
                 showToast('Error: ' + err.message);
-                fetchData();
+                await fetchData();
+                renderInbox();
             }
         });
     });
