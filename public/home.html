@@ -87,7 +87,13 @@
             --emerald: #34d399;
         }
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-        html { scroll-behavior: smooth; }
+        html { scroll-behavior: smooth; scroll-padding-top: 80px; }
+        .skip-link {
+            position: fixed; top: 8px; left: 8px; z-index: 30;
+            padding: 12px 18px; background: var(--surface); color: var(--ink);
+            transform: translateY(-150%);
+        }
+        .skip-link:focus { transform: none; }
         body {
             font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
             background: var(--bg);
@@ -295,7 +301,8 @@
         }
         @media (max-width: 370px) {
             .wrap { padding: 0 14px; }
-            .brand-text strong { font-size: 10.5px; letter-spacing: 0.02em; }
+            .brand-text { min-width: 0; }
+            .brand-text strong { font-size: 11px; letter-spacing: 0.02em; white-space: normal; }
             .nav-login { padding: 10px 8px; }
         }
         @media (prefers-reduced-motion: reduce) {
@@ -305,6 +312,7 @@
     </style>
 </head>
 <body>
+    <a class="skip-link" href="#main">Skip to main content</a>
     <header class="topbar">
         <div class="wrap topbar-inner">
             <a class="brand" href="/">
@@ -323,7 +331,7 @@
         </div>
     </header>
 
-    <main>
+    <main id="main" tabindex="-1">
         <section class="hero">
             <div class="wrap">
                 <div class="hero-kicker">PSARA Licensed &middot; Shaheed Gunj, Srinagar, J&amp;K</div>
