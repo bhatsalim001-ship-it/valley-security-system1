@@ -14,6 +14,7 @@ const crypto = require('crypto');
 const security = require('./lib/security');
 const migrator = require('./lib/migrator');
 const { saveLocalIntake, recoverLocalIntake } = require('./lib/localIntake');
+const { saveProfile } = require('./lib/profileChanges');
 const { changeEmployeeStatus } = require('./lib/statusChanges');
 const employeesLib = require('./lib/employees');
 const templatesLib = require('./lib/templates');
@@ -5090,92 +5091,8 @@ app.put('/api/employees/:id', authenticateToken, security.requirePermission('emp
       }
     }
 
-    const dupResult = await employeesLib.detectEmployeeDuplicates(empCtx, mergedEmp, {
-      excludeId: empId,
-      persistFlag: true
-    });
-    mergedEmp.duplicateFlag = dupResult.duplicateFlag;
-    mergedEmp.duplicateMatchIds = dupResult.duplicateMatchIds;
-
-    const actorEmail = req.user?.email || 'system';
-    const actorRole = req.user?.canonicalRole || 'ADMIN';
-
-    if (usePostgres && pool) {
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN');
-        if (updatePhoto || updateSignature) {
-          const checkRes = await client.query('SELECT 1 FROM employee_photos WHERE employee_id = $1', [empId]);
-          if (checkRes.rows.length > 0) {
-            let query = 'UPDATE employee_photos SET updated_at = NOW()';
-            const params = [empId];
-            let paramIdx = 2;
-            if (updatePhoto) {
-              query += `, photo = $${paramIdx}`;
-              params.push(photoBase64);
-              paramIdx++;
-            }
-            if (updateSignature) {
-              query += `, signature = $${paramIdx}`;
-              params.push(signatureBase64);
-              paramIdx++;
-            }
-            query += ` WHERE employee_id = $1`;
-            await client.query(query, params);
-          } else {
-            await client.query('INSERT INTO employee_photos (employee_id, photo, signature) VALUES ($1, $2, $3)', [empId, photoBase64, signatureBase64]);
-          }
-        }
-        await client.query('UPDATE employees SET data = $2, updated_at = NOW() WHERE id = $1', [empId, JSON.stringify(mergedEmp)]);
-        await employeesLib.persistEmployeeNormalizedData(empCtx, mergedEmp, {
-          previousEmp: existingEmp,
-          action: 'UPDATE',
-          actorEmail,
-          actorRole,
-          sourceEndpoint: 'PUT /api/employees/:id',
-          client
-        });
-        if (mergedEmp.canonicalStatus === 'ACTIVE' && !mergedEmp.isArchived) {
-          await cardsLib.activatePendingCardsForEmployees(empCtx, mergedEmp.id, { client });
-        }
-        await client.query('COMMIT');
-      } catch (txErr) {
-        await client.query('ROLLBACK').catch(() => {});
-        throw txErr;
-      } finally {
-        client.release();
-      }
-    } else {
-      if (updatePhoto || updateSignature) {
-        const photosDb = readPhotosDb();
-        if (!photosDb[empId]) photosDb[empId] = {};
-        if (updatePhoto) {
-          if (photoBase64) photosDb[empId].photo = photoBase64;
-          else delete photosDb[empId].photo;
-        }
-        if (updateSignature) {
-          if (signatureBase64) photosDb[empId].signature = signatureBase64;
-          else delete photosDb[empId].signature;
-        }
-        writePhotosDb(photosDb);
-      }
-      const db = readLocalDb();
-      const idx = db.employees.findIndex(e => e.id === empId);
-      if (idx !== -1) {
-        db.employees[idx] = mergedEmp;
-        if (mergedEmp.canonicalStatus === 'ACTIVE' && !mergedEmp.isArchived) {
-          await cardsLib.activatePendingCardsForEmployees(empCtx, mergedEmp.id, { dbRef: db });
-        }
-        writeLocalDb(db);
-      }
-      await employeesLib.persistEmployeeNormalizedData(empCtx, mergedEmp, {
-        previousEmp: existingEmp,
-        action: 'UPDATE',
-        actorEmail,
-        actorRole,
-        sourceEndpoint: 'PUT /api/employees/:id'
-      });
-    }
+    await saveProfile({ ...empCtx, readPhotosDb, writePhotosDb }, existingEmp, mergedEmp,
+      { updatePhoto, updateSignature, photoBase64, signatureBase64 }, req);
     invalidateEmployeeMediaCache(empId);
     if (mergedEmp && mergedEmp.secureToken) {
       employeeTokenMemoryCache.set(empId, mergedEmp.secureToken);
@@ -5200,22 +5117,6 @@ app.put('/api/employees/:id', authenticateToken, security.requirePermission('emp
         responseData.documents.signature = `${responseData.documents.signature}?token=${responseData.secureToken}`;
       }
     }
-
-    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
-      actorEmail,
-      actorRole,
-      action: 'EMPLOYEE_UPDATED',
-      targetType: 'employee',
-      targetId: empId,
-      details: `Updated employee ${mergedEmp.name || empId} (status=${mergedEmp.status || 'Active'}).`,
-      metadata: {
-        previousStatus: existingEmp.status || null,
-        newStatus: mergedEmp.status || null,
-        photoUpdated: updatePhoto,
-        signatureUpdated: updateSignature
-      },
-      req
-    });
 
     return res.json(responseData);
   } catch (e) {

@@ -88,12 +88,14 @@ async function run() {
     if (pg) {
       // Deliberately refuse the final journal write on this throwaway database only.
       await pg.query(`ALTER TABLE audit_logs ADD CONSTRAINT omega_refuse
-        CHECK (action NOT IN ('DEPLOYMENT_BULK_APPROVED','EMPLOYEE_BULK_STATUS','EMPLOYEE_ARCHIVED')) NOT VALID`);
+        CHECK (action NOT IN ('DEPLOYMENT_BULK_APPROVED','EMPLOYEE_BULK_STATUS','EMPLOYEE_ARCHIVED','EMPLOYEE_UPDATED')) NOT VALID`);
       for (const [path, body] of [[approve, { employeeIds: selected }],
         [bulk, { employeeIds: selected, status: 'Active' }], ['employees/' + a + '/archive', {}]]) {
         await send(path, body, 500);
         assert.deepEqual(await snapshot(), before, 'partial write in ' + path);
       }
+      await send('employees/' + a, { status: 'Active' }, 500, staff, 'PUT');
+      assert.deepEqual(await snapshot(), before, 'partial profile edit');
       await pg.query('ALTER TABLE audit_logs DROP CONSTRAINT omega_refuse');
       console.log('PASS PostgreSQL rollback of employee, history, audit, cards and notifications');
     } else {
