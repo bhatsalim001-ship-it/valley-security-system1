@@ -7,6 +7,7 @@ OMEGA-003 | P1 | VERIFIED | Release check, public/verification.html and employee
 OMEGA-004 | P1 | VERIFIED | Resumed baseline and API inventory in docs/omega | Reconcile history, count routes, rerun suites | 105 declarations, 43 commands, isolated PostgreSQL and layout results in TEST_RESULTS | 81258d9
 OMEGA-005 | P0 | VERIFIED | Status transactions in server.js and lib/employees.js | No partial approvals or incorrect selection | Exercise JSON and isolated PostgreSQL, including rollback | 5efa803
 OMEGA-006 | P1 | VERIFIED | Directory and analytics in server.js, lib | Match actionable counts to actual records | Compare pending and expiring with issued cards | 148f8d9
-OMEGA-007 | P1 | VERIFIED | Registration in server.js and public/register.html | Preserve selected project and avoid duplicate or partial intake | Isolated fixtures pending | 4aa377a
+OMEGA-007 | P1 | VERIFIED | Registration in server.js and public/register.html | Preserve selected project and avoid duplicate or partial intake | Isolated intake tests in TEST_RESULTS | 4aa377a
 OMEGA-008 | P2 | VERIFIED | Screen, data and operational inventory in docs/omega | Map actual controls, stores, configuration and recovery | Inspect sources and reproduce counts | bc62247
-OMEGA-009 | P1 | IN_PROGRESS | A4 geometry in services/pdfGenerator.js | Emit only fitting layouts, preserve side order | Synthetic PDF checks pending | pending
+OMEGA-009 | P1 | VERIFIED | A4 geometry in services/pdfGenerator.js | Emit only fitting layouts, preserve side order | Seven fitting geometry and PDF checks in TEST_RESULTS | f8d5eb6
+OMEGA-010 | P1 | IN_PROGRESS | Database parity in tests/lib/fixtureSchema.js, migrations and lib/migrator.js | Compare fixture against historical SQL, verify clean and repeatable install path | Isolated PostgreSQL only | pending

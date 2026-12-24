@@ -68,3 +68,6 @@ tests/omega-registration.js passed on JSON and disposable PostgreSQL. Concurrent
 
 ## OMEGA-008
 Ran scripts/omega-inventory.py then --check. Reproduced 682 controls across eight public HTML files and nine shell sections. Reviewed migration references and deployment gaps. Dynamic control behavior and restore drills are separate validation tasks.
+
+## OMEGA-009
+tests/omega-sheet.js parsed 28 A4 pages across seven layout and orientation pairs. Checked centered bounds and mirrored partial rows. test:print passed side order and invalid-layout HTTP 400 cases. Phase 6 passed 29 including 500-card jobs. Phase 7 documents passed 30. Build and lint passed. Physical calibration still requires printer testing.

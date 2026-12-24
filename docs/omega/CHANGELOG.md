@@ -7,3 +7,4 @@
 - OMEGA-006 · Match inbox and active expiry counts to actionable records
 - OMEGA-007 · Preserve registration project context and stage intake writes
 - OMEGA-008 · Map static controls and operational dependencies
+- OMEGA-009 · Reject overflowing A4 layouts before rendering

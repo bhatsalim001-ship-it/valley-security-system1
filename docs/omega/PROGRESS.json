@@ -2,10 +2,10 @@
   "project": "Valley Security System",
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
-  "current_phase": "04",
-  "current_task": "OMEGA-009",
-  "last_verified_commit": "bc62247601da4eb17ec9eda9cda43b83a1011adf",
-  "last_updated_utc": "2026-12-24T08:55:06.980Z",
+  "current_phase": "05",
+  "current_task": "OMEGA-010",
+  "last_verified_commit": "f8d5eb61574ea7f0038999a71d6bb82d19a3915d",
+  "last_updated_utc": "2026-12-24T08:56:39.733Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -14,14 +14,13 @@
     "OMEGA-005",
     "OMEGA-006",
     "OMEGA-007",
-    "OMEGA-008"
-  ],
-  "in_progress_tasks": [
+    "OMEGA-008",
     "OMEGA-009"
   ],
+  "in_progress_tasks": [
+    "OMEGA-010"
+  ],
   "remaining_tasks": [
-    "PHASE 03 — Complete application inventory",
-    "PHASE 04 — Critical defect resolution",
     "PHASE 05 — Database reliability",
     "PHASE 06 — Backend and API improvements",
     "PHASE 07 — Defensive security and privacy",
@@ -57,7 +56,8 @@
     "OMEGA-005 isolated status transactions on JSON and PostgreSQL",
     "OMEGA-006 Match inbox and active expiry counts to actionable records",
     "OMEGA-007 Preserve registration project context and stage intake writes",
-    "OMEGA-008 Map static controls and operational dependencies"
+    "OMEGA-008 Map static controls and operational dependencies",
+    "OMEGA-009 Reject overflowing A4 layouts before rendering"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -69,5 +69,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Continue OMEGA-009. Check orientation, crop clearance, mirrored order and physical bounds in services/pdfGenerator.js. Keep production on hold."
+  "next_action": "Start OMEGA-010 by comparing tests/lib/fixtureSchema.js with the immutable migration chain. Use new loopback databases only."
 }

@@ -1,1 +1,1 @@
-Continue OMEGA-009. Check orientation, crop clearance, mirrored order and physical bounds in services/pdfGenerator.js. Keep production on hold.
+Start OMEGA-010 by comparing tests/lib/fixtureSchema.js with the immutable migration chain. Use new loopback databases only.
