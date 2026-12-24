@@ -352,7 +352,7 @@ assert(stylesCss.includes('.uice-print-sheet-page'), 'Scenario 17: High-fidelity
 console.log('✓ Scenario 17: Browser print engine validation for horizontal & vertical layouts PASSED');
 
 // SCENARIO 18: Confirm existing employee data remains intact
-assert(serverJs.includes('CREATE TABLE IF NOT EXISTS employees'), 'Scenario 18: employees table definition intact');
+assert(serverJs.includes("require('./tests/lib/fixtureBase')(pool)") && fs.readFileSync(path.join(__dirname, 'tests/lib/fixtureBase.js'), 'utf8').includes('CREATE TABLE IF NOT EXISTS employees'), 'Scenario 18: employees table definition intact');
 assert(serverJs.includes('/api/employees/:id') || serverJs.includes('/api/data'), 'Scenario 18: employee API endpoints intact');
 assert(serverJs.includes('/verification.html'), 'Scenario 18: verification.html routing intact');
 console.log('✓ Scenario 18: Employee schema and route strings present (static check only) PASSED\n');
