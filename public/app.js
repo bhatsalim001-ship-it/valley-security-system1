@@ -613,17 +613,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!document.hidden) checkForUpdates();
     }, 120000);
     
-    // Bind afterprint event to clean print classes
-    window.addEventListener('afterprint', () => {
-        document.body.classList.remove('bulk-print-active');
-        document.body.classList.remove('record-print-active');
-        const bulkContainer = document.getElementById('printable-id-bulk');
-        if (bulkContainer) {
-            bulkContainer.innerHTML = '';
-            bulkContainer.classList.add('hidden');
-        }
-    });
-    
+    // Some browsers dispatch afterprint before window.print() returns.
+    window.addEventListener('afterprint', clearBrowserPrint);
+    window.addEventListener('pagehide', clearBrowserPrint);
+
     if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
 });
 
@@ -2429,60 +2422,129 @@ function populateIdEmployeeChecklist() {
     }
 }
 
-async function triggerIdBulkPrint() {
-    if (VSA_STATE.idSelectedEmployeeIds.length === 0) {
-        alert('Please select at least one employee from the checklist.');
-        return;
+// Only the latest request may open the print dialog. A slow previous job
+// must never reopen after the user switches to another card or record.
+let browserPrintJob = 0;
+
+function clearBrowserPrint() {
+    browserPrintJob++;
+    document.body.classList.remove('bulk-print-active', 'record-print-active', 'uice-sheet-print-active');
+    for (const id of ['printable-id-bulk', 'printable-uice-sheet']) {
+        const container = document.getElementById(id);
+        if (!container) continue;
+        container.classList.add('hidden');
+        container.replaceChildren();
     }
+}
 
-    const templateId = document.getElementById('id-select-template').value;
-    const template = VSA_STATE.templates.find(t => t.id === templateId) || VSA_STATE.templates[0];
-    const validity = document.getElementById('id-validity-years').value;
-    const targetSurface = typeof getSelectedCardSurface === 'function'
-        ? getSelectedCardSurface()
-        : (VSA_STATE.singleCardPreviewSurface || 'front');
-
-    const printContainer = document.getElementById('printable-id-bulk');
-    if (!printContainer) return;
-
-    if (typeof ensureSignatureAssetsReady === 'function') {
-        await ensureSignatureAssetsReady();
-    }
-
-    printContainer.innerHTML = '';
-    printContainer.classList.remove('hidden');
-
-    let bulkHtml = '';
-    const cardsPerPage = template.layout === 'vertical' ? 9 : 8;
-    const issueDateVal = document.getElementById('id-card-issue-date')?.value || null;
-    const resolvedEmps = [];
-    for (const empId of VSA_STATE.idSelectedEmployeeIds) {
-        const cached = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
-        const emp = (cached && cached._isFullRecord) ? cached : await ensureEmployeeLoaded(empId);
-        if (emp) resolvedEmps.push(emp);
-    }
-
-    const sidesToPrint = targetSurface === 'duplex' ? ['front', 'back'] : [targetSurface === 'back' ? 'back' : 'front'];
-    for (let i = 0; i < resolvedEmps.length; i += cardsPerPage) {
-        const pageItems = resolvedEmps.slice(i, i + cardsPerPage);
-        for (const printSide of sidesToPrint) {
-            let pageHtml = `<div class="a4-print-page print-layout-${template.layout}">`;
-            for (const emp of pageItems) {
-                pageHtml += generateIdCardHtml(emp, template, emp.cardValidity || validity, issueDateVal, printSide);
+async function launchBrowserSheet(bulkContainer, job) {
+    let timeout;
+    try {
+        const firstPage = bulkContainer.firstElementChild;
+        const ready = async () => {
+            if (bulkContainer.querySelector('.barcode-canvas-rendered') && typeof JsBarcode === 'undefined') {
+                await VSA_LOAD_LIB('jsbarcode');
             }
-            pageHtml += `</div>`;
-            bulkHtml += pageHtml;
+            if (job !== browserPrintJob) return;
+            renderQrsInContainer(bulkContainer);
+            const images = Array.from(bulkContainer.querySelectorAll('img[src]'));
+            await Promise.all([document.fonts.ready, ...images.map(img => img.decode())]);
+            if (bulkContainer.querySelector('.barcode-canvas-rendered, .qr-canvas-rendered, [data-print-error]')) {
+                throw Error('Card codes unavailable');
+            }
+        };
+        await Promise.race([ready(), new Promise((_, reject) => {
+            timeout = setTimeout(() => reject(Error('Print assets timed out')), 15000);
+        })]);
+        if (job !== browserPrintJob) return;
+        if (!firstPage || firstPage !== bulkContainer.firstElementChild) throw Error('Sheet replaced');
+        adjustCardTextSizes(bulkContainer);
+        window.print();
+    } catch {
+        if (job !== browserPrintJob) return;
+        clearBrowserPrint();
+        showToast('The sheet could not be prepared. Check the card images and codes, then retry.');
+    } finally {
+        clearTimeout(timeout);
+    }
+}
+
+async function loadPrintEmployees(selected, template, job) {
+    try {
+        const resolved = [];
+        // Fetch only the named records and preserve input order. A missing row
+        // cancels the whole job rather than silently producing a partial sheet.
+        for (let start = 0; start < selected.length; start += 6) {
+            const batch = await Promise.all(selected.slice(start, start + 6).map(async id => {
+                const res = await fetch('/api/employees/' + encodeURIComponent(id));
+                if (!res.ok) throw Error('Record unavailable');
+                const employee = await res.json();
+                if (employee.id !== id) throw Error('Selection changed');
+                return employee;
+            }));
+            if (job !== browserPrintJob) return;
+            resolved.push(...batch);
+        }
+        await ensureSignatureAssetsReady(template.signatureDataUrl ? [template.signatureDataUrl] : []);
+        if (job !== browserPrintJob) return;
+        return resolved;
+    } catch {
+        if (job === browserPrintJob) {
+            clearBrowserPrint();
+            showToast('Could not load every selected employee. Refresh the selection and retry.');
         }
     }
+}
 
-    printContainer.innerHTML = bulkHtml;
-    renderQrsInContainer(printContainer);
+async function printCheckedCards(ids, template, surface, validity) {
+    clearBrowserPrint();
+    if (!ids.length || !template) {
+        showToast('Select at least one employee and a card template.');
+        return;
+    }
+    const selected = [...new Set(ids)];
+    const issueDateVal = document.getElementById('id-card-issue-date')?.value || null;
+    const bulkContainer = document.getElementById('printable-id-bulk');
+    const job = browserPrintJob;
+    try {
+        const resolved = await loadPrintEmployees(selected, template, job);
+        if (!resolved || job !== browserPrintJob) return;
+        const vertical = template.layout === 'vertical';
+        const cols = vertical ? 3 : 2;
+        const rows = vertical ? 3 : 4;
+        const gridClass = vertical ? 'vertical-grid' : 'horizontal-grid';
+        const pages = calculateDuplexGridPositions(resolved, cols, rows);
+        const backs = surface === 'duplex' ? calculateDuplexGridPositions(resolved, cols, rows, true) : [];
+        const sides = surface === 'duplex' ? ['front', 'back'] : [surface === 'back' ? 'back' : 'front'];
+        const html = [];
+        for (const [index, page] of pages.entries()) {
+            for (const side of sides) {
+                const slots = side === 'back' && backs[index] ? backs[index] : page;
+                html.push(`<div class="print-page ${gridClass}">`);
+                for (const emp of slots) {
+                    html.push(emp ? `<div class="printable-id-card-wrapper">${generateIdCardHtml(
+                        emp, template, emp.cardValidity || validity, issueDateVal, side
+                    )}</div>` : '<div></div>');
+                }
+                html.push('</div>');
+            }
+        }
+        bulkContainer.innerHTML = html.join('');
+        bulkContainer.classList.remove('hidden');
+        document.body.classList.add('bulk-print-active');
+        await launchBrowserSheet(bulkContainer, job);
+    } catch {
+        if (job !== browserPrintJob) return;
+        clearBrowserPrint();
+        showToast('Could not render the selected cards. Check the template and retry.');
+    }
+}
 
-    setTimeout(() => {
-        window.print();
-        printContainer.classList.add('hidden');
-        printContainer.innerHTML = '';
-    }, 500);
+async function triggerIdBulkPrint() {
+    const templateId = document.getElementById('id-select-template').value;
+    const template = VSA_STATE.templates.find(t => t.id === templateId) || VSA_STATE.templates[0];
+    return printCheckedCards(VSA_STATE.idSelectedEmployeeIds, template, getSelectedCardSurface(),
+        document.getElementById('id-validity-years').value || 3);
 }
 
 async function triggerIdBulkDownload() {
@@ -5928,6 +5990,7 @@ function renderQrsInContainer(container) {
                 }
             }
         } catch(e) {
+            canvas.dataset.printError = 'qr';
             console.warn('QR render failed:', e);
         }
         canvas.classList.remove('qr-canvas-rendered');
@@ -5949,6 +6012,7 @@ function renderQrsInContainer(container) {
                 margin: 0
             });
         } catch (e) {
+            canvas.dataset.printError = 'barcode';
             console.error("JsBarcode render error:", e);
         }
         canvas.classList.remove('barcode-canvas-rendered');
@@ -6796,10 +6860,13 @@ function openDuplicateReviewModal(initialStatus = 'OPEN') {
     loadDuplicateReviewQueue(initialStatus);
 }
 
+let cardPreviewRequest = 0;
 async function loadIdCardDetails(empId) {
+    const request = ++cardPreviewRequest;
     const container = document.getElementById('printable-id-single');
     if (!container) return;
 
+    delete container.dataset.printEmployee;
     if (!empId) {
         container.innerHTML = `<div class="placeholder-card-preview" style="color: var(--text-muted); text-align: center; padding: 40px; font-style: italic;">Please select an employee profile first</div>`;
         return;
@@ -6809,7 +6876,7 @@ async function loadIdCardDetails(empId) {
     if (!emp || !emp._isFullRecord) {
         emp = await ensureEmployeeLoaded(empId);
     }
-    if (!emp) return;
+    if (request !== cardPreviewRequest || !emp || emp.id !== empId) return;
 
     if (emp.cardValidity) {
         document.getElementById('id-validity-years').value = emp.cardValidity;
@@ -6830,7 +6897,9 @@ async function loadIdCardDetails(empId) {
     const activeSurface = typeof getSelectedCardSurface === 'function'
         ? getSelectedCardSurface()
         : (VSA_STATE.singleCardPreviewSurface || 'front');
+    if (request !== cardPreviewRequest) return;
     container.innerHTML = generateIdCardHtml(emp, template, validityYears, issueDateVal, activeSurface);
+    container.dataset.printEmployee = empId;
     renderQrsInContainer(container);
 }
 
@@ -6848,7 +6917,11 @@ function triggerIDCardPrint() {
         alert("Please select a security guard profile first.");
         return;
     }
-    // Set view to print
+    if (document.getElementById('printable-id-single')?.dataset.printEmployee !== selectedId) {
+        showToast('Wait for the selected card preview to finish loading.');
+        return;
+    }
+    clearBrowserPrint();
     window.print();
 }
 
@@ -8990,10 +9063,9 @@ function printEmployeeRecord() {
         alert('Please select an employee first');
         return;
     }
+    clearBrowserPrint();
     document.body.classList.add('record-print-active');
-    setTimeout(() => {
-        window.print();
-    }, 100);
+    window.print();
 }
 
 /* ==========================================================================
@@ -9418,58 +9490,7 @@ function updateBulkActionBanner() {
 async function triggerBulkPrint() {
     const selectedTemplateId = document.getElementById('bulk-select-template').value;
     const template = VSA_STATE.templates.find(t => t.id === selectedTemplateId) || VSA_STATE.templates[0];
-    
-    if (VSA_STATE.selectedEmployeeIds.length === 0) {
-        alert('Please select at least one employee from the directory.');
-        return;
-    }
-
-    const bulkContainer = document.getElementById('printable-id-bulk');
-    if (!bulkContainer) return;
-
-    // Group cards by page size depending on layout
-    const isHorizontal = template.layout === 'horizontal';
-    const cardsPerPage = isHorizontal ? 8 : 9; // 8 cards for horizontal (2x4), 9 cards for vertical (3x3)
-    const gridClass = isHorizontal ? 'horizontal-grid' : 'vertical-grid';
-    
-    let bulkHtml = '';
-    const selectedEmps = [];
-    for (const empId of VSA_STATE.selectedEmployeeIds) {
-        const cached = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
-        const emp = (cached && cached._isFullRecord) ? cached : await ensureEmployeeLoaded(empId);
-        if (emp) selectedEmps.push(emp);
-    }
-
-    if (typeof ensureSignatureAssetsReady === 'function') {
-        await ensureSignatureAssetsReady();
-    }
-
-    const bulkSurface = VSA_STATE.directoryBulkCardSurface || 'front';
-
-    for (let i = 0; i < selectedEmps.length; i += cardsPerPage) {
-        const pageCards = selectedEmps.slice(i, i + cardsPerPage);
-
-        bulkHtml += `<div class="print-page ${gridClass}">`;
-        const issueDateVal = document.getElementById('id-card-issue-date')?.value || null;
-        pageCards.forEach(emp => {
-            bulkHtml += `
-            <div class="printable-id-card-wrapper">
-                ${generateIdCardHtml(emp, template, emp.cardValidity || 3, issueDateVal, bulkSurface)}
-            </div>
-            `;
-        });
-        bulkHtml += `</div>`;
-    }
-
-    bulkContainer.innerHTML = bulkHtml;
-    renderQrsInContainer(bulkContainer);
-
-    bulkContainer.classList.remove('hidden');
-    document.body.classList.add('bulk-print-active');
-
-    setTimeout(() => {
-        window.print();
-    }, 300);
+    return printCheckedCards(VSA_STATE.selectedEmployeeIds, template, VSA_STATE.directoryBulkCardSurface, 3);
 }
 
 async function triggerBulkDownload() {
@@ -17616,7 +17637,8 @@ function handleUiceSheetSubmit(e) {
 /**
  * Generates printable A4 multi-up card sheet HTML and launches browser print preview.
  */
-function printUiceSheet(options = {}) {
+async function printUiceSheet(options = {}) {
+    clearBrowserPrint();
     const {
         layoutType = '8up',
         duplexMode = 'front-only',
@@ -17633,26 +17655,36 @@ function printUiceSheet(options = {}) {
         return;
     }
 
-    // Resolve target guard candidates
-    let guards = [];
-    if (candidates && candidates.length > 0) {
-        guards = candidates;
-    } else if (source && source !== 'preview') {
-        guards = resolveBatchTargetGuards(source);
+    if (!['1up', '4up', '8up', '9up', '10up'].includes(layoutType) ||
+        !['front-only', 'back-only', 'duplex-mirrored'].includes(duplexMode)) {
+        showToast('Choose a supported A4 layout and card side.');
+        return;
     }
-
-    // Fallback: fill full sheet with current preview employee or mock guard
-    if (guards.length === 0) {
-        const previewGuard = UICE_STATE.previewEmp || (typeof VSA_STATE !== 'undefined' && VSA_STATE.employees && VSA_STATE.employees[0]) || { id: 'VSA-0042', name: 'Rajesh Kumar' };
-        const capacity = layoutType === '10up' ? 10 : (layoutType === '9up' ? 9 : (layoutType === '4up' ? 4 : (layoutType === '1up' ? 1 : 8)));
-        guards = Array.from({ length: capacity }, () => ({ ...previewGuard }));
+    const explicit = Object.hasOwn(options, 'candidates');
+    const roster = explicit ? candidates : resolveBatchTargetGuards(source);
+    if (!Array.isArray(roster) || !roster.length || roster.some(guard => !guard?.id)) {
+        showToast('No matching employees. Check the selected roster and try again.');
+        return;
     }
-
-    const tpl = UICE_STATE.template || { font: "'Plus Jakarta Sans', sans-serif" };
-    const prefersVertical = (tpl.layout === 'vertical' || UICE_STATE.orientation === 'vertical');
-    const orientation = (layoutType === '9up') ? 'vertical' : ((layoutType === '1up' || layoutType === '4up' || layoutType === '8up') && prefersVertical ? 'vertical' : 'horizontal');
-    const cardLayout = (tpl.layouts && tpl.layouts[orientation]) || (tpl.layouts && (tpl.layouts.horizontal || tpl.layouts.vertical)) || { width: 500, height: 320, elements: [] };
-
+    const tpl = UICE_STATE.template || VSA_STATE.templates.find(t => t.id === document.getElementById('id-select-template')?.value);
+    const orientation = layoutType === '9up' ? 'vertical' :
+        ['8up','10up'].includes(layoutType) ? 'horizontal' : UICE_STATE.orientation || tpl?.layout || 'horizontal';
+    const cardLayout = tpl?.layouts?.[orientation];
+    if (!cardLayout || (cardLayout.width < cardLayout.height) !== (orientation === 'vertical')) {
+        showToast('Choose a sheet that fits an available template orientation.');
+        return;
+    }
+    const job = browserPrintJob;
+    const guards = await loadPrintEmployees(roster.map(emp => emp.id), tpl, job);
+    if (!guards || job !== browserPrintJob) return;
+    // A row may have moved out of a project or filter since the list loaded.
+    if (!explicit || options.source) {
+        const current = resolveBatchTargetGuards(source, guards);
+        if (current.length !== guards.length || current.some((emp, i) => emp.id !== guards[i].id)) {
+            showToast('The roster changed. Review the current selection before printing.');
+            return;
+        }
+    }
     const gridClass = `uice-sheet-grid-${layoutType}`;
     let cols = 2, rows = 4;
     if (layoutType === '10up') { cols = 2; rows = 5; }
@@ -17660,104 +17692,44 @@ function printUiceSheet(options = {}) {
     else if (layoutType === '4up') { cols = 2; rows = 2; }
     else if (layoutType === '1up') { cols = 1; rows = 1; }
 
-    let sheetHtml = '';
-
-    // Generate Front Pages
-    if (duplexMode === 'front-only' || duplexMode === 'duplex-mirrored') {
-        const frontPages = calculateDuplexGridPositions(guards, cols, rows, false);
-        frontPages.forEach((pageSlots, pageIdx) => {
-            sheetHtml += `<div class="uice-print-sheet-page">`;
-            if (crosshairs) sheetHtml += getRegistrationCrosshairsSvgHtml();
-            sheetHtml += `<div class="${gridClass}">`;
-
-            pageSlots.forEach(guard => {
-                if (!guard) {
-                    sheetHtml += `<div class="uice-sheet-card-cell"></div>`;
-                } else {
-                    const cardHtml = generateUiceCardHtml(guard, cardLayout, tpl);
-                    sheetHtml += `
-                        <div class="uice-sheet-card-cell">
-                            ${cropMarks ? getCropMarksSvgHtml() : ''}
-                            ${holePunch ? '<div class="uice-hole-punch-guide"></div>' : ''}
-                            ${cardHtml}
-                        </div>
-                    `;
-                }
-            });
-
-            sheetHtml += `</div></div>`;
-
-            // If duplex-mirrored, generate corresponding Back Page with geometrically mirrored columns
-            if (duplexMode === 'duplex-mirrored') {
-                const backPageCards = guards.slice(pageIdx * (cols * rows), (pageIdx + 1) * (cols * rows));
-                const backPageSlots = calculateDuplexGridPositions(backPageCards, cols, rows, true)[0] || [];
-                sheetHtml += `<div class="uice-print-sheet-page">`;
-                if (crosshairs) sheetHtml += getRegistrationCrosshairsSvgHtml();
-                sheetHtml += `<div class="${gridClass}">`;
-
-                backPageSlots.forEach(guard => {
-                    if (!guard) {
-                        sheetHtml += `<div class="uice-sheet-card-cell"></div>`;
-                    } else {
-                        const backCardHtml = generateUiceCardHtml(guard, cardLayout, tpl, 3, null, 'back');
-                        sheetHtml += `
-                            <div class="uice-sheet-card-cell">
-                                ${cropMarks ? getCropMarksSvgHtml() : ''}
-                                ${holePunch ? '<div class="uice-hole-punch-guide"></div>' : ''}
-                                ${backCardHtml}
-                            </div>
-                        `;
-                    }
-                });
-
-                sheetHtml += `</div></div>`;
-            }
-        });
-    } else if (duplexMode === 'back-only') {
-        const backPages = calculateDuplexGridPositions(guards, cols, rows, true);
-        backPages.forEach(pageSlots => {
-            sheetHtml += `<div class="uice-print-sheet-page">`;
-            if (crosshairs) sheetHtml += getRegistrationCrosshairsSvgHtml();
-            sheetHtml += `<div class="${gridClass}">`;
-
-            pageSlots.forEach(guard => {
-                if (!guard) {
-                    sheetHtml += `<div class="uice-sheet-card-cell"></div>`;
-                } else {
-                    const cardHtml = generateUiceCardHtml(guard, cardLayout, tpl, 3, null, 'back');
-                    sheetHtml += `
-                        <div class="uice-sheet-card-cell">
-                            ${cropMarks ? getCropMarksSvgHtml() : ''}
-                            ${holePunch ? '<div class="uice-hole-punch-guide"></div>' : ''}
-                            ${cardHtml}
-                        </div>
-                    `;
-                }
-            });
-
-            sheetHtml += `</div></div>`;
-        });
+    if (!explicit && source === 'preview') {
+        while (guards.length < cols * rows) guards.push(guards[0]);
     }
-
-    sheetContainer.innerHTML = sheetHtml;
-
-    // Render QR codes if present in DOM
-    if (typeof renderQrsInContainer === 'function') {
-        renderQrsInContainer(sheetContainer);
+    // Mirroring per sheet retains the empty slots of a partial final row.
+    const fronts = calculateDuplexGridPositions(guards, cols, rows);
+    const backs = duplexMode === 'front-only' ? [] : calculateDuplexGridPositions(guards, cols, rows, true);
+    const pages = [];
+    const addPage = (slots, back) => {
+        const cells = slots.map(guard => {
+            if (!guard) return '<div class="uice-sheet-card-cell"></div>';
+            const card = back
+                ? generateUiceCardHtml(guard, cardLayout, tpl, 3, null, 'back')
+                : generateUiceCardHtml(guard, cardLayout, tpl);
+            return `<div class="uice-sheet-card-cell">
+                ${cropMarks ? getCropMarksSvgHtml() : ''}
+                ${holePunch ? '<div class="uice-hole-punch-guide"></div>' : ''}
+                ${card}
+            </div>`;
+        });
+        pages.push(`<div class="uice-print-sheet-page">
+            ${crosshairs ? getRegistrationCrosshairsSvgHtml() : ''}
+            <div class="${gridClass}">${cells.join('')}</div>
+        </div>`);
+    };
+    for (const [index, front] of fronts.entries()) {
+        if (duplexMode !== 'back-only') addPage(front, false);
+        if (duplexMode !== 'front-only') addPage(backs[index], true);
     }
-
-    // Activate print mode
+    sheetContainer.innerHTML = pages.join('');
+    if (orientation === 'vertical' && ['1up','4up'].includes(layoutType)) {
+        for (const grid of sheetContainer.querySelectorAll('.' + gridClass)) {
+            grid.style.setProperty('grid-template-columns', `repeat(${cols}, 54mm)`, 'important');
+            grid.style.setProperty('grid-template-rows', `repeat(${rows}, 85.6mm)`, 'important');
+        }
+    }
     sheetContainer.classList.remove('hidden');
     document.body.classList.add('uice-sheet-print-active');
-
-    // Launch print dialog after brief rendering delay
-    setTimeout(() => {
-        window.print();
-        window.addEventListener('afterprint', () => {
-            document.body.classList.remove('uice-sheet-print-active');
-            sheetContainer.classList.add('hidden');
-        }, { once: true });
-    }, 400);
+    await launchBrowserSheet(sheetContainer, job);
 
     return { totalGuards: guards.length, layoutType, duplexMode };
 }
@@ -17847,11 +17819,7 @@ function runUicePreFlightValidation(layout, employees = []) {
  */
 function refreshUiceBatchPreflight() {
     const targetSel = document.getElementById('uice-batch-target')?.value || 'project';
-    let targetGuards = resolveBatchTargetGuards(targetSel);
-
-    if (targetGuards.length === 0) {
-        targetGuards = (VSA_STATE.employees || []).slice(0, 10);
-    }
+    const targetGuards = resolveBatchTargetGuards(targetSel);
 
     const layout = UICE_STATE.template && UICE_STATE.template.layouts
         ? UICE_STATE.template.layouts[UICE_STATE.orientation]
@@ -17879,7 +17847,11 @@ function refreshUiceBatchPreflight() {
 
     const issuesEl = document.getElementById('uice-batch-issues-list');
     if (issuesEl) {
-        if (report.critical.length === 0 && report.warnings.length === 0) {
+        if (!report.total) {
+            issuesEl.textContent = 'No matching employees. Select a roster before exporting.';
+        } else if (!layout) {
+            issuesEl.textContent = 'Choose a template to review this roster.';
+        } else if (report.critical.length === 0 && report.warnings.length === 0) {
             issuesEl.innerHTML = `<span style="color: #10b981;">✅ Pre-flight quality verification passed! All ${report.total} guard cards conform to ISO/IEC CR80 optical scannability and typography safety boundaries.</span>`;
         } else {
             let listHtml = '';
@@ -17917,13 +17889,10 @@ async function startUiceBatchExport(options = {}) {
     const resolvedDuplexMode = normalizedSide === 'duplex'
         ? 'duplex-mirrored'
         : (normalizedSide === 'back' ? 'back-only' : 'front-only');
-    let targetGuards = resolveBatchTargetGuards(target);
+    const targetGuards = resolveBatchTargetGuards(target);
 
     if (targetGuards.length === 0) {
-        targetGuards = (VSA_STATE.employees || []).slice(0, 10);
-    }
-
-    if (targetGuards.length === 0) {
+        if (format === 'a4-sheet') clearBrowserPrint();
         alert("No employee records found to batch export.");
         return { success: false, error: 'No guards found' };
     }
@@ -17935,6 +17904,7 @@ async function startUiceBatchExport(options = {}) {
         return printUiceSheet({
             layoutType: activeOrient === 'vertical' ? '9up' : '8up',
             duplexMode: resolvedDuplexMode,
+            source: target,
             candidates: targetGuards
         });
     }
@@ -18249,21 +18219,22 @@ function resolveEmployeeCardStatus(emp) {
     return 'VALID';
 }
 
-function resolveBatchTargetGuards(targetKey = 'project') {
-    const allEmps = (typeof getEmployeePool === 'function')
+function resolveBatchTargetGuards(targetKey = 'project', freshRows = null) {
+    const allEmps = freshRows || (typeof getEmployeePool === 'function'
         ? getEmployeePool()
-        : (Array.isArray(VSA_STATE.employees) ? VSA_STATE.employees : []);
-    const checkedIds = (typeof document !== 'undefined')
-        ? Array.from(document.querySelectorAll('.id-checklist-item-checkbox:checked')).map((el) => el.value || el.getAttribute('data-id')).filter(Boolean)
-        : [];
-    const selectedSet = new Set([
-        ...(Array.isArray(VSA_STATE.idSelectedEmployeeIds) ? VSA_STATE.idSelectedEmployeeIds : []),
-        ...(Array.isArray(VSA_STATE.selectedEmployeeIds) ? VSA_STATE.selectedEmployeeIds : []),
-        ...checkedIds
-    ]);
-
+        : (Array.isArray(VSA_STATE.employees) ? VSA_STATE.employees : []));
+    if (targetKey === 'preview') {
+        const preview = UICE_STATE.previewEmp;
+        const selector = document.getElementById('uice-preview-emp-select');
+        if (!preview?.id || preview === MOCK_GUARD || (selector?.value && selector.value !== preview.id)) return [];
+        const guard = allEmps.find(emp => emp.id === preview.id);
+        return guard ? [guard] : [];
+    }
     if (targetKey === 'selected') {
-        return allEmps.filter((e) => selectedSet.has(e.id || e.employeeId));
+        // The directory and the card checklist are independent selections.
+        const pool = new Map(allEmps.map(emp => [emp.id, emp]));
+        const selected = [...new Set(VSA_STATE.idSelectedEmployeeIds || [])].map(id => pool.get(id));
+        return selected.every(Boolean) ? selected : [];
     }
     if (targetKey === 'filtered') {
         return allEmps.filter((e) => matchesIdCardUiFilters(e));
@@ -18279,21 +18250,16 @@ function resolveBatchTargetGuards(targetKey = 'project') {
     if (targetKey === 'all-approved') {
         return allEmps.filter((e) => e.status === 'Active' || e.status === 'Approved');
     }
-    // Default: 'project'
-    let targetGuards = Array.isArray(VSA_STATE.activeProjectCandidates) ? [...VSA_STATE.activeProjectCandidates] : [];
-    if (targetGuards.length === 0 && VSA_STATE.deploymentProjects) {
-        const activeProj = VSA_STATE.deploymentProjects.find((p) => p.id === VSA_STATE.activeDeploymentProjectId);
-        if (activeProj) {
-            targetGuards = allEmps.filter((e) =>
-                e.deployment_project_slug === activeProj.slug ||
-                e.deployment_project_id === activeProj.id ||
-                e.deploymentProjectSlug === activeProj.slug ||
-                e.projectSlug === activeProj.slug ||
-                e.projectId === activeProj.id
-            );
-        }
-    }
-    return targetGuards;
+    if (targetKey !== 'project' || !VSA_STATE.activeDeploymentProjectId) return [];
+    const id = VSA_STATE.activeDeploymentProjectId;
+    const slug = VSA_STATE.deploymentProjects?.find(project => project.id === id)?.slug;
+    const belongs = emp => {
+        const assigned = emp.deployment_project_id || emp.deploymentProjectId || emp.projectId;
+        if (assigned) return assigned === id;
+        return Boolean(slug) && [emp.deployment_project_slug, emp.deploymentProjectSlug, emp.projectSlug].includes(slug);
+    };
+    const active = freshRows || VSA_STATE.activeProjectCandidates;
+    return (Array.isArray(active) ? active : allEmps).filter(belongs);
 }
 
 function renderBulkJobPartialFailures(failures = [], containerId = 'uice-batch-issues-list') {
@@ -18434,13 +18400,7 @@ async function exportUiceSheetVectorPdf() {
     const duplexMode = document.getElementById('uice-sheet-duplex')?.value || 'front-only';
     const cropMarks = document.getElementById('uice-sheet-crop-marks')?.checked !== false;
     const crosshairs = document.getElementById('uice-sheet-crosshairs')?.checked !== false;
-    let candidates = [];
-    if (source === 'preview') {
-        const prevEmp = UICE_STATE?.previewEmp || (VSA_STATE.employees || [])[0];
-        if (prevEmp) candidates = [prevEmp];
-    } else {
-        candidates = resolveBatchTargetGuards(source);
-    }
+    const candidates = resolveBatchTargetGuards(source);
     if (candidates.length === 0) {
         if (typeof showToast === 'function') showToast('No matching guards found for A4 Vector PDF.', 'warning');
         return;
@@ -23650,26 +23610,23 @@ async function batchPrintProjectCards(projectId) {
         return;
     }
 
-    let project = (VSA_STATE.deploymentProjects || []).find(p => p.id === targetProjectId);
-    let candidates = (VSA_STATE.activeDeploymentProjectId === targetProjectId && VSA_STATE.activeProjectCandidates && VSA_STATE.activeProjectCandidates.length > 0)
-        ? VSA_STATE.activeProjectCandidates
-        : null;
-
-    // If candidates not yet loaded in active state, fetch fresh from server
-    if (!candidates) {
-        try {
-            const res = await fetch(`/api/deployment-projects/${encodeURIComponent(targetProjectId)}`);
-            if (!res.ok) throw new Error("Server returned status " + res.status);
-            const data = await res.json();
-            project = project || data.project;
-            candidates = data.employees || [];
-            VSA_STATE.activeProjectCandidates = candidates;
-            VSA_STATE.activeDeploymentProjectId = targetProjectId;
-        } catch (err) {
-            console.error("Error loading candidates for batch printing:", err);
-            alert("Could not load project candidate data for batch ID card printing.");
-            return;
-        }
+    let project;
+    clearBrowserPrint();
+    const job = browserPrintJob;
+    let candidates;
+    try {
+        const res = await fetch(`/api/deployment-projects/${encodeURIComponent(targetProjectId)}`);
+        if (!res.ok) throw Error('Project unavailable');
+        const data = await res.json();
+        if (job !== browserPrintJob) return;
+        if (data.project?.id !== targetProjectId || !Array.isArray(data.employees)) throw Error('Project changed');
+        project = data.project;
+        candidates = data.employees;
+        VSA_STATE.activeProjectCandidates = candidates;
+        VSA_STATE.activeDeploymentProjectId = targetProjectId;
+    } catch {
+        showToast('Could not load the current project roster. Please retry.');
+        return;
     }
 
     if (!candidates || candidates.length === 0) {
@@ -23690,8 +23647,9 @@ async function batchPrintProjectCards(projectId) {
 
     // Standardize and sync candidates into VSA_STATE.employees for ID Card Studio
     const ids = approvedGuards.map(c => c.id || c.employeeId);
-    VSA_STATE.idSelectedEmployeeIds = ids;
-    VSA_STATE.selectedEmployeeIds = ids;
+    if (job !== browserPrintJob) return;
+    VSA_STATE.idSelectedEmployeeIds = ids.slice();
+    VSA_STATE.selectedEmployeeIds = ids.slice();
 
     approvedGuards.forEach(cand => {
         const cid = cand.id || cand.employeeId;
@@ -23758,10 +23716,6 @@ async function batchPrintProjectCards(projectId) {
     }
 
     bulkContainer.innerHTML = bulkHtml;
-    if (typeof renderQrsInContainer === 'function') {
-        renderQrsInContainer(bulkContainer);
-    }
-
     // Update ID Studio controls in background
     if (typeof populateIdEmployeeSelect === 'function') {
         try { populateIdEmployeeSelect(); } catch(e) {}
@@ -23777,10 +23731,7 @@ async function batchPrintProjectCards(projectId) {
     bulkContainer.classList.remove('hidden');
     document.body.classList.add('bulk-print-active');
 
-    // Trigger print dialog after brief render delay for barcodes & portraits
-    setTimeout(() => {
-        window.print();
-    }, 350);
+    await launchBrowserSheet(bulkContainer, job);
 }
 
 // Global aliases & function definitions

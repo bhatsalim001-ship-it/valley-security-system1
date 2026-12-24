@@ -150,3 +150,14 @@ Legacy callers may omit the new precondition. An uncertain database commit
 needs a manual comparison of document rows and private files before cleanup.
 
 The isolated baseline rerun of npm run test:phase6 passed 29/29 checks.
+
+## OMEGA-020 · Validate current browser print selections and release temporary sheets
+
+tests/omega-browser-print.js passed seven synthetic Chromium cases. Empty
+or stale selections cancel the whole job. Nine employees kept mirrored
+front/back order on a partial second sheet. Directory duplex and checklist
+front-only jobs remained separate. Mismatched detail, superseded jobs and
+synchronous afterprint passed. Inspected six generated synthetic A4 pages.
+Browser sheets refresh employee details in groups of six. This adds requests
+for large sheets. Use server exports for large batches. Printer registration
+and OS print dialog behavior still need physical testing.

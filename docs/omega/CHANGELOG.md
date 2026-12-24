@@ -22,3 +22,5 @@
 - OMEGA-018 · Confirm onboarding decisions and preserve filtered, pending-only batches.
 
 - OMEGA-019 · Protect the active document and its review during replacement.
+
+- OMEGA-020 · Validate current browser print selections and release temporary sheets.
