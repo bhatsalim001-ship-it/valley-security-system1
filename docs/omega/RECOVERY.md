@@ -10,3 +10,10 @@ on a clean, compatible branch. Investigate divergence, never force-push or reset
 Read START_HERE and compare PROGRESS.json to the log. Reproduce any unfinished
 test on a disposable fixture, reconcile the tracker, commit logical batches,
 push to the same branch and verify the SHA. See DEPLOYMENT for operational rollback.
+
+For repositories fetched with a main-only refspec, run
+`git fetch origin refs/heads/omega/full-platform-upgrade:refs/remotes/origin/omega/full-platform-upgrade`
+before comparing history. The verified SHA in PROGRESS.json can be one
+commit behind a documentation-only checkpoint. Inspect the intervening diff.
+Shared commits and this ledger are the cross-account record. Local stashes
+and chat-only instructions do not follow a fresh clone.

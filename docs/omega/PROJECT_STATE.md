@@ -1,11 +1,16 @@
 # Cross-account continuation · phase 19
 
-Resumed from f6992c8 on omega/full-platform-upgrade. Main at 3f8178d already
-contained PR 7. Preserve the official icons and all OMEGA-001 through 017 and
-022 work. See TASK_TRACKER.md for verified repairs. The progress JSON records
-the verified parent of this checkpoint. Verify the current tip against GitHub.
+Recovered through 9e7ad06 on omega/full-platform-upgrade, including the
+other account’s inbox, document version, print, session, icon, worker
+and portrait changes. Preserve that history and the earlier Omega4 reports.
+No code from the older unfinished inbox prototype is needed.
 
-OMEGA-024 completed. Inspect the dashboard, error recovery and narrow layouts. Exercise all 14 requested widths, browser workflows, print and automated checks.
+Latest verified implementation ab31494 · OMEGA-025 · Recover dashboard metrics and open matching directory results.
+PROGRESS.json names the implementation commit. Check the subsequent
+documentation commit against GitHub before continuing.
 
-Keep production on hold. No deployment or merge. No new migration for these
-follow-up changes. Physical printing, live providers and staging remain unverified.
+Next is OMEGA-026. Check role-specific dashboard actions and CSV export from a fresh login. Reconcile archived and inconsistent pending rows with the actual review queue.
+
+The work ledger records scoped checks. Phases 05–30 still require remaining
+reviews and final validation. Production is on hold. No merge, deployment,
+live providers, production migration, backup rehearsal or physical printer run.

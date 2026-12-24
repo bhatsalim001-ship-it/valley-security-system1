@@ -17,6 +17,12 @@ references and TEST_RESULTS.md for environment details and limitations.
 | Logs included private payloads | Limit diagnostic categories | omega-diagnostics |
 | Brand overlapped navigation at 320px | Allow wrapping and keyboard bypass | omega-home |
 
-Outstanding risks include action feedback in the inbox, remaining module reviews,
+Follow-up repairs are recorded in the ledger. Confirmed selections and failed
+inbox writes now have browser regression coverage (OMEGA-018). The dashboard
+previously displayed a zero gauge during outages and opened only three of five
+records from the total card. Recovery, keyboard drill-down and exact all-status
+navigation now have dedicated Chromium coverage (OMEGA-025).
+
+Outstanding risks include role-specific quick actions, remaining module reviews,
 multi-worker staging, manual accessibility, physical printing, external providers,
 deployment and backup rehearsal. Release remains on hold.

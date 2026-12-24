@@ -24,4 +24,5 @@ OMEGA-020 | P1 | VERIFIED | Browser sheet selection in public/app.js | Print onl
 OMEGA-021 | P1 | VERIFIED | Session lifecycle in public/app.js and login.html | Clear private state on sign-out and expiry | Browser recovery checks | 5a45792
 OMEGA-022 | P2 | VERIFIED | Carry forward the official icon set | Match assets, exact public paths and worker v31 | File dimensions, staged tree identity and worker test | 2c2d1a9 source
 OMEGA-023 | P1 | VERIFIED | Require a complete public offline bundle before worker activation | See TEST_RESULTS.md | Synthetic regression checks | 2d0f733
-OMEGA-024 | P1 | VERIFIED | Use the staff session for recent employee portraits on the dashboard | See TEST_RESULTS.md | Synthetic regression checks | this checkpoint
+OMEGA-024 | P1 | VERIFIED | Use the staff session for recent employee portraits on the dashboard | See TEST_RESULTS.md | Synthetic regression checks | 9e7ad06
+OMEGA-025 | P1 | VERIFIED | Recover dashboard metrics and open matching directory results in public/app.js, index.html and obsidian.css | Retry incomplete and failed loads, ignore late replies, exercise all 14 widths and print | omega-dashboard, layout, phases 3, 4, 8 and 11. See TEST_RESULTS | ab31494

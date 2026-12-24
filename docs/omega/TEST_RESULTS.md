@@ -188,3 +188,38 @@ recent employee portrait without a query credential. Image fetch succeeded
 with the staff session and returned 401 without it. Chromium dashboard
 drill-down and the pending queue passed on both stores. Existing public card
 verification and issued QR URLs were left unchanged.
+
+## OMEGA-025 · Dashboard recovery and responsive checks
+
+Recovered seven commits through 9e7ad06. Rechecked build, lint, inbox,
+documents, browser print, session, icons, worker and directory before edits.
+On the old dashboard, a synthetic 503 left a 0% gauge and loading messages.
+Five records opened a directory with three. Both reproduced in Chromium.
+
+- Run tests/omega-dashboard.js through scripts/safe_test_runner.js with
+  Playwright and CHROME_PATH. Covered 503, aborted network, incomplete data,
+  late response, retry, empty dataset, six breakdown controls, history,
+  matching directory totals, filter reset and pending inbox. Tested controls
+  and overflow in both orientations at 320, 360, 375, 390, 412, 430, 768,
+  820, 1024, 1280, 1366, 1440, 1920 and 2560 CSS pixels.
+- Chromium 156.0.8078.79. tests/omega4-layout.js measured 23 page or theme
+  states at those widths plus the existing 480px case. All 345 measurements
+  were clear of detected overflow, broken images and page or console errors.
+  Ten selected axe rules at 1440px had no violations. omega-home passed
+  15 widths and three automated accessibility scans. This is partial coverage.
+- omega-directory passed on JSON and a new loopback PostgreSQL 17.12 fixture
+  with the browser enabled. omega4-interactions, omega-session, omega-inbox,
+  omega4-workflows, omega-browser-print and omega4-record-print passed.
+  omega4-print passed twice with matching card geometry using separate
+  OMEGA_PRINT_FILE paths and the first as OMEGA_PRINT_REFERENCE on the second.
+  Set OMEGA_BROWSER=1 only for opt-in tests such as omega-directory. Named
+  browser harnesses take chromium or the default.
+- All 43 standard commands passed across the run and focused reruns. Three
+  obsolete source checks initially failed. Phase 3 now checks one actual
+  overview request and no summary fetch (52 passed), phase 4 checks selection
+  by ID, slug fallback and conflicting ID exclusion (34 passed), and the
+  pagination and pool test checks a deferred versioned bundle (32 passed).
+  Phase 11 initially clicked before the template handler was ready. The
+  button now waits for binding and the CDP helper waits for loaded data.
+  Phase 11 passed on retry and again after the fix (73). Phase 8 passed 28.
+  Build, lint and the refreshed 686-control inventory check passed.

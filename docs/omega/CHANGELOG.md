@@ -30,3 +30,5 @@
 - OMEGA-023 · Require a complete public offline bundle before worker activation.
 
 - OMEGA-024 · Use the staff session for recent employee portraits on the dashboard.
+
+- OMEGA-025 · Recover dashboard metrics and open matching directory results.

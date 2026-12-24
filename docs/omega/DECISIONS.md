@@ -7,3 +7,12 @@ limit cap, and the afterId cursor alias. Reject invalid positive integers,
 repeated pagination parameters, conflicting aliases, cursors with later offset pages, unknown
 card or documentation filters, invalid calendar ranges, and searches beyond
 the existing six-token PostgreSQL limit. Pending means Pending only.
+
+## Dashboard snapshots
+
+Only the most recent complete server response may populate the dashboard.
+Discard failed snapshots, including names and notices. A valid empty dataset
+shows zero records and an undefined active percentage. The default directory
+still omits pending and rejected records. All statuses is an explicit selection
+for the total, full list and grouped breakdowns. Reserved labels with no exact
+directory equivalent are informational. Browser Back returns to the dashboard.

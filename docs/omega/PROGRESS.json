@@ -3,9 +3,9 @@
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
   "current_phase": "19",
-  "current_task": "OMEGA-025",
-  "last_verified_commit": "2d0f7330a41ac506d1c4eee8a45b66f810104dbb",
-  "last_updated_utc": "2026-12-24T11:01:25Z",
+  "current_task": "OMEGA-026",
+  "last_verified_commit": "ab31494be6b7cffa2e135b2e886404f8e2232e8c",
+  "last_updated_utc": "2026-12-24T17:54:01Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -30,10 +30,11 @@
     "OMEGA-021",
     "OMEGA-022",
     "OMEGA-023",
-    "OMEGA-024"
+    "OMEGA-024",
+    "OMEGA-025"
   ],
   "in_progress_tasks": [
-    "OMEGA-025"
+    "OMEGA-026"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -87,7 +88,8 @@
     "OMEGA-020 Validate current browser print selections and release temporary sheets",
     "OMEGA-021 Clear stale staff sessions and support retry during temporary outages",
     "OMEGA-023 Require a complete public offline bundle before worker activation",
-    "OMEGA-024 Use the staff session for recent employee portraits on the dashboard"
+    "OMEGA-024 Use the staff session for recent employee portraits on the dashboard",
+    "OMEGA-025 Recover dashboard metrics and open matching directory results"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -99,5 +101,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Inspect the dashboard, error recovery and narrow layouts. Exercise all 14 requested widths, browser workflows, print and automated checks."
+  "next_action": "Check role-specific dashboard actions and CSV export from a fresh login. Reconcile archived and inconsistent pending rows with the actual review queue."
 }
