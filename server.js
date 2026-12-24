@@ -6254,6 +6254,7 @@ app.post('/api/cards/export-sheet-pdf', authenticateToken, security.requirePermi
     res.setHeader('X-VSA-Sha256', String(result.sha256));
     return res.send(result.buffer);
   } catch (err) {
+    if (err.code === 'INVALID_SHEET_LAYOUT') return res.status(400).json({ error: err.message });
     console.error('Error exporting batch sheet PDF:', err);
     return res.status(500).json({ error: 'Failed to generate batch sheet PDF.' });
   }

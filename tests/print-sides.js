@@ -28,6 +28,11 @@ async function main() {
       documents:{photo:TINY_PNG_DATA_URI,signature:TINY_PNG_DATA_URI}});
     assert.equal(created.status,201);
     const {id} = await created.json();
+    for (const [layoutType, orientation] of [['9up', 'horizontal'], ['10up', 'vertical'], ['unknown', 'horizontal'], ['8up', 'diagonal']]) {
+      const invalid = await post('/api/cards/export-sheet-pdf', { employeeIds: [id], layoutType, orientation });
+      assert.equal(invalid.status, 400);
+      assert.match((await invalid.json()).error, /A4/);
+    }
     for (const sheet of [false,true]) {
       const url = sheet ? '/api/cards/export-sheet-pdf' : '/api/cards/export-pdf';
       const data = sheet ? {employeeIds:[id], layoutType:'8up'} : {employeeId:id};
