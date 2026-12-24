@@ -3,18 +3,18 @@
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
   "current_phase": "04",
-  "current_task": "OMEGA-006",
-  "last_verified_commit": "5efa803b5e88c496c293e8b3652aed6949557966",
-  "last_updated_utc": "2026-12-24T08:46:30.562Z",
+  "current_task": "OMEGA-007",
+  "last_verified_commit": "148f8d9b12b2a68f0d42390ea792efc12d2ed794",
+  "last_updated_utc": "2026-12-24T08:50:52.729Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
     "OMEGA-003",
     "OMEGA-004",
-    "OMEGA-005"
+    "OMEGA-005",
+    "OMEGA-006"
   ],
   "in_progress_tasks": [
-    "OMEGA-006",
     "OMEGA-007",
     "OMEGA-008",
     "OMEGA-009"
@@ -54,7 +54,8 @@
     "Resumed baseline, see TEST_RESULTS",
     "Route inventory",
     "Role matrix",
-    "OMEGA-005 isolated status transactions on JSON and PostgreSQL"
+    "OMEGA-005 isolated status transactions on JSON and PostgreSQL",
+    "OMEGA-006 Match inbox and active expiry counts to actionable records"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -66,5 +67,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Reconcile pending and expiring counts with directory results."
+  "next_action": "Continue OMEGA-007 public registration. Inspect project link propagation, simultaneous requests and local write rollback. OMEGA-008 and 009 follow."
 }

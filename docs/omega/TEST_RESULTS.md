@@ -59,3 +59,6 @@ failure. Release build, lint, security (84), audit JSON (40), phase 3 (52),
 npm test (24), deployment projects and card approval sync (5) passed.
 The bulk speed test initially looked for removed inline assignments. Updated
 its route assertion for delegation and reran (19 passed). No live providers.
+
+## OMEGA-006
+tests/omega-directory.js passed JSON and disposable PostgreSQL 17.12. Chromium with OMEGA_BROWSER=1 and external Playwright passed fresh dashboard inbox and expiry drill-down. The first UI assertion targeted only table rows, corrected to include default card view. Build, lint and phase 3 (52) passed. Phase 8 initially failed launching Chromium, passed 28 with isolated container launcher. Count only Pending in the inbox. Pending Verification remains a separate directory status. Use the newest issued card ahead of legacy dates.
