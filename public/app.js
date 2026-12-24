@@ -2573,10 +2573,10 @@ async function triggerIdBulkDownload() {
                     zip.file(filename, base64Data, { base64: true });
                     renderCount++;
                 } else {
-                    console.error(`Invalid PNG data URL generated for card: ${emp.id}`);
+                    console.error('Invalid PNG data URL generated for card.');
                 }
             } catch (err) {
-                console.error(`Failed to generate image for ${emp.id} (${sideSuffix || 'Front'})`, err);
+                console.error('Card image generation failed.');
             }
         }
     }
@@ -2740,7 +2740,6 @@ async function openEmployeeModal(empId = null) {
 
 // Open Card Renewal & Extension Modal
 async function openCardRenewalModal(empId) {
-    console.log('openCardRenewalModal called for:', empId);
     try {
         const emp = await ensureEmployeeLoaded(empId);
         if (!emp) {
@@ -9533,10 +9532,10 @@ async function triggerBulkDownload() {
                     zip.file(filename, base64Data, { base64: true });
                     renderCount++;
                 } else {
-                    console.error(`Invalid PNG data URL generated for employee ${emp.id}`);
+                    console.error('Invalid PNG data URL generated for card.');
                 }
             } catch (err) {
-                console.error(`Failed to generate image for ${emp.id} (${sideSuffix || 'Front'})`, err);
+                console.error('Card image generation failed.');
             }
         }
     }

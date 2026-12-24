@@ -1,3 +1,4 @@
+const { diagnostic } = require('./lib/diagnostics');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -190,7 +191,7 @@ if (usePostgres) {
       connectionTimeoutMillis: 10000
     });
     pool.on('error', (err) => {
-      console.error('Unexpected idle client error in PostgreSQL pool:', err.message);
+      console.error('Unexpected idle client error in PostgreSQL pool:', diagnostic(err));
     });
 
     // Wrap pool.query with resilient retry on transient disconnects / Neon serverless compute wakeups
@@ -226,7 +227,7 @@ if (usePostgres) {
           attempts++;
           if (attempts < maxAttempts && isTransient(err)) {
             const backoffMs = attempts * 350;
-            console.warn(`⚠️ PostgreSQL transient error [${err.code || err.message}]. Retrying query in ${backoffMs}ms (attempt ${attempts}/${maxAttempts})...`);
+            console.warn(`⚠️ PostgreSQL transient error [${diagnostic(err)}]. Retrying query in ${backoffMs}ms (attempt ${attempts}/${maxAttempts})...`);
             await new Promise(r => setTimeout(r, backoffMs));
           } else {
             throw err;
@@ -237,7 +238,7 @@ if (usePostgres) {
 
     console.log('PostgreSQL pool initialized.');
   } catch (e) {
-    console.error('❌ PostgreSQL Initialization Error:', e.message);
+    console.error('❌ PostgreSQL Initialization Error:', diagnostic(e));
     throw new Error('Cannot initialize PostgreSQL.');
   }
 }
@@ -471,7 +472,7 @@ async function getProjectWithStats(project) {
         stats.rejectedCount = parseInt(row.rejected_count, 10) || 0;
       }
     } catch (err) {
-      console.warn('⚠️ getProjectWithStats postgres query failed:', err.message);
+      console.warn('⚠️ getProjectWithStats postgres query failed:', diagnostic(err));
     }
   } else {
     const db = readLocalDb();
@@ -1024,7 +1025,7 @@ app.get('/kill-switch', async (req, res) => {
         };
       }
     } catch (e) {
-      console.error('Error fetching db size in kill switch:', e.message);
+      console.error('Error fetching db size in kill switch:', diagnostic(e));
     }
   } else {
     try {
@@ -1342,7 +1343,7 @@ app.get('/IUST_Contacts.vcf', authenticateToken, security.requirePermission('emp
 
     return res.send(vcfContent);
   } catch (err) {
-    console.error('VCF route error:', err);
+    console.error('VCF route error:', diagnostic(err));
     return res.status(500).send('Error generating VCF file');
   }
 });
@@ -1388,7 +1389,7 @@ app.get('/IUST_Employees.csv', authenticateToken, security.requirePermission('em
 
     return res.send(csvContent);
   } catch (err) {
-    console.error('CSV route error:', err);
+    console.error('CSV route error:', diagnostic(err));
     return res.status(500).send('Error generating CSV file');
   }
 });
@@ -1667,7 +1668,7 @@ async function runImageMigration() {
     }
     console.log(`✅ Image separation migration complete. Migrated ${migratedCount} records.`);
   } catch (err) {
-    console.error('❌ Image separation migration failed:', err.message);
+    console.error('❌ Image separation migration failed:', diagnostic(err));
   }
 }
 
@@ -2165,7 +2166,7 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
       projectName: matchedProject ? matchedProject.name : null 
     });
   } catch (err) {
-    console.error("Self-registration error:", err);
+    console.error("Self-registration error:", diagnostic(err));
     return res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Internal server error during registration.' });
   } finally {
     acquiredKeys.forEach((key) => inFlightPublicRegKeys.delete(key));
@@ -2300,11 +2301,11 @@ async function sendAdminWhatsAppAlert(type, empId, empName, dept, message) {
       req.destroy();
     });
     req.on('error', (err) => {
-      console.error('WhatsApp gateway request failed:', err.message);
+      console.error('WhatsApp gateway request failed:', diagnostic(err));
     });
 
   } catch (err) {
-    console.error('Failed to send WhatsApp alert:', err.message);
+    console.error('Failed to send WhatsApp alert:', diagnostic(err));
   }
 }
 
@@ -2348,21 +2349,21 @@ async function sendAdminTelegramAlert(type, empId, empName, dept, message) {
     const result = await response.json();
     console.log(`📱 Telegram Bot API status:`, result.ok === true);
   } catch (err) {
-    console.error('Failed to send Telegram alert:', err.message);
+    console.error('Failed to send Telegram alert:', diagnostic(err));
   }
 }
 
 // Helper to record real-time notifications
 async function recordNotification(type, empId, empName, dept, message) {
   try {
-    console.log(`🔔 REAL-TIME ALERT [${type}]: ${empName} (${empId}) - ${message}`);
+    console.log('Activity notification:', type);
 
     // Fire outbound push alerts in background (non-blocking for HTTP response)
     sendAdminTelegramAlert(type, empId, empName, dept, message).catch(err => {
-      console.warn('Background Telegram push failed:', err.message);
+      console.warn('Background Telegram push failed:', diagnostic(err));
     });
     sendAdminWhatsAppAlert(type, empId, empName, dept, message).catch(err => {
-      console.warn('Background WhatsApp push failed:', err.message);
+      console.warn('Background WhatsApp push failed:', diagnostic(err));
     });
 
     if (usePostgres && pool) {
@@ -2388,7 +2389,7 @@ async function recordNotification(type, empId, empName, dept, message) {
       writeLocalDb(db);
     }
   } catch (err) {
-    console.error('Notification recording failed:', err.message);
+    console.error('Notification recording failed:', diagnostic(err));
   }
 }
 
@@ -2464,7 +2465,7 @@ app.get('/api/public/iust-vcf', authenticateToken, security.requirePermission('e
 
     return res.send(vcfContent);
   } catch (err) {
-    console.error('API VCF error:', err);
+    console.error('API VCF error:', diagnostic(err));
     return res.status(500).send('Error generating VCF file');
   }
 });
@@ -2511,7 +2512,7 @@ app.get('/api/public/iust-csv', authenticateToken, security.requirePermission('e
 
     return res.send(csvContent);
   } catch (err) {
-    console.error('API CSV error:', err);
+    console.error('API CSV error:', diagnostic(err));
     return res.status(500).send('Error generating CSV file');
   }
 });
@@ -2657,7 +2658,7 @@ app.post('/api/login', authLimiter, async (req, res) => {
       return res.status(401).json({ success: false, error: 'Invalid email or password.' });
     }
   } catch (error) {
-    console.error('Login error:', error);
+    console.error('Login error:', diagnostic(error));
     return res.status(500).json({ success: false, error: 'Internal server login error.' });
   }
 });
@@ -3122,7 +3123,7 @@ app.post('/api/auth/google-login', authLimiter, async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Google login verification error:', error);
+    console.error('Google login verification error:', diagnostic(error));
     return res.status(401).json({ success: false, error: error.message || 'Failed to authenticate with Google.' });
   }
 });
@@ -3225,7 +3226,7 @@ app.get('/api/employees/:id/photo', async (req, res) => {
     employeePhotoMemoryCache.set(empId, parsed);
     return sendCachedMedia(req, res, parsed.buffer, parsed.mimeType, parsed.etag);
   } catch (e) {
-    console.error('Error serving photo:', e);
+    console.error('Error serving photo:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to serve photo.' });
   }
 });
@@ -3283,7 +3284,7 @@ app.get('/api/employees/:id/signature', authenticateToken, security.requirePermi
     employeeSignatureMemoryCache.set(empId, parsed);
     return sendCachedMedia(req, res, parsed.buffer, parsed.mimeType, parsed.etag);
   } catch (e) {
-    console.error('Error serving signature:', e);
+    console.error('Error serving signature:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to serve signature.' });
   }
 });
@@ -3300,7 +3301,7 @@ app.get('/api/employees/summary-metrics', authenticateToken, security.requirePer
       ...metrics
     });
   } catch (err) {
-    console.error('Error building employee summary metrics:', err);
+    console.error('Error building employee summary metrics:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to load employee summary metrics.' });
   }
 });
@@ -3315,7 +3316,7 @@ app.get('/api/analytics/overview', authenticateToken, security.requirePermission
       ...overview
     });
   } catch (err) {
-    console.error('Error building Phase 8 analytics overview:', err);
+    console.error('Error building Phase 8 analytics overview:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to load analytics overview.' });
   }
 });
@@ -3353,7 +3354,7 @@ app.get('/api/employees/:id/profile', authenticateToken, security.requirePermiss
       employeeDocuments
     });
   } catch (err) {
-    console.error('Error loading full employee profile:', err);
+    console.error('Error loading full employee profile:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to retrieve employee profile.' });
   }
 });
@@ -3388,7 +3389,7 @@ app.get('/api/document-categories', authenticateToken, security.requirePermissio
     const categories = await documentStorage.listDocumentCategories(ctx);
     return res.json({ success: true, categories });
   } catch (err) {
-    console.error('Error listing document categories:', err);
+    console.error('Error listing document categories:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to load document categories.' });
   }
 });
@@ -3423,7 +3424,7 @@ app.get('/api/employees/:id/documents', authenticateToken, security.requirePermi
       currentDocuments: mapped.filter((d) => d.isCurrent)
     });
   } catch (err) {
-    console.error('Error listing employee documents:', err);
+    console.error('Error listing employee documents:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to retrieve employee documents.' });
   }
 });
@@ -3478,7 +3479,7 @@ app.post(
       });
     } catch (err) {
       const status = err.statusCode || 500;
-      if (status >= 500) console.error('Error uploading employee document:', err);
+      if (status >= 500) console.error('Error uploading employee document:', diagnostic(err));
       return res.status(status).json({ error: err.message || 'Failed to upload document.', code: err.code || undefined });
     }
   }
@@ -3589,7 +3590,7 @@ app.get('/api/documents/:docUid/signed-url', authenticateToken, security.require
       ttlSeconds: signed.ttlSeconds
     });
   } catch (err) {
-    console.error('Error generating signed document URL:', err);
+    console.error('Error generating signed document URL:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to generate signed document URL.' });
   }
 });
@@ -3650,7 +3651,7 @@ app.get('/api/documents/:docUid/file', async (req, res) => {
     }
     return fs.createReadStream(fileInfo.filePath).pipe(res);
   } catch (err) {
-    console.error('Error serving private document file:', err);
+    console.error('Error serving private document file:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to stream private document.' });
   }
 });
@@ -3728,7 +3729,7 @@ app.get('/api/employees/duplicates', authenticateToken, security.requirePermissi
 
     return res.json({ success: true, total: flags.length, flags });
   } catch (err) {
-    console.error('Error listing duplicate flags:', err);
+    console.error('Error listing duplicate flags:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to retrieve duplicate review queue.' });
   }
 });
@@ -3816,7 +3817,7 @@ app.post('/api/employees/duplicates/:flagId/resolve', authenticateToken, securit
 
     return res.json({ success: true, flag: flagRecord });
   } catch (err) {
-    console.error('Error resolving duplicate flag:', err);
+    console.error('Error resolving duplicate flag:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to resolve duplicate flag.' });
   }
 });
@@ -3902,7 +3903,7 @@ app.get('/api/employees/:id', async (req, res) => {
     const maskedOrFull = security.maskEmployeeRecord(responseData, req.user.canonicalRole, { includeFullSensitive: true });
     return res.json(maskedOrFull);
   } catch (e) {
-    console.error(e);
+    console.error('Employee retrieval failed:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to retrieve employee.' });
   }
 });
@@ -4254,7 +4255,7 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
     return res.json(processedEmps);
   } catch (e) {
     if (e.code === 'INVALID_DIRECTORY_FILTER') return res.status(400).json({ error: e.message });
-    console.error('Error loading guard directory:', e);
+    console.error('Error loading guard directory:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to load guard directory.' });
   }
 });
@@ -4453,7 +4454,7 @@ app.post('/api/employees', authenticateToken, security.requirePermission('employ
 
     return res.status(201).json(responseData);
   } catch (e) {
-    console.error('Error creating employee:', e);
+    console.error('Error creating employee:', diagnostic(e));
     return res.status(e.statusCode || 500).json({ error: e.message || 'Failed to register guard profile.' });
   }
 });
@@ -4497,7 +4498,7 @@ async function generateWithGemini(apiKey, contents, options = {}) {
       err.message.includes('ETIMEDOUT')
     );
     if (isTransientFailure && primaryModel !== fallbackModel) {
-      console.warn(`[Gemini AI] Primary model ${primaryModel} transient failure (${err.message.slice(0, 80)}...). Auto-falling back to ${fallbackModel}...`);
+      console.warn('[Gemini AI] Primary model failed. Auto-falling back to secondary model.', diagnostic(err));
       const candidates = ['gemini-4-hydrogen', fallbackModel].filter((m) => m !== primaryModel);
       let lastErr = err;
       for (const candidate of candidates) {
@@ -4556,7 +4557,7 @@ async function getEffectiveGeminiApiKey(req = null) {
       }
       cachedDbGeminiApiKey = '';
     } catch (e) {
-      console.warn('[Gemini AI] Failed to read gemini_api_key from settings:', e.message);
+      console.warn('[Gemini AI] Failed to read gemini_api_key from settings:', diagnostic(e));
     }
   } else {
     try {
@@ -4636,7 +4637,7 @@ app.post('/api/settings/gemini-key', authenticateToken, security.requirePermissi
     try {
       await generateWithGemini(trimmedKey, 'Respond OK in 1 word');
     } catch (testErr) {
-      console.warn('[Gemini AI] Key verification returned warning during save:', testErr.message);
+      console.warn('[Gemini AI] Key verification returned warning during save:', diagnostic(testErr));
       const isTransient = testErr.message && (
         testErr.message.includes('503') ||
         testErr.message.includes('429') ||
@@ -4687,7 +4688,7 @@ app.post('/api/settings/gemini-key', authenticateToken, security.requirePermissi
       preview: preview
     });
   } catch (err) {
-    console.error('Save Gemini API key error:', err);
+    console.error('Save Gemini API key error:', diagnostic(err));
     return res.status(500).json({ success: false, error: 'Failed to save Gemini API key: ' + err.message });
   }
 });
@@ -4779,7 +4780,7 @@ Do not include markdown or code block tags. Return only the raw JSON.`;
     }
     return res.json({ success: true, data });
   } catch (error) {
-    console.error('Gemini OCR error:', error);
+    console.error('Gemini OCR error:', diagnostic(error));
     const isQuota = error.message && (
       error.message.includes('429') ||
       error.message.includes('quota') ||
@@ -4820,7 +4821,7 @@ app.post('/api/employees/scan-form', authenticateToken, security.requirePermissi
     const result = await processRegistrationForm(image, apiKey);
     return res.json(result);
   } catch (error) {
-    console.error('Form Scanner error:', error);
+    console.error('Form Scanner error:', diagnostic(error));
     const isQuota = error.message && (
       error.message.includes('429') ||
       error.message.includes('quota') ||
@@ -4947,7 +4948,7 @@ CRITICAL DESIGN ARCHETYPES & CONTRAST RULES (EXACT VISUAL REPLICATION):
     const data = parseGeminiJson(responseText);
     return res.json({ success: true, data });
   } catch (error) {
-    console.error('Gemini Design Generator error:', error);
+    console.error('Gemini Design Generator error:', diagnostic(error));
     const errMsg = String(error.message || '');
     const isInvalidKey = errMsg.includes('API_KEY_INVALID') || errMsg.toLowerCase().includes('api key not valid');
     if (isInvalidKey) {
@@ -5090,7 +5091,7 @@ app.put('/api/employees/:id', authenticateToken, security.requirePermission('emp
 
     return res.json(responseData);
   } catch (e) {
-    console.error('Error updating employee:', e);
+    console.error('Error updating employee:', diagnostic(e));
     return res.status(e.statusCode || 500).json({ error: e.message || 'Failed to update employee details.' });
   }
 });
@@ -5109,7 +5110,7 @@ app.post('/api/employees/:id/archive', authenticateToken, security.requirePermis
     }
     return res.json({ success: true, archived: true, employee: archivedEmp });
   } catch (e) {
-    console.error('Error archiving employee:', e);
+    console.error('Error archiving employee:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to archive employee record.' });
   }
 });
@@ -5204,7 +5205,7 @@ app.post('/api/employees/bulk-delete', authenticateToken, security.requirePermis
     });
     return res.json({ success: true, count: deletedCount, message: `Successfully deleted ${deletedCount} employee(s).` });
   } catch (e) {
-    console.error('Error in bulk delete:', e);
+    console.error('Error in bulk delete:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to bulk delete employees.' });
   }
 });
@@ -5240,7 +5241,7 @@ app.post('/api/employees/bulk-status', authenticateToken, security.requirePermis
     const updatedCount = ids.length;
     return res.json({ success: true, count: updatedCount, status: targetStatus, canonicalStatus, message: `Successfully set ${updatedCount} employee(s) to ${targetStatus}.` });
   } catch (e) {
-    console.error('Error in bulk status update:', e);
+    console.error('Error in bulk status update:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to bulk update status.' });
   }
 });
@@ -5351,7 +5352,7 @@ Format the output strictly as a JSON object matching this schema:
     return res.json({ success: true, insights: parsedData.insights || [] });
 
   } catch (err) {
-    console.error('AI Dashboard Insights Error:', err.message);
+    console.error('AI Dashboard Insights Error:', diagnostic(err));
     return res.status(503).json({ success: false, error: 'AI Insights service unavailable: ' + err.message });
   }
 });
@@ -5464,7 +5465,7 @@ app.get('/api/templates', authenticateToken, security.requirePermission('templat
     });
     return res.json(templates);
   } catch (e) {
-    console.error('Failed to load badge templates:', e);
+    console.error('Failed to load badge templates:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to load badge templates.' });
   }
 });
@@ -5475,7 +5476,7 @@ app.get('/api/templates/:id/versions', authenticateToken, security.requirePermis
     const versions = await templatesLib.getTemplateVersions(tplCtx, req.params.id);
     return res.json({ success: true, templateId: req.params.id, versions });
   } catch (e) {
-    console.error('Failed to load template versions:', e);
+    console.error('Failed to load template versions:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to load template versions.' });
   }
 });
@@ -5512,7 +5513,7 @@ app.post('/api/templates', authenticateToken, security.requirePermission('templa
 
     return res.json(savedTpl);
   } catch (e) {
-    console.error('Failed to save template:', e);
+    console.error('Failed to save template:', diagnostic(e));
     return res.status(e.statusCode || 500).json({ error: e.message || 'Failed to save template.' });
   }
 });
@@ -5540,7 +5541,7 @@ app.post('/api/templates/:id/duplicate', authenticateToken, security.requirePerm
 
     return res.status(201).json({ success: true, template: cloned });
   } catch (e) {
-    console.error('Failed to duplicate template:', e);
+    console.error('Failed to duplicate template:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to duplicate template.' });
   }
 });
@@ -5564,7 +5565,7 @@ app.post('/api/templates/:id/set-default', authenticateToken, security.requirePe
 
     return res.json({ success: true, template: updated });
   } catch (e) {
-    console.error('Failed to set default template:', e);
+    console.error('Failed to set default template:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to set default template.' });
   }
 });
@@ -5599,7 +5600,7 @@ app.post('/api/templates/:id/restore-version', authenticateToken, security.requi
 
     return res.json({ success: true, template: restored });
   } catch (e) {
-    console.error('Failed to restore template version:', e);
+    console.error('Failed to restore template version:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to restore template version.' });
   }
 });
@@ -5624,7 +5625,7 @@ app.post('/api/templates/:id/archive', authenticateToken, security.requirePermis
 
     return res.json({ success: true, template: updated });
   } catch (e) {
-    console.error('Failed to archive template:', e);
+    console.error('Failed to archive template:', diagnostic(e));
     return res.status(e.statusCode || 500).json({ error: e.message || 'Failed to archive template.' });
   }
 });
@@ -5765,7 +5766,7 @@ app.post('/api/cards/export-pdf', authenticateToken, security.requirePermission(
     res.setHeader('X-VSA-Page-Count', String(result.pageCount));
     return res.send(result.buffer);
   } catch (err) {
-    console.error('Error generating vector PDF ID card:', err);
+    console.error('Error generating vector PDF ID card:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to generate vector PDF ID card.' });
   }
 });
@@ -5855,7 +5856,7 @@ app.post('/api/bulk-jobs', authenticateToken, security.requirePermission('cards:
 
     return res.status(202).json({ success: true, job });
   } catch (err) {
-    console.error('Error queueing bulk PDF job:', err);
+    console.error('Error queueing bulk PDF job:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to queue bulk ID card PDF job.' });
   }
 });
@@ -5870,7 +5871,7 @@ app.get('/api/bulk-jobs', authenticateToken, security.requirePermission(['cards:
     }
     return res.json({ jobs });
   } catch (err) {
-    console.error('Error listing bulk jobs:', err);
+    console.error('Error listing bulk jobs:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to list bulk jobs.' });
   }
 });
@@ -5882,7 +5883,7 @@ app.get('/api/bulk-jobs/:jobId', authenticateToken, security.requirePermission([
     if (!job) return res.status(404).json({ error: 'Bulk job not found.' });
     return res.json({ job });
   } catch (err) {
-    console.error('Error fetching bulk job:', err);
+    console.error('Error fetching bulk job:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to fetch bulk job.' });
   }
 });
@@ -5923,7 +5924,7 @@ app.get('/api/bulk-jobs/:jobId/download', authenticateToken, security.requirePer
     res.setHeader('X-VSA-Output-Mode', String(job.outputMode || 'a4-sheet'));
     return fs.createReadStream(resolvedArtifact).pipe(res);
   } catch (err) {
-    console.error('Error downloading bulk job artifact:', err);
+    console.error('Error downloading bulk job artifact:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to download bulk job PDF.' });
   }
 });
@@ -6008,7 +6009,7 @@ app.post('/api/cards/export-sheet-pdf', authenticateToken, security.requirePermi
     return res.send(result.buffer);
   } catch (err) {
     if (err.code === 'INVALID_SHEET_LAYOUT') return res.status(400).json({ error: err.message });
-    console.error('Error exporting batch sheet PDF:', err);
+    console.error('Error exporting batch sheet PDF:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to generate batch sheet PDF.' });
   }
 });
@@ -6059,7 +6060,7 @@ app.get('/api/resolve-official-name', authenticateToken, security.requirePermiss
     const data = parseGeminiJson(responseText);
     return res.json({ success: true, officialName: data.officialName });
   } catch (error) {
-    console.error('Resolve official name error:', error.message);
+    console.error('Resolve official name error:', diagnostic(error));
     // Safe fallback: capitalize and return
     const fallback = query.toUpperCase().trim();
     return res.json({ success: true, officialName: fallback, warning: 'Failed to connect to AI. Used uppercase fallback.' });
@@ -6117,7 +6118,7 @@ app.get('/api/audit-departments', authenticateToken, security.requirePermission(
     const auditMap = parseGeminiJson(responseText);
     return res.json({ success: true, audit: auditMap });
   } catch (error) {
-    console.error('Audit departments error:', error.message);
+    console.error('Audit departments error:', diagnostic(error));
     return res.status(503).json({ success: false, error: 'Failed to run department audit: ' + error.message });
   }
 });
@@ -6183,7 +6184,7 @@ app.post('/api/rename-department', authenticateToken, security.requirePermission
 
     return res.json({ success: true, message: `Successfully renamed '${oldName}' to '${newName}' everywhere.` });
   } catch (error) {
-    console.error('Rename department error:', error);
+    console.error('Rename department error:', diagnostic(error));
     return res.status(500).json({ error: 'Failed to rename department: ' + error.message });
   }
 });
@@ -6207,7 +6208,7 @@ async function handlePublicCardVerify(req, res) {
     const { httpStatus, ...payload } = result;
     return res.status(httpStatus || 200).json(payload);
   } catch (err) {
-    console.error('Public card verification error:', err);
+    console.error('Public card verification error:', diagnostic(err));
     return res.status(500).json({ valid: false, verdict: 'ERROR', error: 'Verification service temporarily unavailable.' });
   }
 }
@@ -6222,7 +6223,7 @@ app.get('/api/employees/:id/cards', authenticateToken, security.requirePermissio
     const data = await cardsLib.getEmployeeCards(ctx, req.params.id);
     return res.json({ success: true, employeeId: req.params.id, ...data });
   } catch (err) {
-    console.error('Error fetching employee cards:', err);
+    console.error('Error fetching employee cards:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to retrieve ID card history.' });
   }
 });
@@ -6278,7 +6279,7 @@ app.post('/api/employees/:id/renew-card', authenticateToken, security.requirePer
       rotatedToken: result.rotatedToken
     });
   } catch (error) {
-    console.error('Card renewal error:', error);
+    console.error('Card renewal error:', diagnostic(error));
     return res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : 'Failed to renew card: ' + error.message });
   }
 });
@@ -6325,7 +6326,7 @@ app.post('/api/employees/:id/replace-card', authenticateToken, security.requireP
       card: result.card
     });
   } catch (error) {
-    console.error('Card replacement error:', error);
+    console.error('Card replacement error:', diagnostic(error));
     return res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : 'Failed to replace ID card.' });
   }
 });
@@ -6365,7 +6366,7 @@ async function handleCardRevoke(req, res, { empId = null, cardId = null } = {}) 
       employeeId: result.employeeId
     });
   } catch (error) {
-    console.error('Card revocation error:', error);
+    console.error('Card revocation error:', diagnostic(error));
     return res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : 'Failed to revoke ID card.' });
   }
 }
@@ -6402,7 +6403,7 @@ app.get('/api/card-renewals', authenticateToken, security.requirePermission(['ca
       return res.json(sorted);
     }
   } catch (error) {
-    console.error('Fetch card renewals error:', error);
+    console.error('Fetch card renewals error:', diagnostic(error));
     return res.status(500).json({ error: 'Failed to fetch renewals history: ' + error.message });
   }
 });
@@ -6585,7 +6586,7 @@ app.post('/api/db/import', authenticateToken, security.requirePermission('db:imp
     
     return res.json({ success: true, message: 'Database imported successfully.' });
   } catch (e) {
-    console.error(e);
+    console.error('Import failed:', diagnostic(e));
     return res.status(500).json({ success: false, error: 'Database import failed.' });
   }
 });
@@ -6683,7 +6684,7 @@ app.get('/api/public/project-info/:slug', apiLimiter, async (req, res) => {
       targetGuards: Number(project.data?.targetGuards) || 0
     });
   } catch (err) {
-    console.error('Error fetching public project info:', err);
+    console.error('Error fetching public project info:', diagnostic(err));
     return res.status(500).json({ error: 'Error loading project info.' });
   }
 });
@@ -6751,7 +6752,7 @@ app.get('/api/deployment-projects', authenticateToken, security.requirePermissio
           };
         });
       } catch (err) {
-        console.warn('⚠️ /api/deployment-projects postgres query failed, falling back:', err.message);
+        console.warn('⚠️ /api/deployment-projects postgres query failed, falling back:', diagnostic(err));
       }
     }
 
@@ -6802,7 +6803,7 @@ app.get('/api/deployment-projects', authenticateToken, security.requirePermissio
 
     return res.json(projects);
   } catch (err) {
-    console.error('Error fetching deployment projects:', err);
+    console.error('Error fetching deployment projects:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to fetch deployment projects.' });
   }
 });
@@ -6899,7 +6900,7 @@ app.post('/api/deployment-projects', authenticateToken, security.requirePermissi
       }
     });
   } catch (err) {
-    console.error('Error creating deployment project:', err);
+    console.error('Error creating deployment project:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to create deployment project.' });
   }
 });
@@ -6955,7 +6956,7 @@ app.get('/api/deployment-projects/:id', authenticateToken, security.requirePermi
       employees: processedEmployees
     });
   } catch (err) {
-    console.error('Error fetching deployment project details:', err);
+    console.error('Error fetching deployment project details:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to fetch deployment project details.' });
   }
 });
@@ -7035,7 +7036,7 @@ app.put('/api/deployment-projects/:id', authenticateToken, security.requirePermi
       }
     });
   } catch (err) {
-    console.error('Error updating deployment project:', err);
+    console.error('Error updating deployment project:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to update deployment project.' });
   }
 });
@@ -7104,7 +7105,7 @@ app.delete('/api/deployment-projects/:id', authenticateToken, security.requirePe
 
     return res.json({ success: true, deleted: true, message: 'Deployment project deleted successfully.' });
   } catch (err) {
-    console.error('Error deleting deployment project:', err);
+    console.error('Error deleting deployment project:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to delete deployment project.' });
   }
 });
@@ -7144,7 +7145,7 @@ app.post('/api/deployment-projects/:id/bulk-approve', authenticateToken, securit
       message: `Successfully approved ${approvedCount} guard${approvedCount === 1 ? '' : 's'} for ${project.name}.`
     });
   } catch (err) {
-    console.error('Error in bulk approval:', err);
+    console.error('Error in bulk approval:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to bulk-approve employees.' });
   }
 });
@@ -7231,7 +7232,7 @@ app.get('/api/deployment-projects/:id/export', authenticateToken, security.requi
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     return res.status(200).send(csvContent);
   } catch (err) {
-    console.error('Error exporting deployment project roster:', err);
+    console.error('Error exporting deployment project roster:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to export candidate roster.' });
   }
 });
@@ -7259,7 +7260,7 @@ async function ensureAllEmployeesHaveTokens() {
         if (empData && !empData.secureToken) {
           empData.secureToken = crypto.randomBytes(16).toString('hex');
           await pool.query('UPDATE employees SET data = $1 WHERE id = $2', [JSON.stringify(empData), row.id]);
-          console.log(`Generated secureToken for employee ${row.id} in PostgreSQL`);
+          console.log('Employee token generated.');
         }
       }
       const warmRes = await pool.query(
@@ -7276,7 +7277,7 @@ async function ensureAllEmployeesHaveTokens() {
         if (!emp.secureToken) {
           emp.secureToken = crypto.randomBytes(16).toString('hex');
           changed = true;
-          console.log(`Generated secureToken for employee ${emp.id} in Local DB`);
+          console.log('Employee token generated.');
         }
         if (emp && emp.secureToken && employeeTokenMemoryCache.size < TOKEN_CACHE_MAX_ITEMS) {
           employeeTokenMemoryCache.set(emp.id, emp.secureToken);
@@ -7287,7 +7288,7 @@ async function ensureAllEmployeesHaveTokens() {
       }
     }
   } catch (err) {
-    console.error('Error generating secure tokens:', err.message);
+    console.error('Error generating secure tokens:', diagnostic(err));
   }
 }
 
@@ -7348,7 +7349,7 @@ async function warmEmployeeMediaCache() {
       }
     }
   } catch (err) {
-    console.warn('⚠️ Could not pre-warm employee media cache (will load on demand):', err.message);
+    console.warn('⚠️ Could not pre-warm employee media cache (will load on demand):', diagnostic(err));
   }
 }
 
@@ -7360,12 +7361,12 @@ app.use(async (err, req, res, next) => {
   if (err && (err.type === 'entity.too.large' || err.status === 413)) {
     return res.status(413).json({ error: 'Request payload exceeds allowed size limit.' });
   }
-  console.error('Captured Route Error:', err);
+  console.error('Captured Route Error:', diagnostic(err));
   if (usePostgres && pool) {
     try {
-      await pool.query('INSERT INTO server_errors (message, stack) VALUES ($1, $2)', [err.message || 'Route Error', err.stack || '']);
+      await pool.query('INSERT INTO server_errors (message, stack) VALUES ($1, $2)', ['Route error: ' + diagnostic(err), '']);
     } catch (dbErr) {
-      console.error('Failed to log route error to database:', dbErr);
+      console.error('Failed to log route error to database:', diagnostic(dbErr));
     }
   }
   return res.status(500).json({ error: 'Internal Server Error' });
@@ -7373,10 +7374,10 @@ app.use(async (err, req, res, next) => {
 
 // Capture and log process uncaught exceptions to PostgreSQL, then exit safely
 process.on('uncaughtException', async (err) => {
-  console.error('💥 Uncaught Exception — forcing clean exit:', err);
+  console.error('💥 Uncaught Exception — forcing clean exit:', diagnostic(err));
   if (usePostgres && pool) {
     try {
-      await pool.query('INSERT INTO server_errors (message, stack) VALUES ($1, $2)', ['Uncaught Exception: ' + err.message, err.stack || '']);
+      await pool.query('INSERT INTO server_errors (message, stack) VALUES ($1, $2)', ['Uncaught exception: ' + diagnostic(err), '']);
     } catch (e) {}
   }
   // REQUIRED: Node.js process is in an undefined state after uncaughtException.
@@ -7385,13 +7386,12 @@ process.on('uncaughtException', async (err) => {
 });
 
 // Capture and log process unhandled rejections to PostgreSQL
-process.on('unhandledRejection', async (reason, promise) => {
-  console.error('Unhandled Rejection at:', promise, 'reason:', reason);
+process.on('unhandledRejection', async reason => {
+  console.error('Unhandled rejection:', diagnostic(reason));
   if (usePostgres && pool) {
     try {
-      const msg = reason instanceof Error ? reason.message : String(reason);
-      const stack = reason instanceof Error ? reason.stack : '';
-      await pool.query('INSERT INTO server_errors (message, stack) VALUES ($1, $2)', ['Unhandled Rejection: ' + msg, stack]);
+      const msg = 'Unhandled rejection: ' + diagnostic(reason);
+      await pool.query('INSERT INTO server_errors (message, stack) VALUES ($1, $2)', [msg, '']);
     } catch (e) {}
   }
 });
@@ -7432,6 +7432,6 @@ async function start() {
   installShutdown(server);
 }
 start().catch(err => {
-  console.error('Startup failed. Check configuration and migration status.', isolated ? err.message : (err.code || ''));
+  console.error('Startup failed. Check configuration and migration status.', diagnostic(err));
   process.exit(1);
 });

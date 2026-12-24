@@ -1,3 +1,4 @@
+const { diagnostic } = require('../lib/diagnostics');
 /**
  * Asynchronous Bulk ID Card Operations Queue & Job Store (Phase 6: P6-02)
  * Handles non-blocking 500+ card batch jobs, progress polling, partial failure reporting,
@@ -445,7 +446,7 @@ async function enqueueBulkCardJob(ctx, {
         await onComplete(await getBulkJob(ctx, jobId));
       }
     } catch (err) {
-      console.error(`Bulk job ${jobId} failed:`, err);
+      console.error(`Bulk job ${jobId} failed:`, diagnostic(err));
       if (artifactPath) {
         try {
           if (fs.existsSync(artifactPath)) fs.rmSync(artifactPath, { force: true });
@@ -453,7 +454,7 @@ async function enqueueBulkCardJob(ctx, {
       }
       await updateJobRow(ctx, jobId, {
         status: 'FAILED',
-        errorMessage: err.message || 'Bulk PDF generation error',
+        errorMessage: 'Bulk PDF generation failed: ' + diagnostic(err),
         completedAt: new Date().toISOString()
       }).catch(() => {});
     }
