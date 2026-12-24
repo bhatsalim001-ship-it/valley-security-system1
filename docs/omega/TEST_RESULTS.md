@@ -169,3 +169,13 @@ Firefox and WebKit. Covered duplicate and malformed sign-in, interrupted
 sign-out, cross-tab revocation and account replacement, startup retry, expired
 protected requests and Back, role denials and blocked storage. Existing
 account-wide logout remains in force. Google OAuth was not exercised.
+
+## OMEGA-023 · Require a complete public offline bundle before worker activation
+
+The old worker could activate with a missing stylesheet and saved HTML marked
+private. Worker v32 requires all five public essentials, skips private and
+redirected responses, limits cache keys and awaits writes. Only the dedicated
+offline retry page can be stored as HTML. tests/omega4-worker.js passed in
+Chromium from v26 once and v31 twice (set OMEGA_WORKER_FROM=31). Confirmed
+both icons, offline CSS, private API denial, excluded pages and reconnection.
+npm run test:phase9 passed 26 checks. No change to the official artwork.

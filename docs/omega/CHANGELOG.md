@@ -26,3 +26,5 @@
 - OMEGA-020 · Validate current browser print selections and release temporary sheets.
 
 - OMEGA-021 · Clear stale staff sessions and support retry during temporary outages.
+
+- OMEGA-023 · Require a complete public offline bundle before worker activation.

@@ -2,10 +2,10 @@
   "project": "Valley Security System",
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
-  "current_phase": "24",
-  "current_task": "OMEGA-023",
-  "last_verified_commit": "c225693ca5bc1ffe6a076ce92f8a4ee33e966f23",
-  "last_updated_utc": "2026-12-24T10:59:42Z",
+  "current_phase": "19",
+  "current_task": "OMEGA-024",
+  "last_verified_commit": "5a45792afefefb5b99dd52a1c65d179f7808fb18",
+  "last_updated_utc": "2026-12-24T11:00:39Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -28,10 +28,11 @@
     "OMEGA-019",
     "OMEGA-020",
     "OMEGA-021",
-    "OMEGA-022"
+    "OMEGA-022",
+    "OMEGA-023"
   ],
   "in_progress_tasks": [
-    "OMEGA-023"
+    "OMEGA-024"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -83,7 +84,8 @@
     "OMEGA-018 Confirm onboarding decisions and preserve filtered, pending-only batches",
     "OMEGA-019 Protect the active document and its review during replacement",
     "OMEGA-020 Validate current browser print selections and release temporary sheets",
-    "OMEGA-021 Clear stale staff sessions and support retry during temporary outages"
+    "OMEGA-021 Clear stale staff sessions and support retry during temporary outages",
+    "OMEGA-023 Require a complete public offline bundle before worker activation"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -95,5 +97,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Complete the service worker readiness and offline privacy checks. Verify dashboard photo projection, responsive flows and the release checklist."
+  "next_action": "Validate recent dashboard portraits for staff across stores and exclude credential-bearing links. Review usability at all requested widths."
 }

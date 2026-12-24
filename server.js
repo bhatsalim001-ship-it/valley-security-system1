@@ -1509,6 +1509,9 @@ app.use(express.static(path.join(__dirname, 'public'), {
     } else if (basename === 'manifest.json') {
       res.setHeader('Content-Type', 'application/manifest+json; charset=UTF-8');
       res.setHeader('Cache-Control', 'public, max-age=3600');
+    } else if (basename === 'offline.html' && res.req.originalUrl === '/offline.html') {
+      // The only HTML in Cache Storage is the standalone, identity-free retry page.
+      res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
     } else if (ext === '.html') {
       res.setHeader('Cache-Control', 'private, no-store');
     } else if (['.woff2', '.woff', '.ttf', '.eot'].includes(ext) || filePath.includes(path.sep + 'fonts' + path.sep) || filePath.includes(path.sep + 'lib' + path.sep)) {
