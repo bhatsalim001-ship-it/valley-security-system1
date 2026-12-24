@@ -1,8 +1,10 @@
-# Phases 03–09 · operations review
+# Recovery at 81258d9
 
-Verified remote 3792907 supersedes the initial recovery note. The supplied brief
-matches the existing mission. Restored its original Markdown fences. Baseline and
-route inventory complete, including the isolated database run. See TEST_RESULTS.
-Next make status changes atomic and reconcile the directory with the dashboard.
-Public intake and admin UX changes are in review. No pending new migration.
-Real printers, external providers and production infrastructure remain outside the fixture.
+The requested branch was clean and identical to the remote. The owner's attachment
+matches MASTER_PROMPT.md byte for byte. OMEGA-001 through 004 are saved. Build,
+lint and both audit fixtures passed again. See TEST_RESULTS for the limits.
+
+OMEGA-005 is in progress. The new focused test reproduces the selection failure
+before the fix on both stores. See NEXT_STEPS for the implementation order.
+OMEGA-006 through 009 are separate work streams. No new migration required.
+Use only disposable fixtures. Hold production, real providers and physical sign-off.

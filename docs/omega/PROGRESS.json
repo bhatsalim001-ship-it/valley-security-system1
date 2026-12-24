@@ -4,8 +4,8 @@
   "branch": "omega/full-platform-upgrade",
   "current_phase": "04",
   "current_task": "OMEGA-005",
-  "last_verified_commit": "3792907526c7fdcb513674ca5385fef917bb0432",
-  "last_updated_utc": "2026-12-24T05:29:29.306Z",
+  "last_verified_commit": "81258d9c4536a9f82183e3e75c0804e73de699f8",
+  "last_updated_utc": "2026-12-24T05:41:01.646Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -14,7 +14,10 @@
   ],
   "in_progress_tasks": [
     "OMEGA-005",
-    "OMEGA-006"
+    "OMEGA-006",
+    "OMEGA-007",
+    "OMEGA-008",
+    "OMEGA-009"
   ],
   "remaining_tasks": [
     "PHASE 03 — Complete application inventory",
@@ -52,7 +55,9 @@
     "Route inventory",
     "Role matrix"
   ],
-  "failed_tests": [],
+  "failed_tests": [
+    "tests/omega-status.js selection case on both stores, before repair"
+  ],
   "unverified_features": [
     "Pending repairs",
     "Physical printing",
@@ -62,5 +67,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Exercise approval rollback and directory filters on both stores."
+  "next_action": "Implement status transactions and validate selection, audit rollback and card synchronization."
 }

@@ -40,3 +40,12 @@ Playwright omega4-layout produced 276 samples, 23 screen/theme cases by 12 width
 on the detached baseline. No root or monitored panel overflow, missing visible
 images, captured console/page errors or violations of the ten desktop axe rules.
 The landing page is outside this original sweep. Captures stay in private scratch.
+
+## Recovery at 81258d9
+
+Node 24.24.0, npm 11.21.3, no .env. Clean npm ci installed 265 packages.
+Build, lint and test:audit passed. The audit passed 40 checks each on JSON and
+a fresh disposable PostgreSQL 17.12 loopback cluster with the fixture schema.
+The first new selection assertion in tests/omega-status.js failed on both
+stores. A supplied empty selection returned 200 where a refusal was expected.
+The subsequent transaction checks require the implementation.
