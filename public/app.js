@@ -471,6 +471,7 @@ let sessionChannel;
 function leaveStaffPage(reason) {
     if (leavingStaffPage) return;
     leavingStaffPage = true;
+    invalidateEmployeeSelectors();
     dashboardRequest?.abort();
     directoryRequest?.abort();
     reportPreviewRequest?.abort();
@@ -854,6 +855,7 @@ function switchToView(targetView) {
 
     // Update Headers Text
     updateHeaderTitles(targetView);
+    if (!selectorViews.includes(targetView)) showSelectorState('ready');
 
     // Lazy view data loading so startup never fetches full unpaginated DB
     if (targetView === 'dashboard' && VSA_STATE._initialFetchDone && typeof refreshDashboardAnalytics === 'function') {
@@ -880,8 +882,8 @@ function switchToView(targetView) {
                 });
             }
         }
-        ensureSummarySelectorPool().then(() => {
-            const pool = typeof getEmployeePool === 'function' ? getEmployeePool() : (VSA_STATE.employees || []);
+        ensureSummarySelectorPool().then(pool => {
+            if (!pool || document.getElementById('view-' + targetView).classList.contains('hidden')) return;
             if (targetView === 'id-cards') {
                 if (typeof populateIdEmployeeSelect === 'function') {
                     populateIdEmployeeSelect(document.getElementById('id-search-employee')?.value || '');
@@ -1008,22 +1010,22 @@ async function ensureEmployeeLoaded(empId) {
     if (cachedFull && cachedFull._isFullRecord) {
         return cachedFull;
     }
+    const version = selectorVersion;
     try {
-        const res = await fetch(`/api/employees/${encodeURIComponent(empId)}`);
-        if (!res.ok) return VSA_STATE.employeesById.get(empId) || getEmployeePool().find(e => e.id === empId) || null;
+        const res = await fetch(`/api/employees/${encodeURIComponent(empId)}`, {cache:'no-store'});
+        if (!res.ok) return null;
         const fullEmp = await res.json();
+        if (leavingStaffPage || version !== selectorVersion || fullEmp?.id !== empId) return null;
         fullEmp._isFullRecord = true;
         VSA_STATE.employeesById.set(empId, fullEmp);
         [VSA_STATE.allEmployeesPool, VSA_STATE.employees, VSA_STATE.directoryEmployees].forEach(arr => {
             if (!Array.isArray(arr)) return;
             const idx = arr.findIndex(e => e && e.id === empId);
             if (idx !== -1) arr[idx] = fullEmp;
-            else if (arr !== VSA_STATE.directoryEmployees) arr.push(fullEmp);
         });
         return fullEmp;
-    } catch (err) {
-        console.warn('On-demand employee fetch failed:', err);
-        return VSA_STATE.employeesById.get(empId) || getEmployeePool().find(e => e.id === empId) || null;
+    } catch {
+        return null;
     }
 }
 
@@ -1060,74 +1062,102 @@ function matchesEmployeeSearchTokens(emp, query) {
     return tokens.every(tok => haystack.includes(tok) || compactHaystack.includes(tok.replace(/[\s\-+]/g, '')));
 }
 
-// Complete selector pool loader for ID Card Studio / Employee Record / Global Search / Templates
-let _selectorPoolPromise = null;
+// A shared list is usable only after every page of the same result set was read.
+let selectorRequest = null;
+let selectorVersion = 0;
+const selectorViews = ['id-cards', 'emp-record', 'templates'];
+
+function invalidateEmployeeSelectors() {
+    selectorVersion++;
+    selectorRequest?.controller.abort();
+    selectorRequest = null;
+    VSA_STATE.selectorLoaded = false;
+    VSA_STATE.employees = VSA_STATE.allEmployeesPool = [];
+    document.getElementById('search-results-dropdown')?.classList.add('hidden');
+}
+
+function showSelectorState(state) {
+    const view = selectorViews.find(id => !document.getElementById('view-' + id).classList.contains('hidden'));
+    const notice = document.getElementById('selector-recovery');
+    notice.hidden = !view || state === 'ready';
+    document.getElementById('selector-message').textContent = state === 'error'
+        ? 'Could not load the complete employee list. Try again before choosing staff.'
+        : 'Loading employees…';
+    const retry = document.getElementById('selector-retry');
+    retry.hidden = state !== 'error';
+    retry.onclick = () => { if (view) switchToView(view); };
+    for (const id of selectorViews) {
+        document.getElementById('view-' + id).classList.toggle('selector-unavailable', !notice.hidden && id === view);
+    }
+}
+
 async function ensureSummarySelectorPool(forceRefresh = false) {
-    if (VSA_STATE.selectorLoaded && !forceRefresh && Array.isArray(VSA_STATE.allEmployeesPool) && VSA_STATE.allEmployeesPool.length > 0) {
+    if (leavingStaffPage) return null;
+    if (forceRefresh) invalidateEmployeeSelectors();
+    if (VSA_STATE.selectorLoaded) {
+        showSelectorState('ready');
         return VSA_STATE.allEmployeesPool;
     }
-    if (_selectorPoolPromise && !forceRefresh) {
-        return _selectorPoolPromise;
-    }
+    showSelectorState('loading');
+    if (selectorRequest) return selectorRequest.promise;
 
-    _selectorPoolPromise = (async () => {
+    const controller = new AbortController();
+    const request = { controller };
+    selectorRequest = request;
+    request.promise = (async () => {
+        const collected = new Map();
+        let total;
         try {
-            const collected = [];
-            let page = 1;
-            let hasMore = true;
-
-            while (hasMore && page <= 20) {
-                const res = await fetch(`/api/employees?page=${page}&limit=5000&fields=summary`);
-                if (!res.ok) break;
-                const payload = await res.json();
-                const items = Array.isArray(payload?.employees) ? payload.employees : (Array.isArray(payload) ? payload : []);
-                if (items.length === 0) break;
-                collected.push(...items);
-                hasMore = Boolean(payload?.hasMore);
-                page++;
-            }
-
-            if (collected.length > 0 || forceRefresh) {
-                const mergedMap = new Map();
-                // Keep any previously known items only if not forceRefresh, otherwise rebuild cleanly from complete fetch
-                if (!forceRefresh && Array.isArray(VSA_STATE.allEmployeesPool)) {
-                    VSA_STATE.allEmployeesPool.forEach(item => {
-                        if (item && item.id) mergedMap.set(item.id, item);
-                    });
+            for (let page = 1; ; page++) {
+                const timeout = setTimeout(() => controller.abort(), 20000);
+                let payload;
+                try {
+                    const response = await fetch(`/api/employees?page=${page}&limit=500&fields=summary`,
+                        { cache:'no-store', signal:controller.signal });
+                    if (!response.ok) throw new Error('Employee list unavailable');
+                    payload = await response.json();
+                } finally {
+                    clearTimeout(timeout);
                 }
-                collected.forEach(item => {
-                    if (!item || !item.id) return;
-                    const existingFull = VSA_STATE.employeesById.get(item.id);
-                    if (existingFull && existingFull._isFullRecord) {
-                        mergedMap.set(item.id, existingFull);
-                    } else {
-                        VSA_STATE.employeesById.set(item.id, item);
-                        mergedMap.set(item.id, item);
-                    }
-                });
-                const pool = Array.from(mergedMap.values());
-                VSA_STATE.allEmployeesPool = pool;
-                VSA_STATE.employees = pool;
-                VSA_STATE.selectorLoaded = true;
+                if (request !== selectorRequest || leavingStaffPage) return null;
+                total ??= payload.total;
+                const rows = payload.employees;
+                if (!Number.isSafeInteger(total) || total < 0 || total !== payload.total ||
+                    payload.page !== page || payload.limit !== 500 || !Array.isArray(rows) ||
+                    rows.length !== Math.min(500, total - collected.size)) throw new Error('Inconsistent list');
+                for (const row of rows) {
+                    if (!row?.id || collected.has(row.id)) throw new Error('Invalid employee page');
+                    collected.set(row.id, row);
+                }
+                if (payload.hasMore !== (collected.size < total)) throw new Error('Incomplete employee list');
+                if (!payload.hasMore) break;
             }
 
-            if (typeof populateIdEmployeeSelect === 'function') {
-                populateIdEmployeeSelect(document.getElementById('id-search-employee')?.value || '');
-            }
-            if (typeof populateRecEmployeeSelect === 'function') {
-                populateRecEmployeeSelect(document.getElementById('rec-search-employee')?.value || '');
-            }
-            const tplPreviewEmpSel = document.getElementById('tpl-preview-emp-select');
-            if (tplPreviewEmpSel && typeof populateSelectors === 'function') populateSelectors();
-        } catch (err) {
-            console.warn('Lazy summary selector load skipped:', err.message);
+            // Replace the old snapshot. Merging would reintroduce removed records.
+            const pool = [...collected.values()];
+            VSA_STATE.employeesById = collected;
+            VSA_STATE.allEmployeesPool = VSA_STATE.employees = pool;
+            VSA_STATE.selectorLoaded = true;
+            const recordId = document.getElementById('rec-select-employee').value;
+            const cardId = document.getElementById('id-select-employee').value;
+            if (recordId && !collected.has(recordId)) resetEmployeeRecord();
+            if (cardId && !collected.has(cardId)) loadIdCardDetails('');
+            populateSelectors();
+            populateIdEmployeeSelect(document.getElementById('id-search-employee')?.value || '');
+            populateRecEmployeeSelect(document.getElementById('rec-search-employee')?.value || '');
+            showSelectorState('ready');
+            return pool;
+        } catch {
+            if (request !== selectorRequest || leavingStaffPage) return null;
+            VSA_STATE.selectorLoaded = false;
+            VSA_STATE.employees = VSA_STATE.allEmployeesPool = [];
+            showSelectorState('error');
+            return null;
         } finally {
-            _selectorPoolPromise = null;
+            if (selectorRequest === request) selectorRequest = null;
         }
-        return getEmployeePool();
     })();
-
-    return _selectorPoolPromise;
+    return request.promise;
 }
 
 // Fetch lightweight startup state (summary KPIs + paginated page 1 summaries + classifications — zero unbounded /api/db dump)
@@ -2947,7 +2977,7 @@ async function submitEmployeePayload(empData, { isEdit = false, empId = null } =
         savedEmp._isFullRecord = true;
         VSA_STATE.employeesById.set(savedEmp.id, savedEmp);
     }
-    VSA_STATE.selectorLoaded = false;
+    invalidateEmployeeSelectors();
     await fetchData();
     return { redirected: false, employee: savedEmp };
 }
@@ -3080,10 +3110,7 @@ async function saveDirectoryChange(ids, { status, singleDelete = false, confirm 
         if (leavingStaffPage) return;
         // Discard stale detail and selector entries even if the write outcome is unknown.
         for (const id of requested) VSA_STATE.employeesById.delete(id);
-        for (const key of ['employees','allEmployeesPool']) {
-            VSA_STATE[key] = VSA_STATE[key].filter(emp => !requested.has(emp.id));
-        }
-        VSA_STATE.selectorLoaded = false;
+        invalidateEmployeeSelectors();
         const changed = new Set(confirmed);
         VSA_STATE.selectedEmployeeIds = VSA_STATE.selectedEmployeeIds.filter(id => !changed.has(id));
         if (removing) VSA_STATE.idSelectedEmployeeIds = VSA_STATE.idSelectedEmployeeIds.filter(id => !changed.has(id));
@@ -6073,7 +6100,7 @@ async function archiveEmployeeRecordUi(empId, reason = 'Archived via Profile Man
                 if (idx !== -1) arr[idx] = data.employee;
             });
         }
-        VSA_STATE.selectorLoaded = false;
+        invalidateEmployeeSelectors();
         showToast(`Employee ${empId} archived safely.`);
         await fetchData();
         if (VSA_STATE.activeProfileState?.employee?.id === empId && !document.getElementById('emp-profile-modal')?.classList.contains('hidden')) {
@@ -7926,9 +7953,18 @@ async function handleGlobalSearchInput() {
     }
 
     if (!VSA_STATE.selectorLoaded && typeof ensureSummarySelectorPool === 'function') {
-        await ensureSummarySelectorPool();
-        // If input changed while awaiting, only evaluate latest query
-        if (String(inputEl?.value || '').trim() !== rawVal) return;
+        const loaded = await ensureSummarySelectorPool();
+        if (String(inputEl?.value || '').trim() !== rawVal || leavingStaffPage) return;
+        if (!loaded) {
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.className = 'search-dropdown-item';
+            retry.textContent = 'Employee search unavailable. Try again';
+            retry.onclick = () => handleGlobalSearchInput.call(inputEl);
+            dropdown.replaceChildren(retry);
+            dropdown.classList.remove('hidden');
+            return;
+        }
     }
 
     const matches = getEmployeePool().filter(emp => matchesEmployeeSearchTokens(emp, rawVal)).slice(0, 8);
@@ -7950,8 +7986,11 @@ async function handleGlobalSearchInput() {
                 dropdown.classList.add('hidden');
                 const globalInput = document.getElementById('global-search');
                 if (globalInput) globalInput.value = '';
-                // Jump routing trigger to Employee Details registration edit
-                window.location.hash = `emp-registration?mode=edit&id=${empId}`;
+                if (window.hasClientPerm('employees:update')) {
+                    window.location.hash = `emp-registration?mode=edit&id=${encodeURIComponent(empId)}`;
+                } else {
+                    openEmployeeProfile(empId);
+                }
             });
         });
     }
@@ -18538,16 +18577,18 @@ function populateUicePreviewEmpSelect() {
     const previewEmpSel = document.getElementById('uice-preview-emp-select');
     if (!previewEmpSel) return;
     const emps = (typeof getEmployeePool === 'function') ? getEmployeePool() : (VSA_STATE.employees || []);
-    if (emps.length === 0) return;
+    if (emps.length === 0) {
+        previewEmpSel.replaceChildren();
+        UICE_STATE.previewEmp = MOCK_GUARD;
+        return;
+    }
 
     const currentId = (UICE_STATE.previewEmp && UICE_STATE.previewEmp.id) || emps[0].id;
     previewEmpSel.innerHTML = emps.map(e =>
         `<option value="${escapeHtml(e.id || '')}" ${e.id == currentId ? 'selected' : ''}>${escapeHtml(e.name || e.fullName || 'Guard')} (${escapeHtml(e.id || '')})</option>`
     ).join('');
 
-    if (!UICE_STATE.previewEmp || !emps.some(e => e.id == UICE_STATE.previewEmp.id)) {
-        UICE_STATE.previewEmp = emps[0];
-    }
+    UICE_STATE.previewEmp = emps.find(e => e.id === currentId) || emps[0];
 }
 
 function _normalizeCardSurfaceValue(surface, fallback = 'front') {
@@ -22212,7 +22253,7 @@ async function decideInbox(rows, action, preview = false) {
         'Could not confirm the decision. Check the current status before retrying.';
     if (preview) dialog.classList.add('hidden');
     for (const id of employeeIds) VSA_STATE.employeesById.delete(id);
-    VSA_STATE.selectorLoaded = false;
+    invalidateEmployeeSelectors();
     try {
         await Promise.allSettled([renderInbox(), fetchData()]);
     } finally {
@@ -23432,7 +23473,7 @@ async function submitCandidateChange(url,method,body,verb) {
     } catch (err) {
         showToast(err.message || 'Unable to confirm the change.');
     } finally {
-        VSA_STATE.selectorLoaded=false;
+        invalidateEmployeeSelectors();
         if (projectId && VSA_STATE.activeDeploymentProjectId===projectId) await openProjectCandidatesModal(projectId);
         loadDeploymentsData();
         fetchData();

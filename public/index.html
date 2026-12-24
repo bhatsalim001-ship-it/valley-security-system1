@@ -81,7 +81,7 @@
     <script defer src="portrait-studio.js?v=1.1"></script>
     <link rel="stylesheet" href="styles.css?v=28.0">
     <link rel="stylesheet" href="/accessibility.css?v=4">
-    <link rel="stylesheet" href="/obsidian.css?v=8" media="screen">
+    <link rel="stylesheet" href="/obsidian.css?v=9" media="screen">
 </head>
 <body class="console">
     <a class="skip" href="#workspace" onclick="event.preventDefault();document.getElementById('workspace').focus()">Skip to main content</a>
@@ -226,6 +226,11 @@
 
             <!-- Views Containers -->
             <div class="view-viewport" id="view-viewport" tabindex="-1">
+
+                <div id="selector-recovery" hidden>
+                    <span role="status" aria-atomic="true" id="selector-message"></span>
+                    <button type="button" class="btn btn-outline" id="selector-retry" hidden>Try again</button>
+                </div>
 
                 <!-- 1. DASHBOARD VIEW -->
                 <section id="view-dashboard" class="app-view" data-state="loading">
@@ -4989,6 +4994,6 @@
     <div id="printable-id-bulk" class="hidden"></div>
 
     <!-- Script Entrypoint -->
-    <script defer src="app.js?v=39.0"></script>
+    <script defer src="app.js?v=40.0"></script>
 </body>
 </html>
