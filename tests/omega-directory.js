@@ -41,7 +41,7 @@ async function run() {
     await create('Verification Example', 'Pending Verification');
     const soon = await create('Renewal Example', 'Active');
     const renewed = await create('Renewed Example', 'Active', '2015-01-01');
-    await create('Inactive Example', 'Inactive', '2015-01-01');
+    await create('Inactive_Example', 'Inactive', '2015-01-01');
     const dates = [[soon, 7], [renewed, 120]];
     for (const [id, days] of dates) {
       const expiry = new Date(Date.now() + days * 86400000).toISOString();
@@ -54,6 +54,36 @@ async function run() {
         fs.writeFileSync(dbPath, JSON.stringify(db));
       }
     }
+    for (const invalid of ['page=1abc', 'page=0', 'limit=-1', 'limit=5&limit=1', 'page=99999999999999999999',
+      'cursor=foo&page=2', 'afterId=a&cursor=b', 'dateFrom=2025-02-29', 'dateFrom=2025-01-02&dateTo=2025-01-01',
+      'cardStatus=other', 'docComplete=other', 'archived=maybe', 'excludePending=unknown']) {
+      const response = await fetch(baseUrl + '/api/employees?' + invalid, { headers: staff.headers });
+      assert.equal(response.status, 400, invalid);
+    }
+    for (const literal of ['%', '\\']) {
+      const matches = await get('employees?fields=summary&q=' + encodeURIComponent(literal));
+      assert.equal(matches.length, 0);
+    }
+    assert.equal((await get('employees?fields=summary&q=_')).length, 1);
+    const pending = await get('employees?status=Pending&fields=summary');
+    assert.deepEqual(pending.map(row => row.id), [waiting]);
+    const verification = await get('employees?status=Pending%20Verification&fields=summary');
+    assert.equal(verification.length, 1);
+    assert.equal(verification[0].status, 'Pending Verification');
+    const all = await get('employees?fields=summary&limit=5001');
+    assert.equal(all.limit, 5000);
+    const ids = [];
+    let cursor = '';
+    do {
+      const batch = await get('employees?fields=summary&limit=2' + (cursor ? '&afterId=' + encodeURIComponent(cursor) : ''));
+      ids.push(...batch.employees.map(e => e.id));
+      assert.equal(batch.total, 5);
+      assert.ok(ids.length <= batch.total);
+      cursor = batch.nextCursor;
+    } while (cursor);
+    assert.deepEqual(ids, all.employees.map(e => e.id));
+    assert.equal(new Set(ids).size, 5);
+    console.log('PASS validation, legacy array, distinct pending states and complete cursor traversal');
     const { kpis, cards } = await get('analytics/overview');
     assert.equal(kpis.pendingEmployees, 1);
     assert.equal(kpis.expiredOrExpiring, 1);

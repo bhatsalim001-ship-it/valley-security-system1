@@ -14,6 +14,7 @@ const crypto = require('crypto');
 const security = require('./lib/security');
 const migrator = require('./lib/migrator');
 const { saveLocalIntake, recoverLocalIntake } = require('./lib/localIntake');
+const { parseDirectoryQuery } = require('./lib/directoryQuery');
 const { saveProfile } = require('./lib/profileChanges');
 const { changeEmployeeStatus } = require('./lib/statusChanges');
 const employeesLib = require('./lib/employees');
@@ -743,6 +744,7 @@ app.use((req, res, next) => {
         continue;
       }
       if (Array.isArray(req.query[key])) {
+        req.hasRepeatedQueryParam = true;
         req.query[key] = req.query[key][req.query[key].length - 1];
       }
     }
@@ -3945,50 +3947,14 @@ app.get('/api/health', async (req, res) => {
 
 // 4. Employee GET Directory List (Supports server-side FTS search, multi-filters, summary projection, offset & keyset pagination)
 app.get('/api/employees', authenticateToken, security.requirePermission('employees:read'), async (req, res) => {
-  const firstParam = (val) => (Array.isArray(val) ? val[0] : val);
+  if (req.hasRepeatedQueryParam) return res.status(400).json({ error: 'Repeated directory filter.' });
   const queryStartMs = Date.now();
   try {
-    const pageRaw = firstParam(req.query.page);
-    const limitRaw = firstParam(req.query.limit);
-    const cursorRaw = firstParam(req.query.cursor || req.query.afterId);
-    const pageParam = pageRaw ? parseInt(pageRaw, 10) : null;
-    const limitParam = limitRaw ? parseInt(limitRaw, 10) : null;
-    const cursor = cursorRaw ? String(cursorRaw).trim() : null;
-
-    const searchRaw = firstParam(req.query.search || req.query.q);
-    const search = searchRaw ? String(searchRaw).trim().toLowerCase() : null;
-    const deptRaw = firstParam(req.query.department || req.query.dept);
-    const department = deptRaw ? String(deptRaw).trim().toLowerCase() : null;
-    const desigRaw = firstParam(req.query.designation || req.query.desig);
-    const designation = desigRaw ? String(desigRaw).trim().toLowerCase() : null;
-    const districtRaw = firstParam(req.query.district);
-    const district = districtRaw ? String(districtRaw).trim().toLowerCase() : null;
-    const stateRaw = firstParam(req.query.state);
-    const state = stateRaw ? String(stateRaw).trim().toLowerCase() : null;
-    const locRaw = firstParam(req.query.location || req.query.workLocation);
-    const location = locRaw ? String(locRaw).trim().toLowerCase() : null;
-    const statusRaw = firstParam(req.query.status);
-    const status = statusRaw ? String(statusRaw).trim().toLowerCase() : null;
-    const docCompleteRaw = firstParam(req.query.docComplete || req.query.doc_complete);
-    const docComplete = docCompleteRaw ? String(docCompleteRaw).trim().toLowerCase() : null;
-    const cardStatusRaw = firstParam(req.query.cardStatus || req.query.card_status);
-    const cardStatus = cardStatusRaw ? String(cardStatusRaw).trim().toLowerCase() : null;
-    const dateFromRaw = firstParam(req.query.dateFrom || req.query.joiningDateFrom);
-    const dateFrom = dateFromRaw ? employeesLib.formatYmdDate(dateFromRaw) : null;
-    const dateToRaw = firstParam(req.query.dateTo || req.query.joiningDateTo);
-    const dateTo = dateToRaw ? employeesLib.formatYmdDate(dateToRaw) : null;
-    const archivedRaw = firstParam(req.query.archived);
-    const archivedParam = archivedRaw !== undefined ? String(archivedRaw).trim().toLowerCase() : null;
-    const dupRaw = firstParam(req.query.duplicateFlag);
-    const duplicateFlagParam = dupRaw !== undefined ? String(dupRaw).trim().toLowerCase() : null;
-    const excludePending = String(firstParam(req.query.excludePending) || '').toLowerCase() === 'true';
-
-    const isSummary = firstParam(req.query.fields) === 'summary';
-    const isPaginated = pageParam !== null || limitParam !== null || Boolean(cursor);
-
-    const page = Math.max(1, pageParam || 1);
-    const limit = Math.min(5000, Math.max(1, limitParam || 50));
-    const offset = (page - 1) * limit;
+    const {
+      page, limit, offset, cursor, search, dateFrom, dateTo, isPaginated, isSummary,
+      department, designation, district, state, location, status, docComplete, cardStatus,
+      archivedParam, duplicateFlagParam, excludePending
+    } = parseDirectoryQuery(req.query);
 
     const activeFilterSpec = {
       search,
@@ -4034,7 +4000,8 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
           if (search) {
             const searchTokens = search.split(/\s+/).filter(Boolean).slice(0, 6);
             searchTokens.forEach((tok) => {
-              values.push(`%${tok}%`);
+              const literal = tok.replace(/[\\%_]/g, '\\$&');
+              values.push(`%${literal}%`);
               const sIdx = values.length;
               const digits = tok.replace(/\D/g, '');
               const alnum = tok.replace(/[^a-z0-9]/gi, '');
@@ -4091,6 +4058,8 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
           if (status && status !== 'all' && status !== 'expired') {
             if (status === 'archived') {
               conditions.push(`COALESCE(is_archived, FALSE) = TRUE`);
+            } else if (status === 'pending') {
+              conditions.push("LOWER(COALESCE(status, data->>'status', '')) = 'pending'");
             } else {
               values.push(status);
               const stIdx = values.length;
@@ -4115,7 +4084,7 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
           const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
           if (needsInMemoryCalc) {
-            const dbRes = await pool.query(`SELECT data FROM employees ${whereClause} ORDER BY id ASC`, values);
+            const dbRes = await pool.query(`SELECT data FROM employees ${whereClause} ORDER BY id COLLATE "C" ASC`, values);
             const rows = dbRes.rows.map(r => r.data);
             activeFilterSpec.latestCards = await cardsLib.loadLatestCards(pool, rows);
             let candidates = rows.filter(e => employeesLib.matchesEmployeeFilters(e, activeFilterSpec));
@@ -4136,10 +4105,10 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
             const countRes = await pool.query(`SELECT COUNT(*)::int AS total FROM employees ${whereClause}`, values);
             totalCount = countRes.rows[0]?.total || 0;
 
-            const cursorCond = conditions.length > 0 ? `${whereClause} AND id > $${values.length + 1}` : `WHERE id > $${values.length + 1}`;
+            const cursorCond = conditions.length > 0 ? `${whereClause} AND id COLLATE "C" > $${values.length + 1}` : `WHERE id COLLATE "C" > $${values.length + 1}`;
             const cursorVals = [...values, cursor, limit + 1];
             const dbRes = await pool.query(
-              `SELECT data FROM employees ${cursorCond} ORDER BY id ASC LIMIT $${cursorVals.length}`,
+              `SELECT data FROM employees ${cursorCond} ORDER BY id COLLATE "C" ASC LIMIT $${cursorVals.length}`,
               cursorVals
             );
             const rows = dbRes.rows.map(r => r.data);
@@ -4150,7 +4119,7 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
             const countRes = await pool.query(`SELECT COUNT(*)::int AS total FROM employees ${whereClause}`, values);
             totalCount = countRes.rows[0]?.total || 0;
 
-            let dataQuery = `SELECT data FROM employees ${whereClause} ORDER BY id ASC`;
+            let dataQuery = `SELECT data FROM employees ${whereClause} ORDER BY id COLLATE "C" ASC`;
             const dataVals = [...values];
             if (isPaginated) {
               dataVals.push(limit);
@@ -4163,7 +4132,7 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
             nextCursor = hasMore && emps.length > 0 ? emps[emps.length - 1].id : null;
           }
         } else {
-          const dbRes = await pool.query('SELECT data FROM employees ORDER BY id ASC');
+          const dbRes = await pool.query('SELECT data FROM employees ORDER BY id COLLATE "C" ASC');
           emps = dbRes.rows.map(r => r.data);
           totalCount = emps.length;
         }
@@ -4177,7 +4146,7 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
         }
         let allEmps = (db.employees || [])
           .filter(e => employeesLib.matchesEmployeeFilters(e, activeFilterSpec))
-          .sort((a, b) => String(a.id || '').localeCompare(String(b.id || '')));
+          .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
         totalCount = allEmps.length;
         if (cursor) {
@@ -4284,6 +4253,7 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
 
     return res.json(processedEmps);
   } catch (e) {
+    if (e.code === 'INVALID_DIRECTORY_FILTER') return res.status(400).json({ error: e.message });
     console.error('Error loading guard directory:', e);
     return res.status(500).json({ error: 'Failed to load guard directory.' });
   }
