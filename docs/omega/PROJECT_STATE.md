@@ -1,6 +1,8 @@
-# Phase 01 · establish baseline
+# Phases 03–09 · operations review
 
-Previous checkpoint main 7b3e3ed. Branch inspection and recovery setup complete.
-Discovery underway in server.js, public, services, lib and tests. No application
-edits or migrations. Install retry warnings under investigation. Build and tests
-pending. Keep historical evidence separate. Next check npm ci and run baseline.
+Verified remote 3792907 supersedes the initial recovery note. The supplied brief
+matches the existing mission. Restored its original Markdown fences. Baseline and
+route inventory complete, including the isolated database run. See TEST_RESULTS.
+Next make status changes atomic and reconcile the directory with the dashboard.
+Public intake and admin UX changes are in review. No pending new migration.
+Real printers, external providers and production infrastructure remain outside the fixture.

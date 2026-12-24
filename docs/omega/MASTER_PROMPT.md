@@ -1,3 +1,4 @@
+```text
 PROJECT OMEGA — COMPLETE ENGINEERING, AUDIT, REPAIR,
 MODERNIZATION AND PRODUCTION READINESS MISSION
 
@@ -2156,3 +2157,4 @@ Every completed phase must leave the application
 and its documentation in a better, recoverable state.
 
 BEGIN PROJECT OMEGA.
+```

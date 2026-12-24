@@ -23,3 +23,20 @@ advisories. The default home cache was unwritable. No .env or live data.
   the ten selected axe rules. Home was outside that sweep.
 - Build now validates JSON separately. Typography 40/40, creator edition 14/14
   and phase 9 26/26 passed after the font and directory repairs.
+
+## Resumed baseline at 3792907
+
+Clean detached worktree, Node 24.24.0, npm 11.21.3, Debian 13, no .env.
+npm ci installed 265 packages. Ran 43 commands covering build, lint, all npm
+test targets through phase 11 and each remaining root verify file via the safe
+runner. The OS browser launcher had no executable. Phases 3, 4, 5, 8, 11,
+creator and directory failed to connect to a browser. Re-ran these plus
+phases 6 and 7 with a temporary Chromium 158.0.8127.0 executable. All
+43 command outcomes then passed, including 73 phase 11 checks and 84 security
+checks. Provider calls excluded. The audit also passed 40 checks on an empty
+disposable PostgreSQL 17.12 loopback cluster using the modified fixture schema.
+
+Playwright omega4-layout produced 276 samples, 23 screen/theme cases by 12 widths,
+on the detached baseline. No root or monitored panel overflow, missing visible
+images, captured console/page errors or violations of the ten desktop axe rules.
+The landing page is outside this original sweep. Captures stay in private scratch.

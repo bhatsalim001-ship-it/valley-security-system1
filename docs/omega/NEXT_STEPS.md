@@ -1,1 +1,1 @@
-Check npm install diagnostics, run isolated tests and inventory the current routes before editing application code.
+Read PROJECT_STATE and TASK_TRACKER. Resume OMEGA-005 at the status and deployment approval routes. Test with an empty isolated PostgreSQL fixture and JSON, then compare the dashboard and directory. No production rollout.

@@ -1,3 +1,46 @@
-# SECURITY_REVIEW
+# Role permissions and privacy
 
-Pending baseline review. See TASK_TRACKER.md.
+Derived from lib/security.js. A list of permissions on one route means any one is sufficient.
+Role aliases normalize before evaluation. Unrecognized roles receive viewer scope.
+Production restore remains disabled even for the administrator. The separate control
+session is outside this matrix.
+
+| Permission | SUPER_ADMIN | ADMIN | HR | ID_CARD_OPERATOR | VIEWER |
+|---|---|---|---|---|---|
+| ai:use | Yes | Yes | — | — | — |
+| analytics:read | Yes | Yes | Yes | Yes | Yes |
+| audit:read | Yes | Yes | — | — | — |
+| cards:generate | Yes | Yes | — | Yes | — |
+| cards:print | Yes | Yes | — | Yes | — |
+| cards:renew | Yes | Yes | — | Yes | — |
+| cards:revoke | Yes | Yes | — | — | — |
+| classifications:read | Yes | Yes | Yes | Yes | Yes |
+| classifications:write | Yes | Yes | Yes | — | — |
+| db:export | Yes | — | — | — | — |
+| db:import | Yes | — | — | — | — |
+| deployments:approve | Yes | Yes | Yes | — | — |
+| deployments:export | Yes | Yes | Yes | — | — |
+| deployments:read | Yes | Yes | Yes | Yes | Yes |
+| deployments:write | Yes | Yes | Yes | — | — |
+| documents:read | Yes | Yes | Yes | — | — |
+| documents:verify | Yes | Yes | Yes | — | — |
+| documents:write | Yes | Yes | Yes | — | — |
+| employees:create | Yes | Yes | Yes | — | — |
+| employees:delete | Yes | Yes | — | — | — |
+| employees:export | Yes | Yes | Yes | — | — |
+| employees:read | Yes | Yes | Yes | Yes | Yes |
+| employees:read_sensitive | Yes | Yes | Yes | — | — |
+| employees:status | Yes | Yes | Yes | — | — |
+| employees:update | Yes | Yes | Yes | — | — |
+| settings:write | Yes | — | — | — | — |
+| templates:delete | Yes | Yes | — | — | — |
+| templates:read | Yes | Yes | Yes | Yes | Yes |
+| templates:write | Yes | Yes | — | — | — |
+| users:manage | Yes | — | — | — | — |
+
+## Operational checks
+
+- Compare ROUTE_INVENTORY to these grants when editing middleware. Test allowed and denied roles with the isolated security and audit suites.
+- Sessions use signed cookies and server-side account state. Logout invalidates the account's sessions. Passwords use bcrypt. Review account provisioning, session expiry, same-origin enforcement and proxy configuration on isolated staging.
+- Registration is pending until staff approval. Credential verification and photo invitations have different purposes. Verify valid, expired, rejected, suspended and revoked states. Never retain signed requests, credential queries, identity files or employee details in public evidence.
+- Keep document and bulk output directories private. Validate backups, offline restore, retention, screening and edge log redaction before live use. Review provider consent and data flows separately. No live probing or provider testing is part of this review.

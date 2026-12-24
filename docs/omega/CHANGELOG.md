@@ -1,3 +1,4 @@
 # Checkpoints
 - OMEGA-001 · Established dedicated branch and recovery documents from main 7b3e3ed.
 - OMEGA-003 · Repair build, clean-install test folder, verification font and session-dependent homepage response policy.
+- OMEGA-004 · Reconciled the saved state with 3792907. Repeated the baseline and documented 105 routes and the role matrix.
