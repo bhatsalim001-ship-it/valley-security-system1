@@ -2,10 +2,10 @@
   "project": "Valley Security System",
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
-  "current_phase": "11",
-  "current_task": "OMEGA-019",
-  "last_verified_commit": "f6992c8e7e9e7a1507b847a7a71daf8059f7bd15",
-  "last_updated_utc": "2026-12-24T10:56:19Z",
+  "current_phase": "14",
+  "current_task": "OMEGA-020",
+  "last_verified_commit": "55ae3cf6cedf3670bd6c02dafc15747cd6a600b0",
+  "last_updated_utc": "2026-12-24T10:57:50Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -25,10 +25,10 @@
     "OMEGA-016",
     "OMEGA-017",
     "OMEGA-018",
+    "OMEGA-019",
     "OMEGA-022"
   ],
   "in_progress_tasks": [
-    "OMEGA-019",
     "OMEGA-020",
     "OMEGA-021"
   ],
@@ -79,7 +79,8 @@
     "Diagnostic privacy probes",
     "Home navigation and automated accessibility checks",
     "Official app icons, worker v31 upgrade and offline recovery",
-    "OMEGA-018 Confirm onboarding decisions and preserve filtered, pending-only batches"
+    "OMEGA-018 Confirm onboarding decisions and preserve filtered, pending-only batches",
+    "OMEGA-019 Protect the active document and its review during replacement"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -91,5 +92,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Integrate and verify document replacement and review consistency on both stores. Then validate browser printing and session lifecycle."
+  "next_action": "Verify explicit selections and duplex sheet order in browser printing. Continue session recovery and offline readiness."
 }

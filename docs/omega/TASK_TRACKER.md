@@ -18,8 +18,8 @@ OMEGA-014 | P1 | VERIFIED | Directory request validation in server.js | Validate
 OMEGA-015 | P1 | VERIFIED | Graceful shutdown in server.js and services/bulkJobs.js | Drain active requests and jobs before closing PostgreSQL with a bounded shutdown | Test with isolated processes | 3a9804f
 OMEGA-016 | P1 | VERIFIED | Server diagnostics privacy in server.js, lib and services | Keep employee data, SQL details and provider messages out of routine logs | Validate with synthetic sentinels | 0b15332
 OMEGA-017 | P2 | VERIFIED | Landing page mobile nav and skip link in public/home.html | No 320px collision and working keyboard skip | tests/omega-home.js, 12 widths | 8b7e0aa
-OMEGA-018 | P1 | VERIFIED | Pending onboarding actions in public/app.js and server.js | Show only confirmed status changes, avoid stale approvals and partial bulk changes | JSON, PostgreSQL and Chromium review | this checkpoint
-OMEGA-019 | P1 | IN_PROGRESS | Document version changes in services/documentStorage.js | Keep current version intact on failure | Both stores and stale reviews | pending
+OMEGA-018 | P1 | VERIFIED | Pending onboarding actions in public/app.js and server.js | Show only confirmed status changes, avoid stale approvals and partial bulk changes | JSON, PostgreSQL and Chromium review | 55ae3cf
+OMEGA-019 | P1 | VERIFIED | Document version changes in services/documentStorage.js | Keep current version intact on failure | Both stores and stale reviews | this checkpoint
 OMEGA-020 | P1 | IN_PROGRESS | Browser sheet selection in public/app.js | Print only intended records and clean up after print | Chromium print tests | pending
 OMEGA-021 | P1 | IN_PROGRESS | Session lifecycle in public/app.js and login.html | Clear private state on sign-out and expiry | Browser recovery checks | pending
 OMEGA-022 | P2 | VERIFIED | Carry forward the official icon set | Match assets, exact public paths and worker v31 | File dimensions, staged tree identity and worker test | 2c2d1a9 source

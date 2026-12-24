@@ -20,3 +20,5 @@
 - OMEGA-022 · Carry forward the official shield, public icon paths, manifest and worker version from 2c2d1a9. Resume inbox review at OMEGA-018.
 
 - OMEGA-018 · Confirm onboarding decisions and preserve filtered, pending-only batches.
+
+- OMEGA-019 · Protect the active document and its review during replacement.

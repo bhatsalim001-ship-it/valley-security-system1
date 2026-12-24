@@ -1,3 +1,3 @@
-Integrate and verify document replacement and review consistency on both stores. Then validate browser printing and session lifecycle.
+Verify explicit selections and duplex sheet order in browser printing. Continue session recovery and offline readiness.
 
 Continue the remaining review passes in MASTER_PLAN.md. Recheck remote history before publishing.

@@ -3451,24 +3451,10 @@ app.post(
         expiresAt: parsed.expiresAt,
         notes: parsed.notes,
         initialStatus: parsed.initialStatus,
+        expectedDocUid: parsed.expectedDocUid,
+        req,
         actorEmail: req.user?.email || 'system',
         actorRole: req.user?.canonicalRole || 'ADMIN'
-      });
-
-      await security.recordAuditLog(ctx, {
-        actorEmail: req.user?.email || 'system',
-        actorRole: req.user?.canonicalRole || 'ADMIN',
-        action: 'DOCUMENT_UPLOADED',
-        targetType: 'employee_document',
-        targetId: created.docUid,
-        details: `Uploaded '${created.categoryCode}' v${created.versionNumber} for ${empId} (${created.detectedFormat}, ${created.byteSize} bytes).`,
-        metadata: {
-          employeeId: empId,
-          categoryCode: created.categoryCode,
-          versionNumber: created.versionNumber,
-          sha256: created.sha256Checksum
-        },
-        req
       });
 
       const signed = buildSignedDocumentUrl(created, 120, 'inline');
@@ -3481,7 +3467,7 @@ app.post(
     } catch (err) {
       const status = err.statusCode || 500;
       if (status >= 500) console.error('Error uploading employee document:', diagnostic(err));
-      return res.status(status).json({ error: err.message || 'Failed to upload document.', code: err.code || undefined });
+      return res.status(status).json(status >= 500 ? { error: 'Failed to upload document.' } : { error: err.message, code: err.code });
     }
   }
 );
@@ -3494,6 +3480,9 @@ app.post('/api/employees/:id/documents/:categoryCode/status', authenticateToken,
     const ctx = { usePostgres, pool, readLocalDb, writeLocalDb };
 
     const updated = await documentStorage.setCategoryDocumentStatus(ctx, empId, categoryCode, {
+      req,
+      expectedStatus: body.expectedStatus,
+      expectedDocUid: body.expectedDocUid,
       status: body.status,
       rejectionReason: body.rejectionReason,
       notes: body.notes,
@@ -3505,19 +3494,11 @@ app.post('/api/employees/:id/documents/:categoryCode/status', authenticateToken,
       return res.status(404).json({ error: 'Employee not found.' });
     }
 
-    await security.recordAuditLog(ctx, {
-      actorEmail: req.user?.email || 'system',
-      actorRole: req.user?.canonicalRole || 'ADMIN',
-      action: 'DOCUMENT_STATUS_UPDATED',
-      targetType: 'employee_document',
-      targetId: updated.docUid,
-      details: `Set ${empId} '${categoryCode}' v${updated.versionNumber} status to ${updated.status}.`,
-      req
-    });
-
     return res.json({ success: true, document: toPublicDocumentDto(updated) });
   } catch (err) {
-    return res.status(err.statusCode || 500).json({ error: err.message || 'Failed to update category document status.' });
+    const status = err.statusCode || 500;
+    if (status >= 500) console.error('Document review failed:', diagnostic(err));
+    return res.status(status).json({ error: status >= 500 ? 'Failed to update category document status.' : err.message });
   }
 });
 
@@ -3527,6 +3508,9 @@ async function handleDocumentStatusUpdate(req, res) {
     const body = req.body || {};
     const ctx = { usePostgres, pool, readLocalDb, writeLocalDb };
     const updated = await documentStorage.updateDocumentStatus(ctx, docUid, {
+      req,
+      expectedStatus: body.expectedStatus,
+      actorRole: req.user?.canonicalRole || 'ADMIN',
       status: body.status,
       rejectionReason: body.rejectionReason,
       notes: body.notes,
@@ -3537,19 +3521,11 @@ async function handleDocumentStatusUpdate(req, res) {
       return res.status(404).json({ error: 'Document not found.' });
     }
 
-    await security.recordAuditLog(ctx, {
-      actorEmail: req.user?.email || 'system',
-      actorRole: req.user?.canonicalRole || 'ADMIN',
-      action: 'DOCUMENT_STATUS_UPDATED',
-      targetType: 'employee_document',
-      targetId: updated.docUid,
-      details: `Updated document ${docUid} (${updated.categoryCode} v${updated.versionNumber}) status to ${updated.status}.`,
-      req
-    });
-
     return res.json({ success: true, document: toPublicDocumentDto(updated) });
   } catch (err) {
-    return res.status(err.statusCode || 500).json({ error: err.message || 'Failed to update document verification status.' });
+    const status = err.statusCode || 500;
+    if (status >= 500) console.error('Document review failed:', diagnostic(err));
+    return res.status(status).json({ error: status >= 500 ? 'Failed to update document verification status.' : err.message });
   }
 }
 

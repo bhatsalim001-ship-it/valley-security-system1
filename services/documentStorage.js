@@ -8,7 +8,8 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const security = require('../lib/security');
-const employeesLib = require('../lib/employees');
+const { serializeLocalWrite } = require('../lib/localWrites');
+const { diagnostic } = require('../lib/diagnostics');
 
 const ALLOWED_DOCUMENT_STATUSES = [
   'UPLOADED',
@@ -121,7 +122,7 @@ function formatDocumentRow(r) {
     sha256Checksum: r.sha256_checksum || r.sha256Checksum || null,
     hasBinaryFile: Boolean(r.storage_path || r.storagePath),
     issuedBy: r.issued_by || r.issuedBy || null,
-    expiresAt: r.expires_at instanceof Date ? r.expires_at.toISOString().slice(0, 10) : (r.expires_at || r.expiresAt || null),
+    expiresAt: r.expires_at instanceof Date ? localSqlDate(r.expires_at) : (r.expires_at || r.expiresAt || null),
     notes: r.notes || null,
     rejectionReason: r.rejection_reason || r.rejectionReason || null,
     uploadedBy: r.uploaded_by || r.uploadedBy || 'system',
@@ -403,6 +404,7 @@ function parseUploadPayload(req) {
       issuedBy: fields.issuedBy || null,
       expiresAt: fields.expiresAt || null,
       notes: fields.notes || null,
+      expectedDocUid: fields.expectedDocUid === '' ? null : fields.expectedDocUid,
       initialStatus: fields.status || 'UPLOADED'
     };
   }
@@ -428,19 +430,30 @@ function parseUploadPayload(req) {
     issuedBy: body.issuedBy || null,
     expiresAt: body.expiresAt || null,
     notes: body.notes || null,
+    expectedDocUid: body.expectedDocUid,
     initialStatus: body.status || 'UPLOADED'
   };
 }
 
-async function hasDocsTables(pool) {
-  if (!pool) return false;
-  const r = await pool.query("SELECT to_regclass('employee_documents') IS NOT NULL AS exists");
-  return Boolean(r.rows[0]?.exists);
+// pg converts DATE columns to local midnight. Preserve the stored calendar day.
+function localSqlDate(value) {
+  return [value.getFullYear(), value.getMonth() + 1, value.getDate()]
+    .map(n => String(n).padStart(2, '0')).join('-');
+}
+
+function expiryDate(value) {
+  if (value == null || value === '') return null;
+  const date = typeof value === 'string' && value.match(/^(\d{4}-\d{2}-\d{2})(?:T.*)?$/)?.[1];
+  const time = date ? Date.parse(value) : NaN;
+  if (!date || !Number.isFinite(time) || new Date(date).toISOString().slice(0, 10) !== date) {
+    throw Object.assign(Error('Enter a valid document expiry date.'), { statusCode: 400 });
+  }
+  return date;
 }
 
 async function listDocumentCategories(ctx) {
   const { usePostgres, pool, readLocalDb } = ctx;
-  if (usePostgres && pool && (await hasDocsTables(pool))) {
+  if (usePostgres) {
     const r = await pool.query('SELECT * FROM document_categories ORDER BY sort_order ASC, code ASC');
     return r.rows.map(formatCategoryRow);
   }
@@ -473,7 +486,7 @@ async function syncEmployeeLegacyDocField(ctx, employeeId, categoryCode, canonic
       const emp = typeof r.rows[0].data === 'string' ? JSON.parse(r.rows[0].data) : (r.rows[0].data || {});
       emp.documents = emp.documents && typeof emp.documents === 'object' ? emp.documents : {};
       emp.documents[legacyKey] = legacyLabel;
-      await pool.query('UPDATE employees SET data = $1, updated_at = NOW() WHERE id = $2', [JSON.stringify(emp), employeeId]);
+      await pool.query('UPDATE employees SET data = $1, record_version = COALESCE(record_version,1) + 1, updated_at = NOW() WHERE id = $2', [JSON.stringify(emp), employeeId]);
     }
     return;
   }
@@ -488,7 +501,7 @@ async function syncEmployeeLegacyDocField(ctx, employeeId, categoryCode, canonic
 
 async function listEmployeeDocuments(ctx, employeeId, { includeHistory = true, categoryCode = null } = {}) {
   const { usePostgres, pool, readLocalDb } = ctx;
-  if (usePostgres && pool && (await hasDocsTables(pool))) {
+  if (usePostgres) {
     const params = [employeeId];
     const conds = ['employee_id = $1'];
     if (!includeHistory) conds.push('is_current = TRUE');
@@ -522,7 +535,7 @@ async function listEmployeeDocuments(ctx, employeeId, { includeHistory = true, c
 
 async function getDocumentByUid(ctx, docUid) {
   const { usePostgres, pool, readLocalDb } = ctx;
-  if (usePostgres && pool && (await hasDocsTables(pool))) {
+  if (usePostgres) {
     const r = await pool.query('SELECT * FROM employee_documents WHERE doc_uid = $1', [docUid]);
     return formatDocumentRow(r.rows[0] || null);
   }
@@ -531,7 +544,109 @@ async function getDocumentByUid(ctx, docUid) {
   return formatDocumentRow(found || null);
 }
 
-async function uploadEmployeeDocument(ctx, {
+function staleReview() {
+  return Object.assign(Error('Document changed. Reload the profile and review the current version.'), { statusCode: 409 });
+}
+
+// Lock the employee first, including when there is no current version. The
+// version chain, profile projection and audit entry are one database change.
+async function documentWrite(ctx, employeeId, docUid, options, upload, apply) {
+  if (options.expectedStatus !== undefined && !ALLOWED_DOCUMENT_STATUSES.includes(options.expectedStatus)) {
+    throw Object.assign(Error('Invalid prior document status.'), { statusCode: 400 });
+  }
+  let ownedPath;
+  let commitStarted = false;
+
+  function writePrivateFile(filename, buffer) {
+    fs.mkdirSync(path.dirname(filename), { recursive: true, mode: 0o700 });
+    const fd = fs.openSync(filename, 'wx', 0o600);
+    ownedPath = filename;
+    try {
+      fs.writeFileSync(fd, buffer);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+
+  async function persist(store) {
+    const doc = await apply(store, writePrivateFile);
+    if (!doc) return null;
+    await syncEmployeeLegacyDocField(store, doc.employeeId, doc.categoryCode, doc.status);
+    await security.recordAuditLog(store, {
+      actorEmail: options.actorEmail, actorRole: options.actorRole, req: options.req,
+      action: upload ? 'DOCUMENT_UPLOADED' : 'DOCUMENT_STATUS_UPDATED',
+      targetType: 'employee_document', targetId: doc.docUid,
+      details: upload
+        ? `Uploaded '${doc.categoryCode}' v${doc.versionNumber} for ${doc.employeeId} (${doc.detectedFormat}, ${doc.byteSize} bytes).`
+        : `Set ${doc.employeeId} '${doc.categoryCode}' v${doc.versionNumber} status to ${doc.status}.`,
+      metadata: upload ? { employeeId: doc.employeeId, categoryCode: doc.categoryCode,
+        versionNumber: doc.versionNumber, sha256: doc.sha256Checksum } : null
+    });
+    return doc;
+  }
+
+  try {
+    if (!ctx.usePostgres) {
+      return await serializeLocalWrite(async () => {
+        const db = ctx.readLocalDb();
+        const result = await persist({ usePostgres: false, strictAudit: true,
+          readLocalDb: () => db, writeLocalDb: () => {} });
+        if (result) ctx.writeLocalDb(db);
+        return result;
+      });
+    }
+
+    const client = await ctx.pool.connect();
+    let discard = false;
+    try {
+      await client.query('BEGIN');
+      const locked = docUid
+        ? await client.query(`SELECT id FROM employees WHERE id =
+            (SELECT employee_id FROM employee_documents WHERE doc_uid = $1) FOR UPDATE`, [docUid])
+        : await client.query('SELECT id FROM employees WHERE id=$1 FOR UPDATE', [employeeId]);
+      if (!locked.rowCount && upload) throw Object.assign(Error('Employee not found.'), { statusCode: 404 });
+      const result = locked.rowCount ? await persist({ usePostgres: true, pool: client, strictAudit: true }) : null;
+      commitStarted = true;
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      if (commitStarted) discard = true;
+      else {
+        try { await client.query('ROLLBACK'); } catch { discard = true; }
+      }
+      throw error;
+    } finally {
+      client.release(discard);
+    }
+  } catch (error) {
+    // A lost COMMIT acknowledgement may mean the new version is already live.
+    // Never delete that binary or a pre-existing file on a name collision.
+    if (ownedPath && !commitStarted) {
+      try { fs.unlinkSync(ownedPath); } catch (cleanupError) {
+        console.warn('Private document cleanup needs review.', diagnostic(cleanupError));
+      }
+    }
+    if (ownedPath && commitStarted) console.warn('Check document storage after uncertain commit.');
+    throw error;
+  }
+}
+
+function uploadEmployeeDocument(ctx, options) {
+  return documentWrite(ctx, options.employeeId, null, options, true,
+    (store, writeFile) => insertDocument(store, writeFile, options));
+}
+
+function updateDocumentStatus(ctx, docUid, options = {}) {
+  return documentWrite(ctx, null, docUid, options, false, store => reviewDocument(store, docUid, options));
+}
+
+function setCategoryDocumentStatus(ctx, employeeId, categoryCode, options = {}) {
+  return documentWrite(ctx, employeeId, null, options, false,
+    store => reviewCategory(store, employeeId, categoryCode, options));
+}
+
+async function insertDocument(ctx, writeFile, {
   employeeId,
   categoryCode = 'other',
   buffer,
@@ -540,6 +655,7 @@ async function uploadEmployeeDocument(ctx, {
   issuedBy = null,
   expiresAt = null,
   notes = null,
+  expectedDocUid,
   initialStatus = 'UPLOADED',
   actorEmail = 'system',
   actorRole = 'ADMIN'
@@ -570,97 +686,74 @@ async function uploadEmployeeDocument(ctx, {
   const docsRoot = resolveDocumentsDir();
   const safeEmpDir = String(employeeId).replace(/[^A-Za-z0-9_-]/g, '_');
   const empStorageDir = path.join(docsRoot, safeEmpDir);
-  fs.mkdirSync(empStorageDir, { recursive: true });
 
   const docUid = generateDocUid();
   const storedFilename = `${docUid}.${checkRes.safeExt}`;
   const storagePath = path.join(empStorageDir, storedFilename);
-  const expiresClean = expiresAt && /^\d{4}-\d{2}-\d{2}/.test(String(expiresAt)) ? String(expiresAt).slice(0, 10) : null;
+  const expiresClean = expiryDate(expiresAt);
 
-  if (usePostgres && pool && (await hasDocsTables(pool))) {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      const empCheck = await client.query('SELECT id FROM employees WHERE id = $1', [employeeId]);
-      if (empCheck.rows.length === 0) {
-        throw Object.assign(new Error(`Employee '${employeeId}' not found.`), { statusCode: 404 });
-      }
-
-      const prevRes = await client.query(
-        'SELECT id, version_number, is_current FROM employee_documents WHERE employee_id = $1 AND category_code = $2 ORDER BY version_number DESC',
-        [employeeId, categoryCode]
+  if (usePostgres) {
+    const prevRes = await pool.query(
+      'SELECT id, doc_uid, version_number, is_current FROM employee_documents WHERE employee_id = $1 AND category_code = $2 ORDER BY version_number DESC',
+      [employeeId, categoryCode]
+    );
+    const currentUid = prevRes.rows.find(d => d.is_current)?.doc_uid ?? null;
+    if (expectedDocUid !== undefined && expectedDocUid !== currentUid) throw staleReview();
+    const maxVer = prevRes.rows.length > 0 ? Number(prevRes.rows[0].version_number) : 0;
+    const nextVersion = maxVer + 1;
+    // Write private binary BEFORE committing DB transaction
+    writeFile(storagePath, buffer);
+    // Temporarily clear old is_current flags cleanly so partial unique index accepts new current version
+    const prevCurrentIds = prevRes.rows.filter((r) => r.is_current).map((r) => r.id);
+    if (prevCurrentIds.length > 0) {
+      await pool.query(
+        'UPDATE employee_documents SET is_current = FALSE, updated_at = NOW() WHERE id = ANY($1::bigint[])',
+        [prevCurrentIds]
       );
-      const maxVer = prevRes.rows.length > 0 ? Number(prevRes.rows[0].version_number) : 0;
-      const nextVersion = maxVer + 1;
-
-      // Write private binary BEFORE committing DB transaction
-      fs.writeFileSync(storagePath, buffer);
-
-      // Temporarily clear old is_current flags cleanly so partial unique index accepts new current version
-      const prevCurrentIds = prevRes.rows.filter((r) => r.is_current).map((r) => r.id);
-      if (prevCurrentIds.length > 0) {
-        await client.query(
-          'UPDATE employee_documents SET is_current = FALSE, updated_at = NOW() WHERE id = ANY($1::bigint[])',
-          [prevCurrentIds]
-        );
-      }
-
-      const insRes = await client.query(
-        `INSERT INTO employee_documents (
-          doc_uid, employee_id, category_code, version_number, is_current, status,
-          original_filename, stored_filename, storage_path, mime_type, detected_format,
-          byte_size, sha256_checksum, issued_by, expires_at, notes,
-          uploaded_by, uploaded_by_role, verified_by, verified_at, metadata
-        ) VALUES (
-          $1, $2, $3, $4, TRUE, $5,
-          $6, $7, $8, $9, $10,
-          $11, $12, $13, $14, $15,
-          $16, $17, $18, $19, $20
-        ) RETURNING *`,
-        [
-          docUid,
-          employeeId,
-          categoryCode,
-          nextVersion,
-          normStatus,
-          checkRes.safeOrigFilename,
-          storedFilename,
-          storagePath,
-          checkRes.detectedMime,
-          checkRes.detectedFormat,
-          checkRes.byteSize,
-          checkRes.sha256,
-          issuedBy || null,
-          expiresClean,
-          notes || null,
-          actorEmail,
-          actorRole,
-          normStatus === 'VERIFIED' ? actorEmail : null,
-          normStatus === 'VERIFIED' ? new Date().toISOString() : null,
-          JSON.stringify({ hasBinaryFile: true, previousVersionCount: maxVer })
-        ]
-      );
-      const newDoc = insRes.rows[0];
-
-      if (prevCurrentIds.length > 0) {
-        await client.query(
-          'UPDATE employee_documents SET replaced_by_doc_id = $1, updated_at = NOW() WHERE id = ANY($2::bigint[])',
-          [newDoc.id, prevCurrentIds]
-        );
-      }
-
-      await client.query('COMMIT');
-      await syncEmployeeLegacyDocField(ctx, employeeId, categoryCode, normStatus);
-      return formatDocumentRow(newDoc);
-    } catch (err) {
-      await client.query('ROLLBACK').catch(() => {});
-      if (fs.existsSync(storagePath)) {
-        try { fs.unlinkSync(storagePath); } catch (_) {}
-      }
-      throw err;
-    } finally {
-      client.release();
     }
+    const insRes = await pool.query(
+      `INSERT INTO employee_documents (
+        doc_uid, employee_id, category_code, version_number, is_current, status,
+        original_filename, stored_filename, storage_path, mime_type, detected_format,
+        byte_size, sha256_checksum, issued_by, expires_at, notes,
+        uploaded_by, uploaded_by_role, verified_by, verified_at, metadata
+      ) VALUES (
+        $1, $2, $3, $4, TRUE, $5,
+        $6, $7, $8, $9, $10,
+        $11, $12, $13, $14, $15,
+        $16, $17, $18, $19, $20
+      ) RETURNING *`,
+      [
+        docUid,
+        employeeId,
+        categoryCode,
+        nextVersion,
+        normStatus,
+        checkRes.safeOrigFilename,
+        storedFilename,
+        storagePath,
+        checkRes.detectedMime,
+        checkRes.detectedFormat,
+        checkRes.byteSize,
+        checkRes.sha256,
+        issuedBy || null,
+        expiresClean,
+        notes || null,
+        actorEmail,
+        actorRole,
+        normStatus === 'VERIFIED' ? actorEmail : null,
+        normStatus === 'VERIFIED' ? new Date().toISOString() : null,
+        JSON.stringify({ hasBinaryFile: true, previousVersionCount: maxVer })
+      ]
+    );
+    const newDoc = insRes.rows[0];
+    if (prevCurrentIds.length > 0) {
+      await pool.query(
+        'UPDATE employee_documents SET replaced_by_doc_id = $1, updated_at = NOW() WHERE id = ANY($2::bigint[])',
+        [newDoc.id, prevCurrentIds]
+      );
+    }
+    return formatDocumentRow(newDoc);
   }
 
   // Local JSON fallback mode
@@ -672,11 +765,13 @@ async function uploadEmployeeDocument(ctx, {
   if (!Array.isArray(db.employee_documents)) db.employee_documents = [];
 
   const sameCat = db.employee_documents.filter((d) => d.employeeId === employeeId && d.categoryCode === categoryCode);
+  const currentUid = sameCat.find(d => d.isCurrent)?.docUid ?? null;
+  if (expectedDocUid !== undefined && expectedDocUid !== currentUid) throw staleReview();
   const maxVer = sameCat.reduce((mx, d) => Math.max(mx, Number(d.versionNumber || 0)), 0);
   const nextVersion = maxVer + 1;
   const nextId = db.employee_documents.reduce((mx, d) => Math.max(mx, Number(d.id || 0)), 0) + 1;
 
-  fs.writeFileSync(storagePath, buffer);
+  writeFile(storagePath, buffer);
 
   const nowIso = new Date().toISOString();
   sameCat.forEach((d) => {
@@ -718,12 +813,12 @@ async function uploadEmployeeDocument(ctx, {
 
   db.employee_documents.push(record);
   writeLocalDb(db);
-  await syncEmployeeLegacyDocField(ctx, employeeId, categoryCode, normStatus);
   return formatDocumentRow(record);
 }
 
-async function updateDocumentStatus(ctx, docUid, {
+async function reviewDocument(ctx, docUid, {
   status,
+  expectedStatus,
   rejectionReason = null,
   notes = undefined,
   expiresAt = undefined,
@@ -742,9 +837,9 @@ async function updateDocumentStatus(ctx, docUid, {
   const nowIso = new Date().toISOString();
   const expiresClean = expiresAt === undefined
     ? undefined
-    : (expiresAt && /^\d{4}-\d{2}-\d{2}/.test(String(expiresAt)) ? String(expiresAt).slice(0, 10) : null);
+    : expiryDate(expiresAt);
 
-  if (usePostgres && pool && (await hasDocsTables(pool))) {
+  if (usePostgres) {
     const sets = ['status = $2', 'updated_at = NOW()'];
     const vals = [docUid, normStatus];
     if (isReviewTerminal) {
@@ -766,22 +861,24 @@ async function updateDocumentStatus(ctx, docUid, {
       sets.push(`expires_at = $${vals.length}`);
     }
 
+    let match = '';
+    if (expectedStatus !== undefined) {
+      vals.push(expectedStatus);
+      match = ` AND status = $${vals.length}`;
+    }
     const r = await pool.query(
-      `UPDATE employee_documents SET ${sets.join(', ')} WHERE doc_uid = $1 RETURNING *`,
+      `UPDATE employee_documents SET ${sets.join(', ')} WHERE doc_uid = $1 AND is_current${match} RETURNING *`,
       vals
     );
-    if (r.rows.length === 0) return null;
-    const updated = formatDocumentRow(r.rows[0]);
-    if (updated.isCurrent) {
-      await syncEmployeeLegacyDocField(ctx, updated.employeeId, updated.categoryCode, updated.status);
-    }
-    return updated;
+    if (!r.rowCount) throw staleReview();
+    return formatDocumentRow(r.rows[0]);
   }
 
   const db = readLocalDb();
   const idx = (db.employee_documents || []).findIndex((d) => d.docUid === docUid);
   if (idx === -1) return null;
   const row = db.employee_documents[idx];
+  if (!row.isCurrent || (expectedStatus !== undefined && row.status !== expectedStatus)) throw staleReview();
   row.status = normStatus;
   row.updatedAt = nowIso;
   if (isReviewTerminal) {
@@ -797,14 +894,13 @@ async function updateDocumentStatus(ctx, docUid, {
   if (expiresClean !== undefined) row.expiresAt = expiresClean;
 
   writeLocalDb(db);
-  if (row.isCurrent) {
-    await syncEmployeeLegacyDocField(ctx, row.employeeId, row.categoryCode, row.status);
-  }
   return formatDocumentRow(row);
 }
 
-async function setCategoryDocumentStatus(ctx, employeeId, categoryCode, {
+async function reviewCategory(ctx, employeeId, categoryCode, {
   status,
+  expectedDocUid,
+  expectedStatus,
   rejectionReason = null,
   notes = undefined,
   expiresAt = undefined,
@@ -812,9 +908,12 @@ async function setCategoryDocumentStatus(ctx, employeeId, categoryCode, {
   actorRole = 'ADMIN'
 } = {}) {
   const docs = await listEmployeeDocuments(ctx, employeeId, { includeHistory: false, categoryCode });
+  if (expectedDocUid !== undefined && expectedDocUid !== (docs[0]?.docUid ?? null)) throw staleReview();
+  if (!docs.length && expectedStatus !== undefined) throw staleReview();
   if (docs.length > 0) {
-    return updateDocumentStatus(ctx, docs[0].docUid, {
+    return reviewDocument(ctx, docs[0].docUid, {
       status,
+      expectedStatus,
       rejectionReason,
       notes,
       expiresAt,
@@ -833,14 +932,11 @@ async function setCategoryDocumentStatus(ctx, employeeId, categoryCode, {
 
   const docUid = generateDocUid();
   const { usePostgres, pool, readLocalDb, writeLocalDb } = ctx;
-  const expiresClean = expiresAt && /^\d{4}-\d{2}-\d{2}/.test(String(expiresAt)) ? String(expiresAt).slice(0, 10) : null;
+  const expiresClean = expiryDate(expiresAt);
   const nowIso = new Date().toISOString();
   const isTerminal = ['VERIFIED', 'REJECTED'].includes(normStatus);
 
-  if (usePostgres && pool && (await hasDocsTables(pool))) {
-    const empCheck = await pool.query('SELECT id FROM employees WHERE id = $1', [employeeId]);
-    if (empCheck.rows.length === 0) return null;
-
+  if (usePostgres) {
     const maxRes = await pool.query(
       'SELECT COALESCE(MAX(version_number), 0)::int AS mx FROM employee_documents WHERE employee_id = $1 AND category_code = $2',
       [employeeId, categoryCode]
@@ -859,7 +955,6 @@ async function setCategoryDocumentStatus(ctx, employeeId, categoryCode, {
         JSON.stringify({ hasBinaryFile: false, metadataOnly: true })
       ]
     );
-    await syncEmployeeLegacyDocField(ctx, employeeId, categoryCode, normStatus);
     return formatDocumentRow(r.rows[0]);
   }
 
@@ -872,7 +967,8 @@ async function setCategoryDocumentStatus(ctx, employeeId, categoryCode, {
     docUid,
     employeeId,
     categoryCode,
-    versionNumber: 1,
+    versionNumber: 1 + db.employee_documents.reduce((max, d) =>
+      d.employeeId === employeeId && d.categoryCode === categoryCode ? Math.max(max, Number(d.versionNumber)) : max, 0),
     isCurrent: true,
     status: normStatus,
     originalFilename: null,
@@ -897,7 +993,6 @@ async function setCategoryDocumentStatus(ctx, employeeId, categoryCode, {
   };
   db.employee_documents.push(row);
   writeLocalDb(db);
-  await syncEmployeeLegacyDocField(ctx, employeeId, categoryCode, normStatus);
   return formatDocumentRow(row);
 }
 

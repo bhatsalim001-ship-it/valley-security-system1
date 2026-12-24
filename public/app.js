@@ -6297,28 +6297,32 @@ async function submitCardActionModal() {
 }
 
 async function updateProfileDocumentStatus(empId, docField, newStatus) {
+    const profile = VSA_STATE.activeProfileState;
+    if (profile?.employee?.id !== empId) return;
+    const current = profile.employeeDocuments?.find(d => d.categoryCode === docField && d.isCurrent);
+    const select = document.getElementById('profile-doc-' + docField);
+    if (select) select.disabled = true;
     try {
-        let res = await fetch(`/api/employees/${encodeURIComponent(empId)}/documents/${encodeURIComponent(docField)}/status`, {
+        const res = await fetch(`/api/employees/${encodeURIComponent(empId)}/documents/${encodeURIComponent(docField)}/status`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ status: newStatus })
+            body: JSON.stringify({
+                status: newStatus, expectedDocUid: current?.docUid ?? null, expectedStatus: current?.status
+            })
         });
-        if (res.status === 404 || res.status === 400) {
-            res = await fetch(`/api/employees/${encodeURIComponent(empId)}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ documents: { [docField]: newStatus } })
-            });
-        }
-        if (!res.ok) {
-            const err = await res.json().catch(() => ({}));
-            throw new Error(err.error || 'Failed to update document status');
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.document) {
+            throw new Error(data.error || 'Could not confirm the new document status.');
         }
         showToast(`Document verification updated (${docField}: ${newStatus}).`);
         await fetchData();
-        await openEmployeeProfile(empId, 'documents');
     } catch (err) {
-        alert(err.message);
+        showToast(err.message, 'error');
+    } finally {
+        if (select) select.disabled = false;
+        if (profile === VSA_STATE.activeProfileState && !document.getElementById('emp-profile-modal')?.classList.contains('hidden')) {
+            await openEmployeeProfile(empId, 'documents');
+        }
     }
 }
 
@@ -6338,8 +6342,13 @@ async function uploadEmployeeProfileDocument(empId) {
     }
 
     const file = fileInput.files[0];
+    const profile = VSA_STATE.activeProfileState;
+    if (profile?.employee?.id !== empId || uploadBtn?.disabled) return;
+    const category = catSel?.value || 'other';
+    const current = profile.employeeDocuments?.find(d => d.categoryCode === category && d.isCurrent);
     const formData = new FormData();
-    formData.append('categoryCode', catSel?.value || 'other');
+    formData.append('categoryCode', category);
+    formData.append('expectedDocUid', current?.docUid || '');
     if (expiryInput?.value) formData.append('expiresAt', expiryInput.value);
     if (notesInput?.value?.trim()) formData.append('notes', notesInput.value.trim());
     formData.append('file', file, file.name);
@@ -6359,8 +6368,12 @@ async function uploadEmployeeProfileDocument(empId) {
             body: formData
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-            throw new Error(data.error || 'Document upload failed validation.');
+        if (!res.ok || !data.document?.docUid) {
+            if (res.status === 409 && profile === VSA_STATE.activeProfileState && fileInput.isConnected &&
+                !document.getElementById('emp-profile-modal')?.classList.contains('hidden')) {
+                await openEmployeeProfile(empId, 'documents');
+            }
+            throw new Error(data.error || 'Upload could not be confirmed. Check the current version before retrying.');
         }
         if (feedbackEl) {
             feedbackEl.textContent = `Uploaded ${data.document?.categoryCode} v${data.document?.versionNumber} (${data.document?.detectedFormat?.toUpperCase()}) safely.`;
@@ -6368,7 +6381,9 @@ async function uploadEmployeeProfileDocument(empId) {
         }
         showToast(`Document uploaded (${data.document?.docUid}).`);
         await fetchData();
-        await openEmployeeProfile(empId, 'documents');
+        if (profile === VSA_STATE.activeProfileState && !document.getElementById('emp-profile-modal')?.classList.contains('hidden')) {
+            await openEmployeeProfile(empId, 'documents');
+        }
     } catch (err) {
         if (feedbackEl) {
             feedbackEl.textContent = err.message || 'Upload rejected.';
@@ -6399,6 +6414,9 @@ async function openSignedEmployeeDocument(docUid, disposition = 'inline') {
 }
 
 async function updateDocumentUidStatus(empId, docUid, status) {
+    const profile = VSA_STATE.activeProfileState;
+    const current = profile?.employeeDocuments?.find(d => d.docUid === docUid && d.isCurrent);
+    if (profile?.employee?.id !== empId || !current) return;
     let rejectionReason = null;
     if (status === 'REJECTED') {
         rejectionReason = document.getElementById('doc-action-reason')?.value?.trim() || 'Rejected during verification review';
@@ -6407,13 +6425,20 @@ async function updateDocumentUidStatus(empId, docUid, status) {
         const res = await fetch(`/api/documents/${encodeURIComponent(docUid)}/status`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ status, rejectionReason })
+            body: JSON.stringify({ status, rejectionReason, expectedStatus: current.status })
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || 'Status update failed.');
-        showToast(`Document ${docUid} marked ${status}.`);
-        await fetchData();
-        await openEmployeeProfile(empId, 'documents');
+        if (res.ok && data.document?.docUid === docUid) {
+            showToast(`Document ${docUid} marked ${status}.`);
+            await fetchData();
+        } else if (res.status === 409) {
+            showToast(data.error || 'Document changed. Review the new version.', 'error');
+        } else {
+            throw new Error(data.error || 'Status update could not be confirmed.');
+        }
+        if (profile === VSA_STATE.activeProfileState && !document.getElementById('emp-profile-modal')?.classList.contains('hidden')) {
+            await openEmployeeProfile(empId, 'documents');
+        }
     } catch (err) {
         if (typeof showToast === 'function') showToast(err.message || 'Failed to update document status.', 'error');
     }

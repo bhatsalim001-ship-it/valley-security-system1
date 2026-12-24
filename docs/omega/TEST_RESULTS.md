@@ -137,3 +137,16 @@ history, rejected-only deletion and simulated 503 recovery. Rechecked after
 moving the buttons under each mobile record. Inspected the synthetic 390px
 capture and checked 320px fit. Approve All Visible applies to at most the
 100 records shown, with page navigation available for larger queues.
+
+## OMEGA-019 · Protect the active document and its review during replacement
+
+With OMEGA_DOC_BROWSER=1, tests/omega-documents.js passed through the
+safe runner on JSON and a fresh PostgreSQL 17.12 fixture. Chromium
+refreshed a stale category review without an extra profile write.
+Verified role denial, invalid dates, previous bytes and profile on failure,
+overlapping changes, stale version refusal and superseded file access.
+Simulated loss of the commit acknowledgement retained the published bytes.
+Legacy callers may omit the new precondition. An uncertain database commit
+needs a manual comparison of document rows and private files before cleanup.
+
+The isolated baseline rerun of npm run test:phase6 passed 29/29 checks.
