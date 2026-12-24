@@ -13,6 +13,7 @@ const sharp = require('sharp');
 const crypto = require('crypto');
 const security = require('./lib/security');
 const migrator = require('./lib/migrator');
+const { saveLocalIntake } = require('./lib/localIntake');
 const { changeEmployeeStatus } = require('./lib/statusChanges');
 const employeesLib = require('./lib/employees');
 const templatesLib = require('./lib/templates');
@@ -364,8 +365,9 @@ async function getDeploymentProject(identifier) {
           updated_at: row.updated_at
         };
       }
+      return null;
     } catch (err) {
-      console.warn('⚠️ getDeploymentProject postgres query failed:', err.message);
+      throw new Error('Project lookup unavailable.', { cause: err });
     }
   }
 
@@ -2002,7 +2004,7 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
     if (fields.some(v=>v != null && (typeof v !== 'string' || v.length>512 || /[<>\u0000-\u001f]/.test(v)))) {
       return res.status(400).json({error:'Invalid registration fields.'});
     }
-    if (!name || !mobile || name.length>120) {
+    if (!name?.trim() || !mobile || name.length>120) {
       return res.status(400).json({ error: 'Name and Mobile number are required.' });
     }
 
@@ -2011,12 +2013,20 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
       return res.status(400).json({ error: 'Please enter a valid mobile number.' });
     }
 
-    // Lookup tagged deployment project if provided
-    const targetProjectIdent = deploymentProjectId || deploymentProjectSlug || projectSlug || projectId;
+    // Every supplied identifier must refer to the same open invitation.
     let matchedProject = null;
-    if (targetProjectIdent) {
-      matchedProject = await getDeploymentProject(String(targetProjectIdent));
-      if (!matchedProject || /^(archived|closed|inactive)$/i.test(matchedProject.data?.status || '')) return res.status(404).json({error:'Project unavailable.'});
+    const identifiers = ['deploymentProjectId', 'deploymentProjectSlug', 'projectSlug', 'projectId']
+      .filter(key => Object.hasOwn(req.body, key)).map(key => req.body[key]);
+    for (const identifier of new Set(identifiers)) {
+      if (!identifier?.trim()) return res.status(400).json({ error: 'Missing project identifier.' });
+      const project = await getDeploymentProject(identifier);
+      if (!project || /^(archived|closed|inactive)$/i.test(project.data?.status || '')) {
+        return res.status(404).json({ error: 'Project unavailable.' });
+      }
+      if (matchedProject && matchedProject.id !== project.id) {
+        return res.status(400).json({ error: 'Project identifiers do not match.' });
+      }
+      matchedProject = project;
     }
 
     const allowedProjectDesignations = matchedProject ? resolveProjectAllowedDesignations(matchedProject) : [];
@@ -2080,14 +2090,15 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
     const empCtx = { usePostgres, pool, readLocalDb, writeLocalDb };
 
     // Prevent one person / device from submitting multiple times
-    const priorApplication = await findExistingPublicApplication(empCtx, {
+    const identity = {
       name: sanitizedName,
       mobile,
       dob,
       clientDeviceId: cleanDeviceId,
       submissionNonce: cleanNonce,
       cookieEmpId
-    });
+    };
+    const priorApplication = await findExistingPublicApplication(empCtx, identity);
     if (priorApplication) {
       const { existing } = priorApplication;
       await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
@@ -2173,43 +2184,58 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
     empData.duplicateFlag = dupPreview.duplicateFlag;
     empData.duplicateMatchIds = duplicateMatchIds;
 
+    async function saveIntake(store) {
+      if (dupPreview.duplicateFlag) {
+        await employeesLib.detectEmployeeDuplicates(store, empData, { excludeId: empId, persistFlag: true });
+      }
+      await employeesLib.persistEmployeeNormalizedData(store, empData, {
+        action: 'CREATE', actorEmail: 'public-portal', actorRole: 'PUBLIC',
+        sourceEndpoint: 'POST /api/public/register', reason: 'SELF_REGISTRATION_INTAKE'
+      });
+      await cardsLib.issueInitialCardIfMissing(store, empData, {
+        actorEmail: 'public-portal', source: 'public_register'
+      });
+      await security.recordAuditLog(store, {
+        actorEmail: 'public-portal',
+        actorRole: 'PUBLIC',
+        action: duplicateMatchIds.length > 0 ? 'PUBLIC_REGISTER_DUPLICATE_FLAG' : 'PUBLIC_REGISTER_CREATED',
+        targetType: 'employee',
+        targetId: empId,
+        details: duplicateMatchIds.length > 0
+          ? `Public registration queued as Pending (${empId}) with duplicate mobile flag matching [${duplicateMatchIds.join(', ')}].`
+          : `Public registration queued as Pending (${empId}).`,
+        req
+      });
+    }
+
     if (usePostgres && pool) {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
-        await client.query('INSERT INTO employees (id, data) VALUES ($1, $2)', [empId, JSON.stringify(empData)]);
+        const store = { usePostgres: true, pool: client, strictAudit: true };
+        // Serialize overlapping identities even when requests reach different workers.
+        for (const key of [...lockKeys].sort()) {
+          await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [key]);
+        }
+        if (matchedProject) {
+          const current = await client.query(
+            "SELECT id FROM deployment_projects WHERE id=$1 AND slug=$2 AND LOWER(COALESCE(data->>'status','')) NOT IN ('closed','inactive','archived') FOR SHARE",
+            [matchedProject.id, matchedProject.slug]);
+          if (!current.rowCount) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ error: 'Project unavailable.' });
+          }
+        }
+        if (await findExistingPublicApplication(store, identity)) {
+          await client.query('ROLLBACK');
+          return res.status(409).json({ success: false, code: 'ALREADY_APPLIED', error: 'Application already received.' });
+        }
+        await client.query('INSERT INTO employees (id, data) VALUES ($1, $2)', [empId, empData]);
         if (compressedPhoto) {
-          await client.query(
-            `INSERT INTO employee_photos (employee_id, photo, signature)
-             VALUES ($1, $2, $3)
-             ON CONFLICT (employee_id) DO UPDATE
-               SET photo = EXCLUDED.photo,
-                   signature = COALESCE(NULLIF(EXCLUDED.signature, ''), employee_photos.signature),
-                   updated_at = NOW()`,
-            [empId, compressedPhoto, '']
-          );
+          await client.query("INSERT INTO employee_photos (employee_id, photo, signature) VALUES ($1, $2, '')",
+            [empId, compressedPhoto]);
         }
-        if (dupPreview.duplicateFlag) {
-          await employeesLib.detectEmployeeDuplicates(empCtx, empData, {
-            excludeId: empId,
-            persistFlag: true,
-            client
-          });
-        }
-        await employeesLib.persistEmployeeNormalizedData(empCtx, empData, {
-          previousEmp: null,
-          action: 'CREATE',
-          actorEmail: 'public-portal',
-          actorRole: 'PUBLIC',
-          sourceEndpoint: 'POST /api/public/register',
-          reason: 'SELF_REGISTRATION_INTAKE',
-          client
-        });
-        await cardsLib.issueInitialCardIfMissing(empCtx, empData, {
-          client,
-          actorEmail: 'public-portal',
-          source: 'public_register'
-        });
+        await saveIntake(store);
         await client.query('COMMIT');
       } catch (txErr) {
         await client.query('ROLLBACK').catch(() => {});
@@ -2218,34 +2244,8 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
         client.release();
       }
     } else {
-      if (compressedPhoto) {
-        const photosDb = readPhotosDb();
-        photosDb[empId] = { photo: compressedPhoto, signature: '' };
-        writePhotosDb(photosDb);
-      }
-
-      const latestDb = readLocalDb();
-      latestDb.employees.push(empData);
-      writeLocalDb(latestDb);
-
-      if (dupPreview.duplicateFlag) {
-        await employeesLib.detectEmployeeDuplicates(empCtx, empData, {
-          excludeId: empId,
-          persistFlag: true
-        });
-      }
-      await employeesLib.persistEmployeeNormalizedData(empCtx, empData, {
-        previousEmp: null,
-        action: 'CREATE',
-        actorEmail: 'public-portal',
-        actorRole: 'PUBLIC',
-        sourceEndpoint: 'POST /api/public/register',
-        reason: 'SELF_REGISTRATION_INTAKE'
-      });
-      await cardsLib.issueInitialCardIfMissing(empCtx, empData, {
-        actorEmail: 'public-portal',
-        source: 'public_register'
-      });
+      await saveLocalIntake({ readLocalDb, writeLocalDb, readPhotosDb, writePhotosDb },
+        empData, compressedPhoto, saveIntake);
     }
     invalidateEmployeeMediaCache(empId);
     if (empData && empData.secureToken) {
@@ -2261,18 +2261,6 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
         `New submission ${empId} (${sanitizedName}) matches mobile on ${duplicateMatchIds.join(', ')}. Queued as Pending for admin review.`
       );
     }
-    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
-      actorEmail: 'public-portal',
-      actorRole: 'PUBLIC',
-      action: duplicateMatchIds.length > 0 ? 'PUBLIC_REGISTER_DUPLICATE_FLAG' : 'PUBLIC_REGISTER_CREATED',
-      targetType: 'employee',
-      targetId: empId,
-      details: duplicateMatchIds.length > 0
-        ? `Public registration queued as Pending (${empId}) with duplicate mobile flag matching [${duplicateMatchIds.join(', ')}].`
-        : `Public registration queued as Pending (${empId}).`,
-      req
-    });
-
     const notifMsg = matchedProject 
       ? `New deployment candidate ${sanitizedName} (${empId}) registered for project ${matchedProject.name}.`
       : `New employee profile created for ${sanitizedName} (${empId}).`;
@@ -6923,7 +6911,7 @@ app.get('/api/public/project-info/:slug', apiLimiter, async (req, res) => {
   try {
     const slug = req.params.slug;
     const project = await getDeploymentProject(slug);
-    if (!project || project.data?.status === 'Archived') {
+    if (!project || /^(archived|closed|inactive)$/i.test(project.data?.status || '')) {
       return res.status(404).json({ error: 'Deployment project not found or inactive.' });
     }
 
