@@ -28,3 +28,5 @@
 - OMEGA-021 · Clear stale staff sessions and support retry during temporary outages.
 
 - OMEGA-023 · Require a complete public offline bundle before worker activation.
+
+- OMEGA-024 · Use the staff session for recent employee portraits on the dashboard.

@@ -29,17 +29,18 @@ async function run() {
       assert.equal(response.status, 200, path);
       return response.json();
     };
-    const create = async (name, status, joiningDate = '2026-01-01') => {
+    const create = async (name, status, joiningDate = '2026-01-01', documents = {}) => {
       const response = await fetch(baseUrl + '/api/employees', {
         method: 'POST', headers: staff.headers,
-        body: JSON.stringify({ name, status, joiningDate, department: 'Test', designation: 'Guard' })
+        body: JSON.stringify({ name, status, joiningDate, documents, department: 'Test', designation: 'Guard' })
       });
       assert.equal(response.status, 201);
       return (await response.json()).id;
     };
     const waiting = await create('Waiting Example', 'Pending');
     await create('Verification Example', 'Pending Verification');
-    const soon = await create('Renewal Example', 'Active');
+    const image = await require('sharp')({ create: { width: 32, height: 32, channels: 3, background: '#234567' } }).png().toBuffer();
+    const soon = await create('Renewal Example', 'Active', '2026-01-01', { photo: 'data:image/png;base64,' + image.toString('base64') });
     const renewed = await create('Renewed Example', 'Active', '2015-01-01');
     await create('Inactive_Example', 'Inactive', '2015-01-01');
     const dates = [[soon, 7], [renewed, 120]];
@@ -97,6 +98,18 @@ async function run() {
     const active = await get('employees?fields=summary&page=1&limit=10&status=Active');
     assert.equal(active.employees.find(e => e.id === renewed).cardStatus, 'VALID');
     console.log('PASS pending count, issued expiry, renewed card and active-only drill-down');
+    const viewer = await loginApi(baseUrl, users[4].email, passes.viewer);
+    const overview = await fetch(baseUrl + '/api/analytics/overview', { headers: viewer.headers });
+    assert.equal(overview.status, 200);
+    const { recentEmployees } = await overview.json();
+    const photoPath = recentEmployees.find(e => e.id === soon).photoUrl;
+    assert.ok(photoPath === '/api/employees/' + soon + '/photo', 'Use the staff session for recent photos');
+    assert.ok(!JSON.stringify(recentEmployees).includes('token='));
+    const portrait = await fetch(baseUrl + photoPath, { headers: viewer.headers });
+    assert.equal(portrait.status, 200);
+    assert.match(portrait.headers.get('content-type'), /^image\/(jpeg|png|webp)/);
+    assert.equal((await fetch(baseUrl + photoPath)).status, 401);
+    console.log('PASS viewer dashboard uses session-only employee photos');
     if (process.env.OMEGA_BROWSER === '1') {
       const browser = await require('playwright').chromium.launch({ executablePath: process.env.CHROME_PATH });
       try {

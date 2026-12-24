@@ -179,3 +179,12 @@ offline retry page can be stored as HTML. tests/omega4-worker.js passed in
 Chromium from v26 once and v31 twice (set OMEGA_WORKER_FROM=31). Confirmed
 both icons, offline CSS, private API denial, excluded pages and reconnection.
 npm run test:phase9 passed 26 checks. No change to the official artwork.
+
+## OMEGA-024 · Use the staff session for recent employee portraits on the dashboard
+
+The new assertion in tests/omega-directory.js failed before the change.
+On JSON and PostgreSQL 17.12 a synthetic viewer subsequently received a
+recent employee portrait without a query credential. Image fetch succeeded
+with the staff session and returned 401 without it. Chromium dashboard
+drill-down and the pending queue passed on both stores. Existing public card
+verification and issued QR URLs were left unchanged.

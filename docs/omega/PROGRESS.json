@@ -3,9 +3,9 @@
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
   "current_phase": "19",
-  "current_task": "OMEGA-024",
-  "last_verified_commit": "5a45792afefefb5b99dd52a1c65d179f7808fb18",
-  "last_updated_utc": "2026-12-24T11:00:39Z",
+  "current_task": "OMEGA-025",
+  "last_verified_commit": "2d0f7330a41ac506d1c4eee8a45b66f810104dbb",
+  "last_updated_utc": "2026-12-24T11:01:25Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -29,10 +29,11 @@
     "OMEGA-020",
     "OMEGA-021",
     "OMEGA-022",
-    "OMEGA-023"
+    "OMEGA-023",
+    "OMEGA-024"
   ],
   "in_progress_tasks": [
-    "OMEGA-024"
+    "OMEGA-025"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -85,7 +86,8 @@
     "OMEGA-019 Protect the active document and its review during replacement",
     "OMEGA-020 Validate current browser print selections and release temporary sheets",
     "OMEGA-021 Clear stale staff sessions and support retry during temporary outages",
-    "OMEGA-023 Require a complete public offline bundle before worker activation"
+    "OMEGA-023 Require a complete public offline bundle before worker activation",
+    "OMEGA-024 Use the staff session for recent employee portraits on the dashboard"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -97,5 +99,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Validate recent dashboard portraits for staff across stores and exclude credential-bearing links. Review usability at all requested widths."
+  "next_action": "Inspect the dashboard, error recovery and narrow layouts. Exercise all 14 requested widths, browser workflows, print and automated checks."
 }

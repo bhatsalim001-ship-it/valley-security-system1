@@ -23,4 +23,5 @@ OMEGA-019 | P1 | VERIFIED | Document version changes in services/documentStorage
 OMEGA-020 | P1 | VERIFIED | Browser sheet selection in public/app.js | Print only intended records and clean up after print | Chromium print tests | c225693
 OMEGA-021 | P1 | VERIFIED | Session lifecycle in public/app.js and login.html | Clear private state on sign-out and expiry | Browser recovery checks | 5a45792
 OMEGA-022 | P2 | VERIFIED | Carry forward the official icon set | Match assets, exact public paths and worker v31 | File dimensions, staged tree identity and worker test | 2c2d1a9 source
-OMEGA-023 | P1 | VERIFIED | Require a complete public offline bundle before worker activation | See TEST_RESULTS.md | Synthetic regression checks | this checkpoint
+OMEGA-023 | P1 | VERIFIED | Require a complete public offline bundle before worker activation | See TEST_RESULTS.md | Synthetic regression checks | 2d0f733
+OMEGA-024 | P1 | VERIFIED | Use the staff session for recent employee portraits on the dashboard | See TEST_RESULTS.md | Synthetic regression checks | this checkpoint
