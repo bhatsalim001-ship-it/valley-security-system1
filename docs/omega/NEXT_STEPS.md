@@ -1,6 +1,6 @@
-# OMEGA-030 · Phase 19
+# OMEGA-031 · Phase 19
 
-Verify the shared employee selector under incomplete pagination, a delayed response after mutation and removals. Prevent stale or partial results in search, ID cards, records and templates.
+Reproduce stale employee record and card previews when a selection changes before the response or when detail loading fails. Check record printing and PNG capture against the current selection.
 
 Compare the working tree and remote SHA using RECOVERY.md. Follow the
 remaining passes in MASTER_PLAN.md and the priority list in MASTER_PROMPT.md.

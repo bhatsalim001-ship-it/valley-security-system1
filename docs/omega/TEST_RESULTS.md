@@ -281,3 +281,15 @@ matched an unrelated directory animation class when checking candidate
 deletion. It now checks candidate confirmation and the scoped request.
 The complete 43-command standard regression run passed again after these
 changes, including phase 11 (73 checks). Inventory verification passed.
+
+## OMEGA-030 · Shared employee lists
+
+tests/omega-selectors.js used 501 synthetic employees. Verified a second-page
+503, explicit search retry, last-record lookup, viewer profile routing,
+a duplicated ID across pages, unavailable card controls, safe navigation
+away, delayed replies after replacement, removals and a valid empty list.
+The initial navigation assertion ran before the hash transition. Waiting
+for dashboard readiness resolved that timing issue. Passed build, lint,
+phases 3, 4, 6, 8, 11, pool/pagination and card approval checks. Browser
+print, CSV workflows, directory writes and recovery, five-role actions,
+interactions and record printing passed. Inventory now has 690 controls.

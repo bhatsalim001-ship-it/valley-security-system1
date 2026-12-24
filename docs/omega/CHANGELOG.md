@@ -40,3 +40,5 @@
 - OMEGA-028 · Recover failed directory pages without showing stale staff.
 
 - OMEGA-029 · Confirm directory changes before acknowledging them.
+
+- OMEGA-030 · Replace incomplete or stale shared employee lists.

@@ -5,11 +5,11 @@ other account’s inbox, document version, print, session, icon, worker
 and portrait changes. Preserve that history and the earlier Omega4 reports.
 No code from the older unfinished inbox prototype is needed.
 
-Latest verified implementation 8b1f21c · OMEGA-029 · Confirm directory changes before acknowledging them.
+Latest verified implementation 3dc446d · OMEGA-030 · Replace incomplete or stale shared employee lists.
 PROGRESS.json names the implementation commit. Check the subsequent
 documentation commit against GitHub before continuing.
 
-Next is OMEGA-030. Verify the shared employee selector under incomplete pagination, a delayed response after mutation and removals. Prevent stale or partial results in search, ID cards, records and templates.
+Next is OMEGA-031. Reproduce stale employee record and card previews when a selection changes before the response or when detail loading fails. Check record printing and PNG capture against the current selection.
 
 The work ledger records scoped checks. Phases 05–30 still require remaining
 reviews and final validation. Production is on hold. No merge, deployment,
