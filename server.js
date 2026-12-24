@@ -1418,7 +1418,7 @@ async function protectHtmlPages(req, res, next) {
   const publicPages = [
     '/login.html', '/register.html', '/upload-photo.html', '/verification.html', '/offline.html',
     '/firm-config.js', '/portrait-studio.js', '/styles.css', '/accessibility.css', '/developer.jpg', '/favicon.png',
-    '/manifest.json', '/sw.js',
+    '/favicon.ico', '/icon-512.png', '/manifest.json', '/sw.js',
     '/robots.txt', '/sitemap.xml'
   ];
   const isGoogleVerification = req.path.match(/^\/google[a-f0-9]+\.html$/);
