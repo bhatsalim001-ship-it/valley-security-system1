@@ -122,3 +122,18 @@ check for the two new icon paths. tests/omega-icons.js confirms unauthenticated
 icon bytes, manifest sizes and the staff redirect. One worker replay missed the
 offline stylesheet. Three consecutive reruns passed. Investigate intermittent
 cache readiness during the PWA pass.
+
+## OMEGA-018 · Confirm onboarding decisions and preserve filtered, pending-only batches
+
+Started from f6992c8, including the changes made on the other account.
+Node 24.24.0, clean npm ci, build and lint. Of 43 baseline commands, 42
+passed immediately. Phase 6 measured a 527 ms maximum health probe while
+other work was active. Track the isolated rerun separately.
+
+OMEGA_BROWSER=1 with tests/omega-inbox.js through the safe runner and a
+disposable PostgreSQL 17.12 store passed with Chromium. Covered permissions,
+concurrent decisions, stale and wrong-department batches, retained rejection
+history, rejected-only deletion and simulated 503 recovery. Rechecked after
+moving the buttons under each mobile record. Inspected the synthetic 390px
+capture and checked 320px fit. Approve All Visible applies to at most the
+100 records shown, with page navigation available for larger queues.

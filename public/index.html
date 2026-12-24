@@ -79,7 +79,7 @@
     <script defer src="/assets/lucide.min.js" crossorigin="anonymous"></script>
     <script defer src="/assets/qrious.min.js" crossorigin="anonymous"></script>
     <script defer src="portrait-studio.js?v=1.1"></script>
-    <link rel="stylesheet" href="styles.css?v=27.0">
+    <link rel="stylesheet" href="styles.css?v=28.0">
     <link rel="stylesheet" href="/accessibility.css?v=4">
     <link rel="stylesheet" href="/obsidian.css?v=5" media="screen">
 </head>
@@ -4260,23 +4260,23 @@
 
                 <!-- Filters (visible for both tabs) -->
                 <div class="inbox-filter-row">
-                    <label for="inbox-filter-location">Filter Department / Place:</label>
+                    <label for="inbox-filter-location">Department</label>
                     <select id="inbox-filter-location" class="form-control">
-                        <option value="">All Places</option>
-                        <option value="ACCOUNTANT GENERAL'S OFFICE">Accountant General's Office</option>
-                        <option value="NIFT">NIFT Srinagar</option>
-                        <option value="CHILDREN HOSPITAL">Children Hospital</option>
-                        <option value="SUPER SPECIALTY HOSPITAL">Super Specialty Hospital</option>
-                        <option value="OTHER">Other / Head Office</option>
+                        <option value="">All departments</option>
                     </select>
+                    <button id="inbox-retry" class="btn btn-secondary" type="button" hidden>Retry</button>
                 </div>
+                <p id="inbox-feedback" role="status" aria-live="polite"></p>
 
                 <!-- PENDING VIEW -->
                 <div id="inbox-pending-section">
-                    <!-- Approve All bar -->
+                    <div id="inbox-pages" hidden>
+                        <button type="button" class="btn btn-secondary" data-step="-1">Previous</button>
+                        <button type="button" class="btn btn-secondary" data-step="1">Next</button>
+                    </div>
                     <div id="inbox-approve-all-bar" class="inbox-approve-all-banner">
                         <span id="inbox-pending-count-label" class="inbox-pending-counter">Loading...</span>
-                        <button type="button" id="btn-approve-all" class="btn-approve-all-action" onclick="approveAllPending()">
+                        <button type="button" id="btn-approve-all" class="btn-approve-all-action hidden" disabled onclick="approveAllPending()">
                             <i data-lucide="check-check" style="width:16px; height:16px;"></i>
                             Approve All Visible
                         </button>
@@ -4970,6 +4970,6 @@
     <div id="printable-id-bulk" class="hidden"></div>
 
     <!-- Script Entrypoint -->
-    <script defer src="app.js?v=33.0"></script>
+    <script defer src="app.js?v=34.0"></script>
 </body>
 </html>

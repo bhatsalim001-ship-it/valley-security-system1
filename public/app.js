@@ -22082,8 +22082,11 @@ function setupInboxModalHandlers() {
     
     // Location filter change listener
     const filterLoc = document.getElementById('inbox-filter-location');
+    document.getElementById('inbox-retry').onclick = renderInbox;
     if (filterLoc) {
         filterLoc.addEventListener('change', () => {
+            inboxPage = 0;
+            inboxMessage('');
             renderInboxPendingList();
             renderInboxRejectedList();
         });
@@ -22093,34 +22096,91 @@ function setupInboxModalHandlers() {
 // The directory page intentionally excludes onboarding records. Load the inbox independently.
 let inboxRows = [];
 let inboxRequest = 0;
+let inboxPage = 0;
+let inboxSaving = false;
+let inboxReady = false;
+const inboxPageSize = 100;
+const inboxLocation = () => document.getElementById('inbox-filter-location').value;
+const inboxCan = permission => window.hasClientPerm?.(permission) === true;
+
+function inboxMessage(message, retry = false) {
+    document.getElementById('inbox-feedback').textContent = message;
+    document.getElementById('inbox-retry').hidden = !retry;
+}
+
+function visiblePending() {
+    const location = inboxLocation();
+    return inboxRows.filter(emp => emp.status === 'Pending' && (!location || emp.department === location));
+}
+
+function inboxControls() {
+    const count = visiblePending().length;
+    const first = inboxPage * inboxPageSize;
+    const last = Math.min(count, first + inboxPageSize);
+    const approve = document.getElementById('btn-approve-all');
+    approve.classList.toggle('hidden', !inboxCan('employees:status') || !count);
+    document.getElementById('inbox-pending-count-label').textContent = !inboxReady ? '' :
+        count > inboxPageSize ? `Showing ${first + 1}–${last} of ${count} pending` :
+        count ? `${count} pending submission${count === 1 ? '' : 's'}` : 'No pending submissions';
+    const pages = document.getElementById('inbox-pages');
+    pages.hidden = count <= inboxPageSize;
+    for (const button of pages.querySelectorAll('button')) {
+        const delta = Number(button.dataset.step);
+        button.disabled = inboxSaving || (delta < 0 ? !first : last >= count);
+        button.onclick = () => {
+            inboxPage += delta;
+            renderInboxPendingList();
+            document.querySelector('#inbox-pending-section .table-responsive').scrollTop = 0;
+        };
+    }
+    for (const el of document.querySelectorAll('#inbox-filter-location, #btn-approve-all, #inbox-modal tbody button, #btn-preview-approve, #btn-preview-reject')) {
+        el.disabled = inboxSaving || !inboxReady;
+    }
+}
+
 async function renderInbox() {
     const request = ++inboxRequest;
-    const bodies = ['pending', 'rejected'].map(tab => document.getElementById('inbox-' + tab + '-table-body'));
-    const message = text => bodies.forEach(body => {
-        if (body) body.innerHTML = '<tr><td colspan="8">' + text + '</td></tr>';
-    });
+    inboxReady = false;
     inboxRows = [];
-    message('Loading submissions…');
+    inboxControls();
+    inboxMessage('Loading submissions…');
+    for (const tab of ['pending', 'rejected']) document.getElementById('inbox-' + tab + '-table-body').replaceChildren();
     try {
         const groups = await Promise.all(['Pending', 'Rejected'].map(async status => {
             const rows = [];
-            let page = 1;
+            let cursor = '';
+            const seen = new Set();
             while (true) {
-                const res = await fetch(`/api/employees?fields=summary&status=${status}&page=${page}&limit=100`);
+                const query = new URLSearchParams({ fields:'summary', status, limit:'100', inbox:'true' });
+                if (cursor) query.set('afterId',cursor);
+                const res = await fetch('/api/employees?' + query);
                 if (!res.ok) throw Error('Inbox unavailable');
                 const result = await res.json();
-                rows.push(...result.employees.filter(emp => emp.status === status));
+                if (request !== inboxRequest) return [];
+                rows.push(...result.employees.filter(emp => emp.status === status && !emp.isArchived));
                 if (!result.hasMore) return rows;
-                page++;
+                cursor = result.nextCursor;
+                if (!cursor || seen.has(cursor)) throw Error('Invalid inbox cursor');
+                seen.add(cursor);
             }
         }));
         if (request !== inboxRequest) return;
         inboxRows = groups.flat();
+        const filter = document.getElementById('inbox-filter-location');
+        const selected = filter.value;
+        const departments = new Set(inboxRows.map(row => row.department).filter(Boolean));
+        if (selected) departments.add(selected);
+        filter.replaceChildren(new Option('All departments',''));
+        for (const name of [...departments].sort()) filter.add(new Option(name,name));
+        filter.value = selected;
+        inboxReady = true;
+        inboxMessage('');
         renderInboxPendingList();
         renderInboxRejectedList();
+        inboxControls();
         updateInboxBadgeCounter();
     } catch {
-        if (request === inboxRequest) message('Could not load submissions. Reopen the inbox to retry.');
+        if (request === inboxRequest) inboxMessage('Could not load submissions.', true);
     }
 }
 
@@ -22140,219 +22200,144 @@ function updateInboxBadgeCounter() {
     if (typeof refreshNotificationsPopover === 'function') refreshNotificationsPopover();
 }
 
-// Approve ALL currently visible pending submissions in one click
-async function approveAllPending() {
-    const filterLocVal = document.getElementById('inbox-filter-location')?.value || '';
-    const pendingList = inboxRows.filter(emp => {
-        const matchesStatus = emp.status === 'Pending';
-        const matchesLocation = !filterLocVal || emp.department === filterLocVal;
-        return matchesStatus && matchesLocation;
-    });
-
-    if (pendingList.length === 0) {
-        alert('No pending submissions to approve.');
-        return;
-    }
-
-    const confirmed = await vsaConfirm(`Approve all ${pendingList.length} pending submission${pendingList.length > 1 ? 's' : ''}? This will set all of them to Active status.`, { title: 'Approve All Pending', confirmText: 'Approve All' });
-    if (!confirmed) return;
-
-    const btn = document.getElementById('btn-approve-all');
-    if (btn) {
-        btn.disabled = true;
-        btn.innerHTML = '<i data-lucide="loader" style="width:15px;height:15px;animation:spin 1s linear infinite;"></i> Approving...';
-        lucide.createIcons();
-    }
-
-    let successCount = 0;
-    let failCount = 0;
-
-    for (const emp of pendingList) {
-        try {
-            emp.status = 'Active';
-            const response = await fetch(`/api/employees/${emp.id}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ status: emp.status, rejectionReason: emp.rejectionReason, rejectionDate: emp.rejectionDate })
-            });
-            if (!response.ok) throw new Error(`Failed for ${emp.id}`);
-            successCount++;
-        } catch (err) {
-            emp.status = 'Pending'; // revert on failure
-            failCount++;
-            console.error('Approve all error:', err);
-        }
-    }
-
-    await fetchData();
-    renderInbox();
-
-    if (failCount === 0) {
-        alert(`✅ All ${successCount} submission${successCount > 1 ? 's' : ''} approved successfully!`);
+// One server transaction per confirmed decision. Never infer success from
+// the local selection or remove records before the response is confirmed.
+async function decideInbox(rows, action, preview = false) {
+    const removing = action === 'Delete';
+    const rejecting = action === 'Rejected';
+    if (!inboxReady || inboxSaving || !rows.length || !inboxCan(removing ? 'employees:delete' : 'employees:status')) return;
+    const department = inboxLocation();
+    const request = inboxRequest;
+    const employeeIds = rows.map(emp => emp.id);
+    const body = removing ? { employeeIds, rejectedOnly:true } : {
+        employeeIds, status:action, pendingOnly:true, pendingDepartment:department || undefined
+    };
+    const subject = rows.length === 1 ? rows[0].name : `${rows.length} visible submissions`;
+    if (rejecting) {
+        const reason = await vsaPrompt('Enter an optional reason for the rejection (up to 500 characters).', '',
+            { title:'Reject application', confirmText:'Reject' });
+        if (reason === null) return;
+        body.rejectionReason = reason.trim() || 'Details or photo did not meet requirements.';
+        if (body.rejectionReason.length > 500) return showToast('Enter a reason of at most 500 characters.');
     } else {
-        alert(`⚠️ ${successCount} approved, ${failCount} failed. Check console for details.`);
+        const question = removing ? `Permanently delete the rejected employee record for ${subject} and linked data? This cannot be undone.` :
+            `Approve ${subject}${department ? ' in ' + department : ''} and activate the corresponding ID cards?`;
+        if (!await vsaConfirm(question, { title:removing ? 'Delete rejected record' : 'Approve onboarding',
+            confirmText:removing ? 'Delete permanently' : 'Approve', danger:removing })) return;
+    }
+    if (inboxSaving || request !== inboxRequest || department !== inboxLocation()) return;
+    inboxSaving = true;
+    inboxControls();
+    inboxMessage('Saving decision…');
+    const dialog = document.getElementById('onboarding-preview-modal');
+    let confirmed = false;
+    let stale = false;
+    try {
+        const result = await fetch('/api/employees/' + (removing ? 'bulk-delete' : 'bulk-status'), {
+            method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(body)
+        });
+        stale = result.status === 409;
+        const data = await result.json();
+        confirmed = result.ok && data.success === true && data.count === employeeIds.length && (removing || data.status === action);
+    } catch {
+        // A lost response may follow a committed write. Re-read before another action.
+    }
+    const feedback = confirmed ? `${employeeIds.length} application${employeeIds.length === 1 ? '' : 's'} ${removing ? 'deleted' : rejecting ? 'rejected' : 'approved'}.` :
+        stale ? 'The selection changed. Review the inbox before deciding.' :
+        'Could not confirm the decision. Check the current status before retrying.';
+    if (preview) dialog.classList.add('hidden');
+    for (const id of employeeIds) VSA_STATE.employeesById.delete(id);
+    VSA_STATE.selectorLoaded = false;
+    try {
+        await Promise.allSettled([renderInbox(), fetchData()]);
+    } finally {
+        inboxSaving = false;
+        inboxControls();
+        if (inboxReady) inboxMessage(feedback);
+        else inboxMessage(feedback + ' Refresh the inbox to continue.', true);
+        if (document.getElementById('inbox-modal').classList.contains('hidden')) showToast(feedback);
+        else document.querySelector('#inbox-modal .inbox-tab-nav-btn.active')?.focus();
     }
 }
 
-// Render the pending submissions list
+function approveAllPending() {
+    const first = inboxPage * inboxPageSize;
+    return decideInbox(visiblePending().slice(first,first+inboxPageSize),'Active');
+}
+
 function renderInboxPendingList() {
     const tbody = document.getElementById('inbox-pending-table-body');
-    if (!tbody) return;
-    tbody.innerHTML = '';
-    
-    const filterLocVal = document.getElementById('inbox-filter-location')?.value || '';
-    const pendingList = inboxRows.filter(emp => {
-        const matchesStatus = emp.status === 'Pending';
-        const matchesLocation = !filterLocVal || emp.department === filterLocVal;
-        return matchesStatus && matchesLocation;
-    });
-    
-    if (pendingList.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 30px; color: var(--text-secondary);">No pending submissions found.</td></tr>`;
+    if (!tbody || !inboxReady) return;
+    tbody.replaceChildren();
+    const pending = visiblePending();
+    inboxPage = Math.max(0,Math.min(inboxPage,Math.ceil(pending.length / inboxPageSize)-1));
+    const pendingList = pending.slice(inboxPage*inboxPageSize,(inboxPage+1)*inboxPageSize);
+    inboxControls();
+    if (!pendingList.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="inbox-empty">No pending submissions found.</td></tr>';
         return;
     }
-    
+
     pendingList.forEach(emp => {
         const row = document.createElement('tr');
         row.style.borderBottom = '1px solid var(--border-color)';
         
-        // Fix: handle base64 data URIs safely and reject dangerous SVG/script URLs
-        let avatarSrc = '';
-        if (emp.documents?.photo) {
-            const rawPhoto = String(emp.documents.photo);
-            if (/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(rawPhoto)) {
-                avatarSrc = rawPhoto;
-            } else if (/^\/api\/employees\/[^"'\s]+\/(photo|signature)/.test(rawPhoto)) {
-                avatarSrc = rawPhoto.includes('token=') ? rawPhoto : `${rawPhoto}?token=${encodeURIComponent(emp.secureToken || '')}`;
-            }
-        }
+        const avatarSrc = emp.documents?.photo ? '/api/employees/' + encodeURIComponent(emp.id) + '/photo' : '';
         const avatarHtml = avatarSrc ? 
             `<img src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(emp.name || 'Candidate')} Photo" style="width: 44px; height: 55px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border-color);" onerror="this.onerror=null; this.src='/api/employees/default-avatar.svg';">` : 
             `<div style="width: 44px; height: 55px; background: rgba(255,255,255,0.05); border-radius: 6px; display:flex; align-items:center; justify-content:center; color: var(--text-secondary);"><i data-lucide="user" style="width:18px;"></i></div>`;
             
         row.innerHTML = `
             <td style="padding: 10px; vertical-align: middle;">${avatarHtml}</td>
-            <td style="padding: 10px; vertical-align: middle; font-weight:600; color: #fff;">${escapeHtml(toTitleCase(emp.name))}</td>
+            <td style="padding: 10px; vertical-align: middle; font-weight:600; color: var(--text-primary);">${escapeHtml(toTitleCase(emp.name))}</td>
             <td style="padding: 10px; vertical-align: middle;">${escapeHtml(emp.mobile || '-')}</td>
             <td style="padding: 10px; vertical-align: middle;">${escapeHtml(emp.dob || '-')}</td>
             <td style="padding: 10px; vertical-align: middle;">${escapeHtml(emp.designation || '-')}</td>
             <td style="padding: 10px; vertical-align: middle;">${escapeHtml(emp.department || '-')}</td>
             <td style="padding: 10px; vertical-align: middle; text-align: right;">
                 <div style="display: inline-flex; gap: 6px;">
-                    <button class="btn btn-xs btn-outline btn-inbox-view" data-id="${escapeHtml(emp.id)}" style="border-color: rgba(255,255,255,0.15); color: #fff; display: flex; align-items:center; gap:4px; padding: 4px 8px; font-size:11px; cursor:pointer; background: rgba(255,255,255,0.03);"><i data-lucide="eye" style="width:12px;"></i> View</button>
-                    <button class="btn btn-xs btn-success btn-inbox-approve" data-id="${escapeHtml(emp.id)}" style="background: #10b981; border-color: #10b981; color: #fff; display: flex; align-items:center; gap:4px; padding: 4px 8px; font-size:11px; cursor:pointer;"><i data-lucide="check" style="width:12px;"></i> Approve</button>
-                    <button class="btn btn-xs btn-danger btn-inbox-reject" data-id="${escapeHtml(emp.id)}" style="background: #ef4444; border-color: #ef4444; color: #fff; display: flex; align-items:center; gap:4px; padding: 4px 8px; font-size:11px; cursor:pointer;"><i data-lucide="x" style="width:12px;"></i> Reject</button>
+                    <button class="btn btn-xs btn-outline btn-inbox-view" data-id="${escapeHtml(emp.id)}"><i data-lucide="eye" style="width:12px;"></i> View</button>
+                    <button class="btn btn-xs btn-success btn-inbox-approve" data-id="${escapeHtml(emp.id)}"><i data-lucide="check" style="width:12px;"></i> Approve</button>
+                    <button class="btn btn-xs btn-danger btn-inbox-reject" data-id="${escapeHtml(emp.id)}"><i data-lucide="x" style="width:12px;"></i> Reject</button>
                 </div>
             </td>
         `;
         
+        for (const [index,cell] of [...row.cells].entries()) {
+            cell.dataset.label = tbody.closest('table').tHead.rows[0].cells[index].textContent.trim();
+        }
         tbody.appendChild(row);
     });
 
-    // Update the pending count label and show/hide Approve All bar
-    const countLabel = document.getElementById('inbox-pending-count-label');
-    const approveAllBar = document.getElementById('inbox-approve-all-bar');
-    if (countLabel) {
-        if (pendingList.length === 0) {
-            countLabel.textContent = 'No pending submissions.';
-            if (approveAllBar) approveAllBar.style.display = 'none';
-        } else {
-            countLabel.textContent = `${pendingList.length} pending submission${pendingList.length > 1 ? 's' : ''} awaiting review`;
-            if (approveAllBar) approveAllBar.style.display = 'flex';
-        }
+    for (const btn of tbody.querySelectorAll('button[data-id]')) {
+        const emp = pendingList.find(row => row.id === btn.dataset.id);
+        if (btn.classList.contains('btn-inbox-view')) btn.onclick = () => openOnboardingPreview(emp.id);
+        else if (!inboxCan('employees:status')) btn.remove();
+        else btn.onclick = () => decideInbox([emp],btn.classList.contains('btn-inbox-approve') ? 'Active' : 'Rejected');
     }
-    
-    // Wire up buttons
-    tbody.querySelectorAll('.btn-inbox-view').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const empId = btn.getAttribute('data-id');
-            openOnboardingPreview(empId);
-        });
-    });
-
-    tbody.querySelectorAll('.btn-inbox-approve').forEach(btn => {
-        btn.addEventListener('click', async () => {
-            const empId = btn.getAttribute('data-id');
-            const emp = inboxRows.find(e => e.id === empId);
-            if (!emp) return;
-
-            if (!await vsaConfirm(`Approve onboarding profile for ${emp.name}?`, { title: 'Approve Onboarding', confirmText: 'Approve' })) return;
-
-            try {
-                emp.status = 'Active';
-                const row = btn.closest('tr');
-                if (row) {
-                    row.classList.add('row-optimistic-deleted');
-                    setTimeout(() => row.remove(), 80);
-                }
-
-                showToast(`Registration for ${emp.name} approved successfully!`);
-
-                const response = await fetch(`/api/employees/${encodeURIComponent(empId)}`, {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ status: emp.status, rejectionReason: emp.rejectionReason, rejectionDate: emp.rejectionDate })
-                });
-                
-                if (!response.ok) throw new Error('Failed to approve registration on server');
-                await fetchData();
-                renderInbox();
-            } catch (err) {
-                showToast('Error approving: ' + err.message);
-                await fetchData();
-                renderInbox();
-            }
-        });
-    });
-    
-    tbody.querySelectorAll('.btn-inbox-reject').forEach(btn => {
-        btn.addEventListener('click', async () => {
-            const empId = btn.getAttribute('data-id');
-            const reason = await vsaPrompt("Enter the reason for rejecting this onboarding profile (this will be logged):", "", { title: 'Reject Onboarding Profile', confirmText: 'Reject & Log', danger: true, placeholder: 'Optional rejection reason...' });
-            if (reason === null) return;
-            
-            const cleanReason = reason.trim() || "Details or photo did not meet requirements.";
-            
-            try {
-                const emp = inboxRows.find(e => e.id === empId);
-                if (!emp) return;
-                
-                emp.status = 'Rejected';
-                emp.rejectionReason = cleanReason;
-                emp.rejectionDate = new Date().toISOString().substring(0, 10);
-                
-                const row = btn.closest('tr');
-                if (row) {
-                    row.classList.add('row-optimistic-deleted');
-                    setTimeout(() => row.remove(), 80);
-                }
-
-                showToast(`Registration for ${emp.name} rejected.`);
-
-                const response = await fetch(`/api/employees/${encodeURIComponent(empId)}`, {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ status: emp.status, rejectionReason: emp.rejectionReason, rejectionDate: emp.rejectionDate })
-                });
-                
-                if (!response.ok) throw new Error('Failed to reject registration on server');
-                await fetchData();
-                renderInbox();
-            } catch (err) {
-                showToast('Error rejecting: ' + err.message);
-                await fetchData();
-                renderInbox();
-            }
-        });
-    });
     lucide.createIcons();
 }
 
 // Open onboarding preview detailed modal
+let inboxPreviewRequest = 0;
 async function openOnboardingPreview(empId) {
-    const emp = await ensureEmployeeLoaded(empId);
-    if (!emp) return;
-    
+    const request = ++inboxPreviewRequest;
+    const current = inboxRequest;
+    let emp;
+    try {
+        const response = await fetch('/api/employees/' + encodeURIComponent(empId));
+        if (!response.ok) throw Error();
+        emp = await response.json();
+        if (request !== inboxPreviewRequest || current !== inboxRequest || document.getElementById('inbox-modal').classList.contains('hidden')) return;
+        if (emp.id !== empId || emp.status !== 'Pending' || emp.isArchived) {
+            showToast('This application is no longer pending.');
+            await renderInbox();
+            return;
+        }
+    } catch {
+        showToast('Could not load this application. Please retry.');
+        return;
+    }
     document.getElementById('preview-onboard-name').textContent = toTitleCase(emp.name);
     document.getElementById('preview-onboard-designation').textContent = emp.designation || '-';
     document.getElementById('preview-onboard-mobile').textContent = emp.mobile || '-';
@@ -22367,19 +22352,7 @@ async function openOnboardingPreview(empId) {
     if (photoEl && photoEl.parentNode) {
         photoEl.parentNode.querySelectorAll('.onboard-photo-fallback').forEach(el => el.remove());
     }
-    let photoSrc = '';
-    if (emp.documents?.photo) {
-        const rawPhoto = emp.documents.photo;
-        if (rawPhoto.startsWith('data:image/')) {
-            // It's a base64 data URI — set directly, no token needed
-            photoSrc = rawPhoto;
-        } else if (rawPhoto.startsWith('http') || rawPhoto.startsWith('/')) {
-            // It's a URL — append the secure token
-            photoSrc = rawPhoto.includes('token=') ? rawPhoto : `${rawPhoto}?token=${emp.secureToken || ''}`;
-        } else {
-            photoSrc = rawPhoto;
-        }
-    }
+    const photoSrc = emp.documents?.photo ? '/api/employees/' + encodeURIComponent(empId) + '/photo' : '';
     const showOnboardFallback = () => {
         if (!photoEl || !photoEl.parentNode) return;
         photoEl.style.display = 'none';
@@ -22406,60 +22379,11 @@ async function openOnboardingPreview(empId) {
     const approveBtn = document.getElementById('btn-preview-approve');
     const rejectBtn = document.getElementById('btn-preview-reject');
     
-    // Clone and replace button elements to clean up previous event listeners
-    const newApproveBtn = approveBtn.cloneNode(true);
-    const newRejectBtn = rejectBtn.cloneNode(true);
-    approveBtn.parentNode.replaceChild(newApproveBtn, approveBtn);
-    rejectBtn.parentNode.replaceChild(newRejectBtn, rejectBtn);
-    
-    newApproveBtn.addEventListener('click', async () => {
-        document.getElementById('onboarding-preview-modal').classList.add('hidden');
-        document.getElementById('inbox-modal').classList.add('hidden');
-        
-        try {
-            emp.status = 'Active';
-            const response = await fetch(`/api/employees/${empId}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ status: emp.status, rejectionReason: emp.rejectionReason, rejectionDate: emp.rejectionDate })
-            });
-            
-            if (!response.ok) throw new Error('Failed to approve registration');
-            showToast('Registration approved successfully!');
-            await fetchData();
-            renderInbox();
-        } catch (err) {
-            showToast('Error approving: ' + err.message);
-        }
-    });
-    
-    newRejectBtn.addEventListener('click', async () => {
-        const reason = await vsaPrompt("Enter the reason for rejecting this onboarding profile (this will be logged):", "", { title: 'Reject Onboarding Profile', confirmText: 'Reject & Log', danger: true, placeholder: 'Optional rejection reason...' });
-        if (reason === null) return;
-        const cleanReason = reason.trim() || "Details or photo did not meet requirements.";
-        
-        try {
-            emp.status = 'Rejected';
-            emp.rejectionReason = cleanReason;
-            emp.rejectionDate = new Date().toISOString().substring(0, 10);
-            
-            const response = await fetch(`/api/employees/${empId}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ status: emp.status, rejectionReason: emp.rejectionReason, rejectionDate: emp.rejectionDate })
-            });
-            
-            if (!response.ok) throw new Error('Failed to reject registration');
-            
-            document.getElementById('onboarding-preview-modal').classList.add('hidden');
-            await fetchData();
-            renderInbox();
-            showToast('Registration rejected and logged.');
-        } catch (err) {
-            showToast('Error rejecting: ' + err.message);
-        }
-    });
-    
+    approveBtn.classList.toggle('hidden', !inboxCan('employees:status'));
+    rejectBtn.classList.toggle('hidden', !inboxCan('employees:status'));
+    approveBtn.onclick = () => decideInbox([emp], 'Active', true);
+    rejectBtn.onclick = () => decideInbox([emp], 'Rejected', true);
+
     // Wire close triggers
     const closePreviewBtn = document.getElementById('btn-close-onboarding-preview');
     const cancelPreviewBtn = document.getElementById('btn-preview-close');
@@ -22478,7 +22402,7 @@ async function openOnboardingPreview(empId) {
 // Render the rejected submissions log
 function renderInboxRejectedList() {
     const tbody = document.getElementById('inbox-rejected-table-body');
-    if (!tbody) return;
+    if (!tbody || !inboxReady) return;
     tbody.innerHTML = '';
     
     const filterLocVal = document.getElementById('inbox-filter-location')?.value || '';
@@ -22498,61 +22422,39 @@ function renderInboxRejectedList() {
         row.style.borderBottom = '1px solid var(--border-color)';
         
         row.innerHTML = `
-            <td style="padding: 10px; vertical-align: middle; font-weight:600; color: #fff;">${escapeHtml(toTitleCase(emp.name))}</td>
+            <td style="padding: 10px; vertical-align: middle; font-weight:600; color: var(--text-primary);">${escapeHtml(toTitleCase(emp.name))}</td>
             <td style="padding: 10px; vertical-align: middle;">${escapeHtml(emp.mobile || '-')}</td>
             <td style="padding: 10px; vertical-align: middle;">${escapeHtml(emp.dob || '-')}</td>
             <td style="padding: 10px; vertical-align: middle;">${escapeHtml(emp.designation || '-')}</td>
             <td style="padding: 10px; vertical-align: middle;">${escapeHtml(emp.department || '-')}</td>
             <td style="padding: 10px; vertical-align: middle;">${escapeHtml(emp.rejectionDate || '-')}</td>
-            <td style="padding: 10px; vertical-align: middle; color: #f87171; font-style: italic;">${escapeHtml(emp.rejectionReason || '-')}</td>
+            <td style="padding: 10px; vertical-align: middle; overflow-wrap:anywhere;">${escapeHtml(emp.rejectionReason || '-')}</td>
             <td style="padding: 10px; vertical-align: middle; text-align: right;">
                 <div style="display: inline-flex; gap: 8px;">
-                    <button class="btn btn-xs btn-outline btn-inbox-reopen" data-id="${escapeHtml(emp.id)}" style="display: flex; align-items:center; gap:4px; padding: 4px 8px; font-size:11px; cursor:pointer; color: var(--theme-accent); border-color: rgba(212, 175, 55, 0.15);"><i data-lucide="edit" style="width:12px;"></i> Re-review</button>
-                    <button class="btn btn-xs btn-danger btn-inbox-delete-log" data-id="${escapeHtml(emp.id)}" style="background: #ef4444; border-color: #ef4444; color: #fff; display: flex; align-items:center; gap:4px; padding: 4px 8px; font-size:11px; cursor:pointer;"><i data-lucide="trash-2" style="width:12px;"></i> Clear</button>
+                    <button class="btn btn-xs btn-outline btn-inbox-reopen" data-id="${escapeHtml(emp.id)}"><i data-lucide="edit" style="width:12px;"></i> Re-review</button>
+                    <button class="btn btn-xs btn-danger btn-inbox-delete-log" data-id="${escapeHtml(emp.id)}"><i data-lucide="trash-2" style="width:12px;"></i> Delete</button>
                 </div>
             </td>
         `;
         
+        for (const [index,cell] of [...row.cells].entries()) {
+            cell.dataset.label = tbody.closest('table').tHead.rows[0].cells[index].textContent.trim();
+        }
         tbody.appendChild(row);
     });
     
-    // Wire up buttons
-    tbody.querySelectorAll('.btn-inbox-reopen').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const empId = btn.getAttribute('data-id');
-            // Reopen in registration form
+    for (const btn of tbody.querySelectorAll('.btn-inbox-reopen')) {
+        if (!inboxCan('employees:update')) btn.remove();
+        else btn.onclick = () => {
             document.getElementById('inbox-modal').classList.add('hidden');
-            // Temporarily set its status to pending when re-reviewing so approval buttons display
-            const emp = inboxRows.find(e => e.id === empId);
-            if (emp) emp.status = 'Pending';
-            window.location.hash = `emp-registration?mode=edit&id=${empId}`;
-        });
-    });
-    
-    tbody.querySelectorAll('.btn-inbox-delete-log').forEach(btn => {
-        btn.addEventListener('click', async () => {
-            const empId = btn.getAttribute('data-id');
-            if (!await vsaConfirm(`Permanently delete rejected log for guard ${empId}?`, { title: 'Delete Rejected Log', confirmText: 'Delete Permanently', danger: true })) return;
-            
-            try {
-                const row = btn.closest('tr');
-                if (row) {
-                    row.classList.add('row-optimistic-deleted');
-                    setTimeout(() => row.remove(), 80);
-                }
-                inboxRows = inboxRows.filter(e => e.id !== empId);
-                showToast(`Rejected record ${empId} deleted.`);
-
-                const response = await fetch(`/api/employees/${encodeURIComponent(empId)}`, { method: 'DELETE' });
-                if (!response.ok) throw new Error('Deletion failed on server');
-            } catch (err) {
-                showToast('Error: ' + err.message);
-                await fetchData();
-                renderInbox();
-            }
-        });
-    });
-    
+            VSA_STATE.employeesById.delete(btn.dataset.id);
+            window.location.hash = 'emp-registration?mode=edit&id=' + encodeURIComponent(btn.dataset.id);
+        };
+    }
+    for (const btn of tbody.querySelectorAll('.btn-inbox-delete-log')) {
+        if (!inboxCan('employees:delete')) btn.remove();
+        else btn.onclick = () => decideInbox([rejectedList.find(emp => emp.id === btn.dataset.id)], 'Delete');
+    }
     lucide.createIcons();
 }
 

@@ -2,10 +2,10 @@
   "project": "Valley Security System",
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
-  "current_phase": "08",
-  "current_task": "OMEGA-018",
-  "last_verified_commit": "e8c6d4ecbb2fa53a60768a6796571d1bf48cde0f",
-  "last_updated_utc": "2026-12-24T10:40:21.789Z",
+  "current_phase": "11",
+  "current_task": "OMEGA-019",
+  "last_verified_commit": "f6992c8e7e9e7a1507b847a7a71daf8059f7bd15",
+  "last_updated_utc": "2026-12-24T10:56:19Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -24,10 +24,10 @@
     "OMEGA-015",
     "OMEGA-016",
     "OMEGA-017",
+    "OMEGA-018",
     "OMEGA-022"
   ],
   "in_progress_tasks": [
-    "OMEGA-018",
     "OMEGA-019",
     "OMEGA-020",
     "OMEGA-021"
@@ -78,7 +78,8 @@
     "OMEGA-015 Drain accepted exports and close database connections on shutdown",
     "Diagnostic privacy probes",
     "Home navigation and automated accessibility checks",
-    "Official app icons, worker v31 upgrade and offline recovery"
+    "Official app icons, worker v31 upgrade and offline recovery",
+    "OMEGA-018 Confirm onboarding decisions and preserve filtered, pending-only batches"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -90,5 +91,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Continue OMEGA-018. Inspect approveAllPending, renderInboxPendingList and\nopenOnboardingPreview in public/app.js. Current handlers include optimistic success\nbefore persistence and a loop of independent PUTs. Extend the status transaction\nwith a pending-only precondition for inbox actions. Preserve rejection reasons,\nfilter scope and permissions. Exercise failure, overlap and success on both stores\nand in Chromium. Then continue through MASTER_PLAN and the remaining review passes."
+  "next_action": "Integrate and verify document replacement and review consistency on both stores. Then validate browser printing and session lifecycle."
 }

@@ -1,11 +1,11 @@
-# First repair pass, phase 08
+# Cross-account continuation · phase 11
 
-The latest cross-account handoff was e8c6d4e. OMEGA-001 through 017 have
-recorded evidence in TEST_RESULTS.md. Main already contains PR 7 at 3f8178d.
-OMEGA-022 brings the official icons and manifest from main onto the Omega branch.
-No merge or release was performed here.
+Resumed from f6992c8 on omega/full-platform-upgrade. Main at 3f8178d already
+contained PR 7. Preserve the official icons and all OMEGA-001 through 017 and
+022 work. See TASK_TRACKER.md for verified repairs. The progress JSON records
+the verified parent of this checkpoint. Verify the current tip against GitHub.
 
-Continue OMEGA-018 in public/app.js, lib/statusChanges.js and server.js.
-Check the ledger before resuming other work. Older local work from d5c34ec is
-superseded by the branch history. Keep subsequent work on omega/full-platform-upgrade.
-No new migration required. Physical output, providers and staging remain unverified.
+OMEGA-018 completed. Integrate and verify document replacement and review consistency on both stores. Then validate browser printing and session lifecycle.
+
+Keep production on hold. No deployment or merge. No new migration for these
+follow-up changes. Physical printing, live providers and staging remain unverified.

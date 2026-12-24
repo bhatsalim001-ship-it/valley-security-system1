@@ -4186,6 +4186,11 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
           name: emp.name || emp.fullName,
           fullName: emp.fullName || emp.name,
           fatherName: emp.fatherName,
+          ...(req.query.inbox === 'true' && security.hasPermission(req.user.canonicalRole, 'employees:status') &&
+            ['Pending','Rejected'].includes(emp.status) ? {
+              dob: emp.dob || '',
+              ...(emp.status === 'Rejected' ? { rejectionReason: emp.rejectionReason, rejectionDate: emp.rejectionDate } : {})
+            } : {}),
           mobile: security.maskLast4(emp.mobile || '', 'XXXXXX'),
           department: emp.department,
           designation: emp.designation,
@@ -5168,21 +5173,25 @@ app.post('/api/employees/bulk-delete', authenticateToken, security.requirePermis
   try {
     const scoped = Object.hasOwn(req.body,'rejectedProjectId');
     const project = req.body.rejectedProjectId;
+    const rejectedOnly = Object.hasOwn(req.body, 'rejectedOnly');
+    if (rejectedOnly && (req.body.rejectedOnly !== true || scoped || employeeIds.length !== 1)) {
+      return res.status(400).json({error:'Select one rejected application.'});
+    }
     if (scoped && (typeof project !== 'string' || !project.trim() || project.length > 128)) {
       return res.status(400).json({error:'Invalid deployment.'});
     }
     let removedIds;
     if (usePostgres && pool) {
-      const result = await pool.query(scoped
-        ? `DELETE FROM employees WHERE id = ANY($1::text[]) AND data->>'deployment_project_id'=$2
+      const result = await pool.query(scoped || rejectedOnly
+        ? `DELETE FROM employees WHERE id = ANY($1::text[]) AND ($2::text IS NULL OR data->>'deployment_project_id'=$2)
             AND data->>'status'='Rejected' AND canonical_status='REJECTED' RETURNING id`
         : 'DELETE FROM employees WHERE id = ANY($1::text[]) RETURNING id',
-        scoped ? [employeeIds, project] : [employeeIds]);
+        scoped || rejectedOnly ? [employeeIds, project || null] : [employeeIds]);
       removedIds = result.rows.map(e=>e.id);
     } else {
       const db = readLocalDb();
-      removedIds = db.employees.filter(e => employeeIds.includes(e.id) && (!scoped ||
-        (e.deployment_project_id === project && e.status === 'Rejected' && (!e.canonicalStatus || e.canonicalStatus === 'REJECTED')))).map(e=>e.id);
+      removedIds = db.employees.filter(e => employeeIds.includes(e.id) && ((!scoped && !rejectedOnly) ||
+        ((!scoped || e.deployment_project_id === project) && e.status === 'Rejected' && (!e.canonicalStatus || e.canonicalStatus === 'REJECTED')))).map(e=>e.id);
       if (removedIds.length) {
         const photosDb = readPhotosDb();
         removedIds.forEach(id => {delete photosDb[id];});
@@ -5236,12 +5245,31 @@ app.post('/api/employees/bulk-status', authenticateToken, security.requirePermis
     if (scoped && (typeof project!=='string' || !project.trim() || project.length>128 || targetStatus!=='Rejected')) {
       return res.status(400).json({error:'Invalid project update.'});
     }
-    const { ids } = await changeEmployeeStatus({ usePostgres, pool, readLocalDb, writeLocalDb }, {
-      employeeIds, status, projectId: scoped ? project : null, req
+    const { pendingOnly, pendingDepartment, rejectionReason } = req.body;
+    if (Object.hasOwn(req.body, 'pendingOnly') || pendingDepartment !== undefined || rejectionReason !== undefined) {
+      if (pendingOnly !== true || scoped || !['Active', 'Rejected'].includes(targetStatus) ||
+          (pendingDepartment !== undefined && (typeof pendingDepartment !== 'string' ||
+            !pendingDepartment.trim() || pendingDepartment.length > 512)) ||
+          (targetStatus === 'Rejected'
+            ? typeof rejectionReason !== 'string' || !rejectionReason.trim() || rejectionReason.length > 500
+            : rejectionReason !== undefined)) {
+        return res.status(400).json({ error: 'Invalid onboarding decision or department.' });
+      }
+    }
+    const { ids, notices } = await changeEmployeeStatus({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      employeeIds, status, projectId: scoped ? project : null, req, pendingOnly, pendingDepartment,
+      rejectionReason: rejectionReason?.trim()
     });
+    for (const args of notices) {
+      sendAdminTelegramAlert(...args).catch(() => console.warn('Onboarding alert delivery failed'));
+      sendAdminWhatsAppAlert(...args).catch(() => console.warn('Onboarding alert delivery failed'));
+    }
     const updatedCount = ids.length;
     return res.json({ success: true, count: updatedCount, status: targetStatus, canonicalStatus, message: `Successfully set ${updatedCount} employee(s) to ${targetStatus}.` });
   } catch (e) {
+    if (e.code === 'STALE_INBOX') {
+      return res.status(409).json({ error: 'The pending selection changed. Review the refreshed inbox.' });
+    }
     console.error('Error in bulk status update:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to bulk update status.' });
   }

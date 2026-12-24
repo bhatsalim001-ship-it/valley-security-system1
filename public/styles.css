@@ -10637,3 +10637,42 @@ html[data-vsa-init-route] #view-dashboard {
         }
     }
 }
+
+/* Review controls keep status and the selected scope visible on small screens. */
+#inbox-modal [hidden] { display: none !important; }
+#inbox-modal .inbox-approve-all-banner, #inbox-modal .inbox-filter-row { flex-wrap: wrap; gap: 10px; }
+#inbox-modal .inbox-filter-row select { min-width: 0; max-width: min(100%, 340px); }
+#inbox-modal .inbox-empty { padding: 28px 12px; text-align: center; color: var(--text-secondary); }
+#inbox-feedback:not(:empty) { padding: 10px 0; color: var(--text-primary); }
+#inbox-modal #inbox-pages { margin-bottom: 12px; }
+#inbox-modal tbody .btn { min-height: 36px; padding: 6px 10px; font-size: 13px; gap: 5px; }
+#inbox-modal .btn-inbox-approve, #inbox-modal .btn-approve-all-action { background: #08634e; color: white; border-color: #08634e; }
+#inbox-modal .btn-inbox-delete-log, #inbox-modal .btn-inbox-reject { background: #a02b34; color: white; border-color: #a02b34; }
+#inbox-modal button:disabled { opacity: .65; cursor: wait; }
+@media (max-width: 600px) {
+    #inbox-modal .inbox-tabs-bar { gap: 4px; }
+    #inbox-modal .inbox-tab-nav-btn { padding-inline: 4px; }
+    #inbox-modal .inbox-approve-all-banner { padding: 10px; }
+    #inbox-modal .btn-approve-all-action { width: 100%; justify-content: center; }
+    #inbox-modal tbody .btn { min-height: 44px; }
+}
+@media (max-width: 720px) {
+    #inbox-modal .table-responsive { max-height: none !important; }
+    #inbox-modal :is(table, tbody) { display: block; min-width: 0; width: 100%; }
+    #inbox-modal thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    #inbox-modal tbody tr { display: grid; grid-template-columns: minmax(0, 1fr); padding-block: 10px; }
+    #inbox-modal tbody td[data-label] {
+        display: flex; gap: 8px; justify-content: space-between; align-items: center;
+        padding: 5px 0 !important; white-space: normal; overflow-wrap: anywhere;
+        text-align: right; font-size: 13px; min-width: 0;
+    }
+    #inbox-modal td[data-label]::before { content: attr(data-label); color: var(--text-secondary); text-align: left; }
+    #inbox-modal td[data-label="Actions"]::before { content: none; }
+    #inbox-modal td[data-label="Actions"] > div { flex-wrap: wrap; width: 100%; }
+    #inbox-modal td[data-label="Actions"] button { flex: 1; padding-inline: 7px; justify-content: center; }
+    #inbox-modal #inbox-pending-table-body tr { grid-template-columns: 52px minmax(0, 1fr); }
+    #inbox-modal #inbox-pending-table-body td { grid-column: 1 / -1; }
+    #inbox-modal #inbox-pending-table-body td[data-label="Photo"] { grid-column: 1; grid-row: 1; justify-content: start; }
+    #inbox-modal #inbox-pending-table-body td[data-label="Guard Name"] { grid-column: 2; grid-row: 1; text-align: left; justify-content: start; font-size: 16px; }
+    #inbox-modal #inbox-pending-table-body td:nth-child(-n+2)::before { content: none; }
+}
