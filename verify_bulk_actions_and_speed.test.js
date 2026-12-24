@@ -39,7 +39,7 @@ test('server.js implements POST /api/employees/bulk-delete', () => {
 
 test('server.js implements POST /api/employees/bulk-status', () => {
     assert(serverJs.includes("app.post('/api/employees/bulk-status'"), 'Missing /api/employees/bulk-status endpoint');
-    assert(serverJs.includes("jsonb_set(data::jsonb, '{status}'") || serverJs.includes('emp.status = targetStatus'), 'Missing status update logic in bulk-status');
+    assert(serverJs.split("app.post('/api/employees/bulk-status'")[1].split('\n});')[0].includes('await changeEmployeeStatus('), 'Missing transactional status update in bulk-status');
 });
 
 test('server.js validates employeeIds array in bulk endpoints', () => {

@@ -13,6 +13,7 @@ const sharp = require('sharp');
 const crypto = require('crypto');
 const security = require('./lib/security');
 const migrator = require('./lib/migrator');
+const { changeEmployeeStatus } = require('./lib/statusChanges');
 const employeesLib = require('./lib/employees');
 const templatesLib = require('./lib/templates');
 const cardsLib = require('./lib/cards');
@@ -676,7 +677,12 @@ app.use(cors((req, callback) => {
 app.use(compression({ threshold: 1024, level: 6 }));
 
 // SECURITY: 10mb limit prevents DoS via huge payloads (photos go through dedicated endpoints)
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({
+  limit: '10mb',
+  verify(req, _res, buffer) {
+    req.hasJsonBody = buffer.length > 0;
+  }
+}));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 const DANGEROUS_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -5125,6 +5131,9 @@ app.put('/api/employees/:id', authenticateToken, security.requirePermission('emp
   const updateData = { ...req.body, id:empId };
 
   if (updateData.status !== undefined) {
+    if (typeof updateData.status !== 'string' || !updateData.status.trim()) {
+      return res.status(400).json({ error: 'Invalid employee status.' });
+    }
     const checkSt = employeesLib.normalizeEmployeeStatus(updateData.status);
     if (!checkSt.valid) {
       return res.status(400).json({ error: checkSt.error });
@@ -5343,11 +5352,8 @@ app.post('/api/employees/:id/archive', authenticateToken, security.requirePermis
   const reason = String(req.body?.reason || 'ARCHIVED_BY_ADMIN').trim().slice(0, 300);
   try {
     const empCtx = { usePostgres, pool, readLocalDb, writeLocalDb };
-    const archivedEmp = await employeesLib.archiveEmployeeRecord(empCtx, empId, {
-      reason,
-      actorEmail: req.user?.email || 'system',
-      actorRole: req.user?.canonicalRole || 'ADMIN',
-      req
+    const { archived: archivedEmp } = await changeEmployeeStatus(empCtx, {
+      employeeIds: [empId], status: 'Archived', archive: true, reason, req
     });
     if (!archivedEmp) {
       return res.status(404).json({ error: 'Employee not found.' });
@@ -5466,107 +5472,23 @@ app.post('/api/employees/bulk-status', authenticateToken, security.requirePermis
   const employeeIds = idCheck.ids;
   const { status } = req.body;
 
-  const normSt = employeesLib.normalizeEmployeeStatus(status);
-  if (!status || !normSt.valid) {
-    return res.status(400).json({ error: `Invalid target status: ${status || 'empty'}` });
+  if (typeof status !== 'string' || !status.trim()) {
+    return res.status(400).json({ error: 'Invalid target status.' });
   }
+  const normSt = employeesLib.normalizeEmployeeStatus(status);
+  if (!normSt.valid) return res.status(400).json({ error: normSt.error });
   const targetStatus = normSt.status;
   const canonicalStatus = normSt.canonicalStatus;
-  const isArchived = Boolean(normSt.isArchived);
-  const actorEmail = req.user?.email || 'system';
-
   try {
-    let updatedCount = 0;
     const scoped=Object.hasOwn(req.body,'pendingProjectId');
     const project=req.body.pendingProjectId;
     if (scoped && (typeof project!=='string' || !project.trim() || project.length>128 || targetStatus!=='Rejected')) {
       return res.status(400).json({error:'Invalid project update.'});
     }
-    if (usePostgres && pool) {
-      const prevRes = await pool.query(
-        'SELECT id, COALESCE(status, data->>\'status\') AS prev_status FROM employees WHERE id = ANY($1::text[])',
-        [employeeIds]
-      );
-      const updRes = await pool.query(
-        `UPDATE employees
-         SET data = data || jsonb_strip_nulls(jsonb_build_object(
-               'status', $1::text,
-               'canonicalStatus', $2::text,
-               'verificationStatus', CASE $2::text WHEN 'ACTIVE' THEN 'VERIFIED' WHEN 'REJECTED' THEN 'REJECTED' ELSE 'PENDING' END,
-               'isArchived', $3::boolean,
-               'archivedAt', CASE WHEN $3::boolean THEN to_jsonb(to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) ELSE NULL END
-             )),
-             status = $1::text,
-             canonical_status = $2::text,
-             verification_status = CASE $2::text WHEN 'ACTIVE' THEN 'VERIFIED' WHEN 'REJECTED' THEN 'REJECTED' ELSE 'PENDING' END,
-             is_archived = $3::boolean,
-             archived_at = CASE WHEN $3::boolean THEN COALESCE(archived_at, NOW()) ELSE archived_at END,
-             updated_by = $4::text,
-             record_version = COALESCE(record_version, 1) + 1,
-             updated_at = NOW()
-         WHERE id = ANY($5::text[]) AND ($6::text IS NULL OR
-            (data->>'deployment_project_id'=$6 AND data->>'status'='Pending')) RETURNING id`,
-        [targetStatus, canonicalStatus, isArchived, actorEmail, employeeIds, scoped ? project : null]
-      );
-      updatedCount = updRes.rowCount || 0;
-      if (canonicalStatus === 'ACTIVE' && !isArchived) {
-        await cardsLib.activatePendingCardsForEmployees({ usePostgres, pool, readLocalDb, writeLocalDb }, employeeIds);
-      }
-      for (const r of prevRes.rows) {
-        if (!updRes.rows.some(row=>row.id===r.id)) continue;
-        await pool.query(
-          `INSERT INTO employee_status_history (
-             employee_id, from_status, to_status, canonical_status, reason, changed_by, metadata
-           ) VALUES ($1, $2, $3, $4, 'BULK_STATUS_UPDATE', $5, $6::jsonb)`,
-          [r.id, r.prev_status || null, targetStatus, canonicalStatus, actorEmail, JSON.stringify({ isArchived })]
-        );
-      }
-    } else {
-      const db = readLocalDb();
-      if (!Array.isArray(db.employee_status_history)) db.employee_status_history = [];
-      const nowIso = new Date().toISOString();
-      (db.employees || []).forEach(emp => {
-        if (employeeIds.includes(emp.id) && (!scoped || (emp.deployment_project_id===project && emp.status==='Pending'))) {
-          const prevStatus = emp.status || null;
-          const prevCanonical = emp.canonicalStatus || (prevStatus ? (employeesLib.normalizeEmployeeStatus(prevStatus).canonicalStatus || '') : '');
-          emp.status = targetStatus;
-          emp.canonicalStatus = canonicalStatus;
-          emp.verificationStatus = canonicalStatus === 'ACTIVE' ? 'VERIFIED' : canonicalStatus === 'REJECTED' ? 'REJECTED' : 'PENDING';
-          if (isArchived) {
-            emp.isArchived = true;
-            emp.archivedAt = emp.archivedAt || nowIso;
-          } else {
-            emp.isArchived = false;
-          }
-          emp.updatedAt = nowIso;
-          db.employee_status_history.unshift({
-            id: (db.employee_status_history[0]?.id || 0) + 1,
-            employeeId: emp.id,
-            fromStatus: prevStatus,
-            toStatus: targetStatus,
-            canonicalStatus,
-            reason: 'BULK_STATUS_UPDATE',
-            changedBy: actorEmail,
-            changedAt: nowIso
-          });
-          updatedCount++;
-        }
-      });
-      if (canonicalStatus === 'ACTIVE' && !isArchived) {
-        await cardsLib.activatePendingCardsForEmployees({ usePostgres, pool, readLocalDb, writeLocalDb }, employeeIds, { dbRef: db });
-      }
-      writeLocalDb(db);
-    }
-    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
-      actorEmail,
-      actorRole: req.user?.canonicalRole || 'ADMIN',
-      action: 'EMPLOYEE_BULK_STATUS',
-      targetType: 'employee',
-      targetId: targetStatus,
-      details: `Bulk updated ${updatedCount} employee(s) to status '${targetStatus}'.`,
-      metadata: { targetStatus, canonicalStatus, count: updatedCount, employeeIds: employeeIds.slice(0, 50) },
-      req
+    const { ids } = await changeEmployeeStatus({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      employeeIds, status, projectId: scoped ? project : null, req
     });
+    const updatedCount = ids.length;
     return res.json({ success: true, count: updatedCount, status: targetStatus, canonicalStatus, message: `Successfully set ${updatedCount} employee(s) to ${targetStatus}.` });
   } catch (e) {
     console.error('Error in bulk status update:', e);
@@ -7445,103 +7367,24 @@ app.post('/api/deployment-projects/:id/bulk-approve', authenticateToken, securit
       return res.status(404).json({ error: 'Deployment project not found.' });
     }
 
-    const { employeeIds } = req.body || {};
-    const specificIds = Array.isArray(employeeIds) && employeeIds.length > 0 ? employeeIds : null;
-
-    let approvedCount = 0;
-    const approvedIds = [];
-
-    const empCtx = { usePostgres, pool, readLocalDb, writeLocalDb };
-    const actorEmail = req.user?.email || 'system';
-    const actorRole = req.user?.canonicalRole || 'ADMIN';
-
-    if (usePostgres && pool) {
-      let query = `
-        SELECT id, data FROM employees 
-        WHERE (data->>'deployment_project_id') = $1 
-          AND (data->>'status') = 'Pending'
-      `;
-      const params = [project.id];
-      if (specificIds) {
-        query += ` AND id = ANY($2::text[])`;
-        params.push(specificIds);
-      }
-
-      const pendingRes = await pool.query(query, params);
-      for (const row of pendingRes.rows) {
-        const prevData = typeof row.data === 'string' ? JSON.parse(row.data) : row.data;
-        const empData = employeesLib.normalizeEmployeePayload({
-          status: 'Active',
-          verificationStatus: 'VERIFIED',
-          isArchived: false,
-          approvedAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
-        }, prevData);
-
-        await pool.query('UPDATE employees SET data = $1, updated_at = NOW() WHERE id = $2', [JSON.stringify(empData), row.id]);
-        await employeesLib.persistEmployeeNormalizedData(empCtx, empData, {
-          previousEmp: prevData,
-          action: 'UPDATE',
-          actorEmail,
-          actorRole,
-          sourceEndpoint: 'POST /api/deployment-projects/:id/bulk-approve',
-          reason: 'DEPLOYMENT_BULK_APPROVED'
-        });
-        await cardsLib.activatePendingCardsForEmployees(empCtx, row.id);
-        approvedCount++;
-        approvedIds.push(row.id);
-
-        await recordNotification('EMPLOYEE_APPROVED', row.id, empData.name, empData.department, `Deployment guard ${empData.name} (${row.id}) approved for project ${project.name}.`);
-      }
-    } else {
-      const db = readLocalDb();
-      const emps = db.employees || [];
-      const approvedTransitions = [];
-      emps.forEach((emp, idx) => {
-        const isProjectMatch = emp.deployment_project_id === project.id || (emp.data && emp.data.deployment_project_id === project.id);
-        if (isProjectMatch && emp.status === 'Pending') {
-          if (!specificIds || specificIds.includes(emp.id)) {
-            const prevEmp = { ...emp };
-            const updated = employeesLib.normalizeEmployeePayload({
-              status: 'Active',
-              verificationStatus: 'VERIFIED',
-              isArchived: false,
-              approvedAt: new Date().toISOString(),
-              updatedAt: new Date().toISOString()
-            }, prevEmp);
-            emps[idx] = updated;
-            approvedTransitions.push({ prevEmp, updated });
-            approvedCount++;
-            approvedIds.push(updated.id);
-          }
-        }
-      });
-      if (approvedIds.length > 0) {
-        await cardsLib.activatePendingCardsForEmployees(empCtx, approvedIds, { dbRef: db });
-      }
-      writeLocalDb(db);
-      for (const item of approvedTransitions) {
-        await employeesLib.persistEmployeeNormalizedData(empCtx, item.updated, {
-          previousEmp: item.prevEmp,
-          action: 'UPDATE',
-          actorEmail,
-          actorRole,
-          sourceEndpoint: 'POST /api/deployment-projects/:id/bulk-approve',
-          reason: 'DEPLOYMENT_BULK_APPROVED'
-        });
-      }
+    if (!req.hasJsonBody || !isPlainObject(req.body) || Object.keys(req.body).some(key => key !== 'employeeIds')) {
+      return res.status(400).json({ error: 'Expected an employee selection or an empty project approval object.' });
     }
-
-    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
-      actorEmail: req.user?.email || 'system',
-      actorRole: req.user?.canonicalRole || 'ADMIN',
-      action: 'DEPLOYMENT_BULK_APPROVED',
-      targetType: 'deployment_project',
-      targetId: project.id,
-      details: `Bulk approved ${approvedCount} guard(s) for deployment project '${project.name}'.`,
-      metadata: { approvedCount, approvedIds: approvedIds.slice(0, 50) },
-      req
-    });
+    let employeeIds = null;
+    if (Object.hasOwn(req.body, 'employeeIds')) {
+      const selection = validateStringIdArray(req.body.employeeIds);
+      if (!selection.valid) return res.status(400).json({ error: selection.error });
+      employeeIds = selection.ids;
+    }
+    const { ids: approvedIds, notices } = await changeEmployeeStatus({
+      usePostgres, pool, readLocalDb, writeLocalDb
+    }, { employeeIds, projectId: project.id, projectName: project.name, status: 'Active', req });
+    const approvedCount = approvedIds.length;
+    // External delivery only after the database commit succeeds.
+    for (const args of notices) {
+      sendAdminTelegramAlert(...args).catch(() => console.warn('Telegram approval alert failed'));
+      sendAdminWhatsAppAlert(...args).catch(() => console.warn('WhatsApp approval alert failed'));
+    }
 
     return res.json({
       success: true,

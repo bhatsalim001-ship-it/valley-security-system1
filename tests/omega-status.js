@@ -77,6 +77,7 @@ async function run() {
       await send(approve, { employeeIds }, 400);
     }
     await send(approve, { employeeId: a }, 400);
+    await send(approve, undefined, 400);
     for (const status of [' ', ['Active'], null, {}]) {
       await send(bulk, { employeeIds: [a], status }, 400);
       await send('employees/' + a, { status }, 400, staff, 'PUT');
@@ -122,6 +123,7 @@ async function run() {
     const active = state(after, a);
     assert.equal(active.verification, 'VERIFIED');
     assert.equal(active.card, 'ACTIVE');
+    assert.equal(+active.notices, +state(before, a).notices + 1);
     for (const key of ['audit', 'history']) assert.equal(+active[key], +state(before, a)[key] + 1);
     console.log('PASS overlapping project approvals count exactly one transition and exclude other sites');
 
