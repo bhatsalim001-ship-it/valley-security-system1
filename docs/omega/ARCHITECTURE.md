@@ -16,3 +16,12 @@ A restart can interrupt a job. Check persisted status and artifacts before retry
 No separate cron worker was found in the web entry point. Browser offline behavior
 uses public/sw.js. Gemini processing, Google sign-in, Telegram and CallMeBot delivery
 need separate provider validation. Never send synthetic checks to live recipients.
+
+## Employee reports
+
+lib/employeeReports.js reads a fresh JSON snapshot or a projected PostgreSQL
+query for each request. Reports no longer need the card selector cache.
+A preview page contains at most 100 rows, ordered by employee ID. CSV uses
+the same column and filter definitions without a page limit. Only successful
+nonempty exports produce an audit record. Local audit writes share the
+single-writer queue. A failed audit prevents the file response.

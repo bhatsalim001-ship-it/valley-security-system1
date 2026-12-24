@@ -17,7 +17,7 @@ created controls. They measure declarations, not usability or test coverage.
 | Deployments | Project editor, invitations, candidates, approval | deployment projects, deployment UI |
 | Employee registration | Profile fields, documents, duplicate checks, portrait editor | phase 3 and phase 9 |
 | ID cards and templates | Selection, layouts, design versions, export, renew, print | phase 4, phase 6, print-sides |
-| Employee record and reports | Record selection, previews and report tables | omega4-layout plus manual journey review pending |
+| Employee record and reports | Record selection, previews and report tables | omega-reports, omega4-workflows, omega4-record-print and omega4-layout |
 | Settings | Configuration, accounts, roles, audit trail and job viewer | phase 8 and security |
 
 The Google verification file is a static ownership artifact. See ROUTE_INVENTORY.md

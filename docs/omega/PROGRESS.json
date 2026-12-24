@@ -3,9 +3,9 @@
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
   "current_phase": "19",
-  "current_task": "OMEGA-027",
-  "last_verified_commit": "55f8e3f082606d94e3da8a22f040b5cdba31358a",
-  "last_updated_utc": "2026-12-24T17:58:24Z",
+  "current_task": "OMEGA-028",
+  "last_verified_commit": "8ae6fe5918cb161e26fe8f08c517574ec5dc1528",
+  "last_updated_utc": "2026-12-24T18:03:20Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -32,10 +32,11 @@
     "OMEGA-023",
     "OMEGA-024",
     "OMEGA-025",
-    "OMEGA-026"
+    "OMEGA-026",
+    "OMEGA-027"
   ],
   "in_progress_tasks": [
-    "OMEGA-027"
+    "OMEGA-028"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -91,7 +92,8 @@
     "OMEGA-023 Require a complete public offline bundle before worker activation",
     "OMEGA-024 Use the staff session for recent employee portraits on the dashboard",
     "OMEGA-025 Recover dashboard metrics and open matching directory results",
-    "OMEGA-026 Match staff actions and pending review to eligible records"
+    "OMEGA-026 Match staff actions and pending review to eligible records",
+    "OMEGA-027 Generate permission-checked employee reports from current data"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -103,5 +105,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Repair the blank dashboard CSV and stale reports. Verify fresh server data, permission checks, department scope, safe CSV quoting, error recovery and both stores."
+  "next_action": "Handle failed directory requests without displaying previous results under new filters. Test retries, delayed responses, cached records, pagination and selections."
 }

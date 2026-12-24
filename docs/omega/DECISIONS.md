@@ -16,3 +16,12 @@ shows zero records and an undefined active percentage. The default directory
 still omits pending and rejected records. All statuses is an explicit selection
 for the total, full list and grouped breakdowns. Reserved labels with no exact
 directory equivalent are informational. Browser Back returns to the dashboard.
+
+## OMEGA-027 · Employee reports
+
+The dashboard exports all staff. The report form exports all current matches
+for its selected filters, even from a later preview page. Inactive / Suspended
+includes those two statuses only. Previously the filter included every
+non-active record, including pending applicants. A fresh download can differ
+from an earlier preview after another operator's changes. A 204 response
+indicates no matching records. No empty or placeholder file is created.

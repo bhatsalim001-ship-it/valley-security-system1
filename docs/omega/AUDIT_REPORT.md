@@ -23,6 +23,9 @@ previously displayed a zero gauge during outages and opened only three of five
 records from the total card. Recovery, keyboard drill-down and exact all-status
 navigation now have dedicated Chromium coverage (OMEGA-025).
 
-Outstanding risks include role-specific quick actions, remaining module reviews,
+OMEGA-026 verified staff actions across five roles. OMEGA-027 replaced exports
+of stale or blank DOM tables with scoped, masked, audited CSV downloads.
+
+Outstanding risks include report load at production scale, remaining module reviews,
 multi-worker staging, manual accessibility, physical printing, external providers,
 deployment and backup rehearsal. Release remains on hold.

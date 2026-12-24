@@ -59,3 +59,13 @@ can still inspect the inbox and employee profiles. Recent and directory PNG
 shortcuts require cards:generate and a freshly fetched active, unarchived
 record with the expected ID. UI visibility supplements server checks.
 Independent validation of other issuance, print and export paths remains open.
+
+## OMEGA-027 · Reports
+
+Preview requires employees:read and download requires employees:export.
+All report phones stay masked. Category is shown only to roles with
+employees:read_sensitive. Server-side column projection excludes credentials,
+photos and documents. CSV cells are quoted and spreadsheet formula prefixes
+are neutralized. Audit metadata contains the report type, filter presence
+and row count, without cell contents. Repeated, unknown or invalid filters
+are rejected. The endpoints inherit private, no-store response headers.

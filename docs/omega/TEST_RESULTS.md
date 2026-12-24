@@ -234,3 +234,23 @@ for each of the five roles. The operator downloaded an active fixture PNG
 and the same shortcut refused a new download after suspension. Build,
 lint, security, phases 3 and 8, omega-status, omega-dashboard, omega-directory,
 omega-inbox and omega-browser-print also passed on the local test store.
+
+## OMEGA-027 · Employee preview and CSV
+
+Run tests/omega-reports.js with Playwright and CHROME_PATH using the safe
+runner, or with a new empty loopback test database per the isolation rules.
+JSON and PostgreSQL 17.12 passed with 103 synthetic records across two pages.
+Verified 401/403, malformed and repeated filters, scoped status and department,
+mobile and category masking, private responses, neutralized spreadsheet cells,
+quoted values, audit count, empty 204, 503 recovery, all rows on first use,
+a record changed after preview and no unfiltered employee selector request.
+The original browser workflow also checked CSV filenames and exact bytes.
+Build, lint, main suite, security, audit, print, phases 2–11 and 27 remaining
+root verification scripts passed in a single 43-command run. The inventory
+check now counts 688 static controls. No schema changes.
+
+After final wording and export control changes, repeated build, lint,
+reports on both stores, CSV workflows, dashboard, all five roles, keyboard
+interactions, 200% and 400% zoom, record PDF and session tests. All passed.
+The 345-case sweep again had no measured overflows, broken images, captured
+errors or violations of the ten selected rules at the sampled desktop width.

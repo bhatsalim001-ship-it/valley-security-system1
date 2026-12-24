@@ -1,6 +1,6 @@
 # HTTP surface
 
-105 Express declarations from server.js. Lists the declared permission or entry flow.
+107 Express declarations from server.js. Lists the declared permission or entry flow.
 See SECURITY_REVIEW for roles. Handler checks, project scope, feature flags, rate limits,
 origin policy and site lock still apply. Static assets use protectHtmlPages and express.static.
 The fallback is Express 404. See FEATURE_INVENTORY for HTML screens and hash navigation.
@@ -44,6 +44,8 @@ The fallback is Express 404. See FEATURE_INVENTORY for HTML screens and hash nav
 | GET | `/api/employees/:id/signature` | employees:read_sensitive or cards:print |
 | GET | `/api/employees/summary-metrics` | employees:read |
 | GET | `/api/analytics/overview` | analytics:read |
+| GET | `/api/reports/employees` | employees:read, masked preview |
+| GET | `/api/reports/employees/export` | employees:export, audited CSV |
 | GET | `/api/employees/:id/profile` | employees:read |
 | GET | `/api/document-categories` | documents:read |
 | GET | `/api/employees/:id/documents` | documents:read |
