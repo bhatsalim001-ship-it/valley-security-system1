@@ -11,6 +11,12 @@ const pdfGenerator = require('./pdfGenerator');
 const templatesLib = require('../lib/templates');
 const employeesLib = require('../lib/employees');
 
+const activeJobs = new Set();
+
+async function drainJobs() {
+  while (activeJobs.size) await Promise.allSettled([...activeJobs]);
+}
+
 function resolveArtifactsDir() {
   if (process.env.VSA_BULK_ARTIFACTS_DIR) {
     return path.resolve(process.env.VSA_BULK_ARTIFACTS_DIR);
@@ -332,7 +338,7 @@ async function enqueueBulkCardJob(ctx, {
   });
 
   // Schedule execution cleanly off the request turn so HTTP returns 202 Accepted immediately
-  setImmediate(async () => {
+  const task = new Promise(resolve => setImmediate(resolve)).then(async () => {
     let artifactPath = null;
     try {
       await updateJobRow(ctx, jobId, { status: 'RUNNING', startedAt: new Date().toISOString() });
@@ -453,10 +459,13 @@ async function enqueueBulkCardJob(ctx, {
     }
   });
 
+  activeJobs.add(task);
+  task.then(() => activeJobs.delete(task), () => activeJobs.delete(task));
   return initialJob;
 }
 
 module.exports = {
+  drainJobs,
   resolveArtifactsDir,
   formatJobRecord,
   resolveBatchEmployees,

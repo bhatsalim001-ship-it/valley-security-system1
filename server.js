@@ -7396,12 +7396,40 @@ process.on('unhandledRejection', async (reason, promise) => {
   }
 });
 
-// Background Reconnect Service to wake up and restore Postgres connection if it was suspended
+// Finish accepted requests before draining queued work that still needs the database.
+function installShutdown(server) {
+  let stopping = false;
+  async function shutdown() {
+    if (stopping) return;
+    stopping = true;
+    const deadline = setTimeout(() => {
+      console.error('Shutdown deadline exceeded. Review unfinished export jobs.');
+      process.exit(1);
+    }, 30000);
+    try {
+      await new Promise((resolve, reject) => {
+        server.close(error => error ? reject(error) : resolve());
+      });
+      await bulkJobs.drainJobs();
+      if (pool) await pool.end();
+      process.exitCode = 0;
+    } catch {
+      console.error('Shutdown failed while draining requests or export jobs.');
+      process.exitCode = 1;
+    } finally {
+      deadline.unref();
+    }
+  }
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
+}
+
 async function start() {
   await initDatabase();
   await loadSiteEnabledFromDb();
   const host = isolated ? '127.0.0.1' : (process.env.HOST || (production ? '0.0.0.0' : '127.0.0.1'));
-  app.listen(PORT,host,()=> console.log('Valley Security ready on port',PORT));
+  const server = app.listen(PORT,host,()=> console.log('Valley Security ready on port',PORT));
+  installShutdown(server);
 }
 start().catch(err => {
   console.error('Startup failed. Check configuration and migration status.', isolated ? err.message : (err.code || ''));
