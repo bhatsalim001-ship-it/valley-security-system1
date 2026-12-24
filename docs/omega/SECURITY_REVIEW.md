@@ -44,3 +44,10 @@ session is outside this matrix.
 - Sessions use signed cookies and server-side account state. Logout invalidates the account's sessions. Passwords use bcrypt. Review account provisioning, session expiry, same-origin enforcement and proxy configuration on isolated staging.
 - Registration is pending until staff approval. Credential verification and photo invitations have different purposes. Verify valid, expired, rejected, suspended and revoked states. Never retain signed requests, credential queries, identity files or employee details in public evidence.
 - Keep document and bulk output directories private. Validate backups, offline restore, retention, screening and edge log redaction before live use. Review provider consent and data flows separately. No live probing or provider testing is part of this review.
+
+## OMEGA-016 operational logs
+lib/diagnostics.js maps known failures to fixed categories. The route and process
+error tables no longer store raw exceptions or stacks. Routine registration logs
+retain the notification type only. Staff notifications and audit records are
+separate business data with their own access and retention requirements.
+Existing database logs were not changed. Retention and production log review remain.

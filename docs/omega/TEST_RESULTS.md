@@ -89,3 +89,18 @@ tests/omega-directory.js passed on JSON and PostgreSQL including literal wildcar
 
 ## OMEGA-015
 omega-shutdown.js reproduced immediate SIGTERM exit before the change. After repair the same signal during an 80-employee export produced 10 parseable PDF pages, persisted 80 successes and exited with code zero on JSON and isolated PostgreSQL. Lint, build, phase 6 (29), phase 11 (73) and print checks passed.
+
+## OMEGA-016 and 017
+The 43-command sweep passed 42 commands initially. Phase 14 expected the last of
+two search terms to win. Restored that behavior while keeping repeated pagination
+invalid. npm test then passed 24/24. Directory probes passed both stores and browser.
+Build and lint reran successfully. tests/omega-diagnostics.js checked synthetic
+registration stdout and stderr plus representative error objects. Gemini wiring
+10/10 static checks. No live provider traffic.
+
+Chromium 156.0.8078.79 ran tests/omega4-layout.js over 276 samples (23 screen/theme
+cases × 12 widths). Zero captured errors, broken visible images, root or monitored
+panel overflow and zero violations of the ten selected desktop axe rules. Separate
+tests/omega-home.js initially reproduced brand overlap at 320px. After the fix,
+12 widths passed, including axe WCAG A/AA tags at 320, 390 and 1440 plus keyboard
+skip navigation. Automated scans cannot certify manual screen-reader behavior.

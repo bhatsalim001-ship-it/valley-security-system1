@@ -2,10 +2,10 @@
   "project": "Valley Security System",
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
-  "current_phase": "07",
-  "current_task": "OMEGA-016",
-  "last_verified_commit": "3a9804f56c934c0845eea3cdca7bfc57ae728949",
-  "last_updated_utc": "2026-12-24T09:08:00.912Z",
+  "current_phase": "08",
+  "current_task": "OMEGA-018",
+  "last_verified_commit": "8b7e0aa1fdbb6f9c2bdb11baedfe136822737962",
+  "last_updated_utc": "2026-12-24T09:12:42.735Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -21,10 +21,12 @@
     "OMEGA-012",
     "OMEGA-013",
     "OMEGA-014",
-    "OMEGA-015"
+    "OMEGA-015",
+    "OMEGA-016",
+    "OMEGA-017"
   ],
   "in_progress_tasks": [
-    "OMEGA-016"
+    "OMEGA-018"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -69,7 +71,9 @@
     "OMEGA-012 Reconcile interrupted local intake photo writes",
     "OMEGA-013 Reject stale profile writes and stage audit and duplicate flags",
     "OMEGA-014 Validate directory filters and cursor boundaries",
-    "OMEGA-015 Drain accepted exports and close database connections on shutdown"
+    "OMEGA-015 Drain accepted exports and close database connections on shutdown",
+    "Diagnostic privacy probes",
+    "Home navigation and automated accessibility checks"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -81,5 +85,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Continue OMEGA-016 server diagnostics privacy. Inspect raw alert and error logs and add isolated synthetic sentinel tests. Preserve operational categories."
+  "next_action": "Continue OMEGA-018. Inspect approveAllPending, renderInboxPendingList and\nopenOnboardingPreview in public/app.js. Current handlers include optimistic success\nbefore persistence and a loop of independent PUTs. Extend the status transaction\nwith a pending-only precondition for inbox actions. Preserve rejection reasons,\nfilter scope and permissions. Exercise failure, overlap and success on both stores\nand in Chromium. Then continue through MASTER_PLAN and the remaining review passes."
 }

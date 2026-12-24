@@ -14,3 +14,6 @@
 - OMEGA-013 · Reject stale profile writes and stage audit and duplicate flags
 - OMEGA-014 · Validate directory filters and cursor boundaries
 - OMEGA-015 · Drain accepted exports and close database connections on shutdown
+- OMEGA-014 · Retain last-value handling for repeated searches after regression testing.
+- OMEGA-016 · Replace raw operational errors and registration details with event categories.
+- OMEGA-017 · Allow branding to wrap at narrow widths and add a keyboard skip link.
