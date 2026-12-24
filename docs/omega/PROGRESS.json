@@ -3,9 +3,9 @@
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
   "current_phase": "04",
-  "current_task": "OMEGA-008",
-  "last_verified_commit": "4aa377a4440c02d7e01571a876edc2e774c898d3",
-  "last_updated_utc": "2026-12-24T08:53:29.592Z",
+  "current_task": "OMEGA-009",
+  "last_verified_commit": "bc62247601da4eb17ec9eda9cda43b83a1011adf",
+  "last_updated_utc": "2026-12-24T08:55:06.980Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -13,10 +13,10 @@
     "OMEGA-004",
     "OMEGA-005",
     "OMEGA-006",
-    "OMEGA-007"
+    "OMEGA-007",
+    "OMEGA-008"
   ],
   "in_progress_tasks": [
-    "OMEGA-008",
     "OMEGA-009"
   ],
   "remaining_tasks": [
@@ -56,7 +56,8 @@
     "Role matrix",
     "OMEGA-005 isolated status transactions on JSON and PostgreSQL",
     "OMEGA-006 Match inbox and active expiry counts to actionable records",
-    "OMEGA-007 Preserve registration project context and stage intake writes"
+    "OMEGA-007 Preserve registration project context and stage intake writes",
+    "OMEGA-008 Map static controls and operational dependencies"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -68,5 +69,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Continue OMEGA-008 screen, data and operational inventory then OMEGA-009 A4 geometry."
+  "next_action": "Continue OMEGA-009. Check orientation, crop clearance, mirrored order and physical bounds in services/pdfGenerator.js. Keep production on hold."
 }

@@ -6,3 +6,4 @@
 - OMEGA-005 · Reject ambiguous approval selections. Commit status, history, card activation, notifications and audit together.
 - OMEGA-006 · Match inbox and active expiry counts to actionable records
 - OMEGA-007 · Preserve registration project context and stage intake writes
+- OMEGA-008 · Map static controls and operational dependencies

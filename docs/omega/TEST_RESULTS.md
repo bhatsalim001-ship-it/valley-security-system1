@@ -65,3 +65,6 @@ tests/omega-directory.js passed JSON and disposable PostgreSQL 17.12. Chromium w
 
 ## OMEGA-007
 tests/omega-registration.js passed on JSON and disposable PostgreSQL. Concurrent identical requests returned one success and one conflict. Confirmed one card, selected project, media compensation on JSON and journal failure rollback on PostgreSQL. Chromium delayed 404 test passed after targeting the actual custom alert. Safe runner onboarding portal 66, smart capture 67 and audit 40 passed. Build and lint passed. No cross-process load test or crash simulation.
+
+## OMEGA-008
+Ran scripts/omega-inventory.py then --check. Reproduced 682 controls across eight public HTML files and nine shell sections. Reviewed migration references and deployment gaps. Dynamic control behavior and restore drills are separate validation tasks.

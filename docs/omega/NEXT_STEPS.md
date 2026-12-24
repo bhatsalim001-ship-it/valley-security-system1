@@ -1,1 +1,1 @@
-Continue OMEGA-008 screen, data and operational inventory then OMEGA-009 A4 geometry.
+Continue OMEGA-009. Check orientation, crop clearance, mirrored order and physical bounds in services/pdfGenerator.js. Keep production on hold.
