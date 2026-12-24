@@ -862,7 +862,11 @@ function switchToView(targetView) {
             VSA_STATE._directoryDirty = false;
             renderEmployeeDirectory(VSA_STATE.directoryPagination?.page || 1);
         }
-    } else if ((targetView === 'id-cards' || targetView === 'emp-record' || targetView === 'reports' || targetView === 'templates') && typeof ensureSummarySelectorPool === 'function') {
+    } else if (targetView === 'reports') {
+        populateReportDepartments();
+        clearReportPreview();
+        document.getElementById('report-export-status').textContent = '';
+    } else if ((targetView === 'id-cards' || targetView === 'emp-record' || targetView === 'templates') && typeof ensureSummarySelectorPool === 'function') {
         if (typeof ensureHeavyLibs === 'function') {
             const viewLibs = targetView === 'id-cards'
                 ? ['html2canvas', 'jszip', 'jsbarcode']
@@ -891,7 +895,7 @@ function switchToView(targetView) {
                 if (typeof populateRecEmployeeSelect === 'function') {
                     populateRecEmployeeSelect(document.getElementById('rec-search-employee')?.value || '');
                 }
-            } else if (targetView === 'reports' || targetView === 'templates') {
+            } else if (targetView === 'templates') {
                 if (typeof populateSelectors === 'function') populateSelectors();
             }
         });
@@ -2115,16 +2119,19 @@ function bindDirectoryDelegatedEvents(cardGrid, tbody) {
 
 
 // E. Selectors Populate
-function populateSelectors() {
-    // 2. Report Department filter
-    const repDeptSel = document.getElementById('rep-department');
-    if (repDeptSel) {
-        let repDeptHtml = '<option value="">All Departments</option>';
-        VSA_STATE.departments.forEach(d => {
-            repDeptHtml += `<option value="${d}">${d}</option>`;
-        });
-        repDeptSel.innerHTML = repDeptHtml;
+function populateReportDepartments() {
+    const field = document.getElementById('rep-department');
+    const previous = field.value;
+    const departments = new Set([...VSA_STATE.departments, ...(VSA_STATE.summaryMetrics?.filterOptions?.departments || []), previous]);
+    field.replaceChildren(new Option('All Departments', ''));
+    for (const name of departments) {
+        if (name) field.add(new Option(name, name));
     }
+    field.value = previous;
+}
+
+function populateSelectors() {
+    populateReportDepartments();
 
     // 4. ID Card Employee Select & Filters
     const idFilterDeptSel = document.getElementById('id-filter-department');
@@ -6966,97 +6973,111 @@ function triggerIDCardPrint() {
 /* ==========================================================================
    6. REPORTING SYSTEM
    ========================================================================== */
-function compileOperationalReport(e) {
-    if (e) e.preventDefault();
-
-    const type = document.getElementById('rep-type').value;
-    const deptFilter = document.getElementById('rep-department').value;
-
-    const headersRow = document.getElementById('report-headers');
-    const tbody = document.getElementById('report-tbody');
-
-    headersRow.innerHTML = '';
-    tbody.innerHTML = '';
-
-    let reportHeaders = [];
-    let reportData = [];
-
-    // Filter employees by status and department
-    let dataset = [...VSA_STATE.employees];
-    if (deptFilter) {
-        dataset = dataset.filter(emp => emp.department === deptFilter);
-    }
-
-    if (type === 'master') {
-        reportHeaders = ["S.No", "ID", "Name", "Designation", "Joining Date", "Department", "Mobile Number", "Category", "Status"];
-        dataset.forEach((emp, idx) => {
-            reportData.push([
-                idx + 1, emp.id, emp.name, emp.designation, emp.joiningDate, 
-                emp.department || "-", emp.mobile, emp.category, emp.status
-            ]);
-        });
-    } else if (type === 'active') {
-        reportHeaders = ["S.No", "ID", "Name", "Designation", "Joining Date", "Department", "Mobile"];
-        dataset.filter(emp => emp.status === 'Active').forEach((emp, idx) => {
-            reportData.push([
-                idx + 1, emp.id, emp.name, emp.designation, emp.joiningDate, 
-                emp.department || "-", emp.mobile
-            ]);
-        });
-    } else if (type === 'inactive') {
-        reportHeaders = ["S.No", "ID", "Name", "Designation", "Joining Date", "Mobile", "Status"];
-        dataset.filter(emp => emp.status !== 'Active').forEach((emp, idx) => {
-            reportData.push([
-                idx + 1, emp.id, emp.name, emp.designation, emp.joiningDate, emp.mobile, emp.status
-            ]);
-        });
-    }
-
-    // Render Headers
-    reportHeaders.forEach(h => {
-        headersRow.innerHTML += `<th>${escapeHtml(h)}</th>`;
-    });
-
-    // Render Body Rows
-    if (reportData.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="${reportHeaders.length}" class="text-center placeholder-message">No matching operational records compiled.</td></tr>`;
-        return;
-    }
-
-    reportData.forEach(row => {
-        const tr = document.createElement('tr');
-        row.forEach(val => {
-            tr.innerHTML += `<td>${escapeHtml(val === null || val === undefined ? '' : val)}</td>`;
-        });
-        tbody.appendChild(tr);
+let reportPreviewRequest;
+function currentReportFilters() {
+    return new URLSearchParams({
+        type: document.getElementById('rep-type').value,
+        department: document.getElementById('rep-department').value
     });
 }
 
-function exportReportToCSV() {
-    if (!window.hasClientPerm('employees:export')) return;
-    const table = document.getElementById('report-result-table');
-    const rows = table.querySelectorAll('tr');
-    
-    let csvContent = '';
-    
-    rows.forEach(row => {
-        const cols = row.querySelectorAll('th, td');
-        const rowData = [];
-        cols.forEach(c => {
-            rowData.push(`"${c.textContent.replace(/"/g, '""')}"`);
-        });
-        csvContent += rowData.join(",") + "\r\n";
-    });
+function clearReportPreview() {
+    reportPreviewRequest?.abort();
+    reportPreviewRequest = null;
+    document.getElementById('report-headers').replaceChildren();
+    document.getElementById('report-tbody').replaceChildren();
+    document.getElementById('report-pagination').hidden = true;
+    document.getElementById('report-status').textContent = 'Compile to preview the current filters.';
+}
 
-    // Keep reserved URL characters such as # inside the downloaded data.
-    const csvUrl = URL.createObjectURL(new Blob([csvContent], { type: 'text/csv;charset=utf-8' }));
-    const link = document.createElement("a");
-    link.setAttribute("href", csvUrl);
-    link.setAttribute("download", `VSA_Operational_Report_${new Date().toISOString().substring(0,10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(csvUrl), 1000);
+async function compileOperationalReport(event, page = 1) {
+    event?.preventDefault();
+    clearReportPreview();
+    const request = new AbortController();
+    reportPreviewRequest = request;
+    const timeout = setTimeout(() => request.abort(), 20000);
+    const filters = currentReportFilters();
+    filters.set('page', page);
+    const status = document.getElementById('report-status');
+    status.textContent = 'Loading records…';
+    try {
+        const response = await fetch('/api/reports/employees?' + filters, { cache:'no-store', signal:request.signal });
+        if (!response.ok) throw new Error('Report unavailable');
+        const report = await response.json();
+        if (request !== reportPreviewRequest || leavingStaffPage) return;
+        const headings = document.getElementById('report-headers');
+        const body = document.getElementById('report-tbody');
+        for (const name of report.headers) {
+            const heading = document.createElement('th');
+            heading.scope = 'col';
+            heading.textContent = name;
+            headings.append(heading);
+        }
+        for (const values of report.rows) {
+            const row = body.insertRow();
+            for (const value of values) row.insertCell().textContent = value;
+        }
+        const pages = Math.ceil(report.total / report.pageSize);
+        status.textContent = report.total
+            ? `${report.total} matching record${report.total === 1 ? '' : 's'} · Page ${page} of ${pages}`
+            : 'No matching records.';
+        document.getElementById('report-pagination').hidden = pages <= 1;
+        const prev = document.getElementById('report-prev');
+        const next = document.getElementById('report-next');
+        prev.disabled = page <= 1;
+        next.disabled = page >= pages;
+        prev.onclick = () => compileOperationalReport(null, page - 1);
+        next.onclick = () => compileOperationalReport(null, page + 1);
+        const table = document.querySelector('.reports-table-container');
+        table.scrollTo(0, 0);
+        if (report.rows.length) table.focus({ preventScroll: true });
+    } catch {
+        if (request !== reportPreviewRequest || leavingStaffPage) return;
+        clearReportPreview();
+        status.textContent = 'Could not load these records. Compile the report again.';
+    } finally {
+        clearTimeout(timeout);
+        if (request === reportPreviewRequest) reportPreviewRequest = null;
+    }
+}
+
+async function exportReportToCSV(event) {
+    const button = event.currentTarget;
+    if (button.disabled || !window.hasClientPerm('employees:export')) return;
+    const all = button.id === 'qa-export-csv';
+    const filters = all ? new URLSearchParams({ type:'master' }) : currentReportFilters();
+    const status = document.getElementById(all ? 'dashboard-export-status' : 'report-export-status');
+    const controls = all ? [] : document.querySelectorAll('#report-filter-form select');
+    button.disabled = true;
+    controls.forEach(field => { field.disabled = true; });
+    status.textContent = 'Preparing CSV…';
+    const request = new AbortController();
+    const timeout = setTimeout(() => request.abort(), 60000);
+    try {
+        const response = await fetch('/api/reports/employees/export?' + filters, { cache:'no-store', signal:request.signal });
+        if (response.status === 204) {
+            status.textContent = 'No matching records to export.';
+            return;
+        }
+        if (!response.ok || !response.headers.get('content-type')?.startsWith('text/csv')) throw new Error('Export unavailable');
+        const file = await response.blob();
+        if (leavingStaffPage || !file.size) throw new Error('Empty export');
+        const link = document.createElement('a');
+        const csvUrl = URL.createObjectURL(file);
+        link.href = csvUrl;
+        link.download = `VSA_Operational_Report_${new Date().toISOString().slice(0,10)}.csv`;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(csvUrl), 1000);
+        status.textContent = 'CSV download started.';
+    } catch {
+        if (!leavingStaffPage) status.textContent = 'CSV unavailable. Try the export again.';
+    } finally {
+        clearTimeout(timeout);
+        controls.forEach(field => { field.disabled = false; });
+        button.disabled = false;
+    }
 }
 
 /* ==========================================================================
@@ -7360,9 +7381,7 @@ function setupEventHandlers() {
 
     const qaExport = document.getElementById('qa-export-csv');
     if (qaExport) {
-        qaExport.addEventListener('click', () => {
-            exportReportToCSV();
-        });
+        qaExport.addEventListener('click', exportReportToCSV);
     }
 
     const qaTemplates = document.getElementById('qa-manage-templates');
@@ -7910,6 +7929,10 @@ function setupEventHandlers() {
 
     // F. Reports compiles
     document.getElementById('report-filter-form').addEventListener('submit', compileOperationalReport);
+    document.getElementById('report-filter-form').addEventListener('change', () => {
+        clearReportPreview();
+        document.getElementById('report-export-status').textContent = '';
+    });
     document.getElementById('btn-export-csv').addEventListener('click', exportReportToCSV);
 
     // G. Settings/Backups

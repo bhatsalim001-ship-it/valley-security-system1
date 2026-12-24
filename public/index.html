@@ -81,7 +81,7 @@
     <script defer src="portrait-studio.js?v=1.1"></script>
     <link rel="stylesheet" href="styles.css?v=28.0">
     <link rel="stylesheet" href="/accessibility.css?v=4">
-    <link rel="stylesheet" href="/obsidian.css?v=6" media="screen">
+    <link rel="stylesheet" href="/obsidian.css?v=7" media="screen">
 </head>
 <body class="console">
     <a class="skip" href="#workspace" onclick="event.preventDefault();document.getElementById('workspace').focus()">Skip to main content</a>
@@ -475,8 +475,9 @@
                                     <i data-lucide="user-plus"></i> Register New Guard
                                 </button>
                                 <button class="quick-action-btn" id="qa-export-csv">
-                                    <i data-lucide="download"></i> Export CSV Report
+                                    <i data-lucide="download"></i> Export all staff (CSV)
                                 </button>
+                                <span role="status" id="dashboard-export-status" class="report-feedback"></span>
                                 <button class="quick-action-btn" id="qa-manage-templates">
                                     <i data-lucide="layout"></i> Manage Templates
                                 </button>
@@ -3286,7 +3287,7 @@
                     <div class="section-header">
                         <div>
                             <h1>Operational Analytics & Reports</h1>
-                            <p class="text-muted">Generate comprehensive workforce rosters, deployment summaries, and Excel-compatible audit reports.</p>
+                            <p class="text-muted">Preview staff records by status and department.</p>
                         </div>
                     </div>
 
@@ -3316,10 +3317,12 @@
                                     </div>
                                     <div class="reports-form-group">
                                         <button type="button" class="reports-btn-export" id="btn-export-csv">
-                                            <i data-lucide="file-spreadsheet" style="width: 15px; height: 15px;"></i> Export Excel CSV
+                                            <i data-lucide="file-spreadsheet" style="width: 15px; height: 15px;"></i> Export all matches (CSV)
                                         </button>
                                     </div>
                                 </div>
+                                <p class="report-feedback">Mobile numbers are masked.</p>
+                                <p id="report-export-status" class="report-feedback" role="status"></p>
                             </form>
                         </div>
 
@@ -3330,9 +3333,13 @@
                                     <i data-lucide="table" style="width: 16px; height: 16px; color: var(--brand-primary);"></i>
                                     Compiled Report Preview
                                 </h3>
-                                <span class="badge badge-gold" style="font-size: 11px;">Live Snapshot</span>
+                                <span id="report-status" role="status" class="report-feedback">Compile to preview the current filters.</span>
+                                <div id="report-pagination" hidden>
+                                    <button type="button" class="btn btn-outline" id="report-prev">Previous page</button>
+                                    <button type="button" class="btn btn-outline" id="report-next">Next page</button>
+                                </div>
                             </div>
-                            <div class="table-responsive reports-table-container">
+                            <div class="table-responsive reports-table-container" tabindex="0" role="region" aria-label="Employee report results">
                                 <table class="table" id="report-result-table">
                                     <thead>
                                         <tr id="report-headers">
@@ -4975,6 +4982,6 @@
     <div id="printable-id-bulk" class="hidden"></div>
 
     <!-- Script Entrypoint -->
-    <script defer src="app.js?v=36.0"></script>
+    <script defer src="app.js?v=37.0"></script>
 </body>
 </html>

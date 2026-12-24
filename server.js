@@ -26,6 +26,8 @@ const pdfGenerator = require('./services/pdfGenerator');
 const bulkJobs = require('./services/bulkJobs');
 const documentStorage = require('./services/documentStorage');
 const analyticsLib = require('./lib/analytics');
+const employeeReports = require('./lib/employeeReports');
+const { serializeLocalWrite } = require('./lib/localWrites');
 const { BoundedLruCache } = require('./lib/cache');
 
 // Load environment variables from .env file (skip production DATABASE_URL in test isolation mode)
@@ -3324,6 +3326,38 @@ app.get('/api/analytics/overview', authenticateToken, security.requirePermission
     return res.status(500).json({ error: 'Failed to load analytics overview.' });
   }
 });
+
+// Preview is bounded and masked. An export always rechecks the staff session and reads a new snapshot.
+function staffReport(download) {
+  return async (req, res) => {
+    const filters = employeeReports.parseReportQuery(req.originalUrl, download);
+    if (!filters) return res.status(400).json({ error: 'Invalid report filters.' });
+    try {
+      const ctx = { usePostgres, pool, readLocalDb: readLocalDbSnapshot };
+      const sensitive = security.hasPermission(req.user.canonicalRole, 'employees:read_sensitive');
+      const report = await employeeReports.employeeReport(ctx, filters, download, sensitive);
+      if (!report) return res.status(409).json({ error: 'Results changed. Compile the report again.' });
+      if (!download) return res.json(report);
+      if (!report.total) return res.status(204).end();
+      const csv = employeeReports.reportCsv(report);
+      const audit = () => security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb, strictAudit: true }, {
+        actorEmail: req.user.email, actorRole: req.user.canonicalRole,
+        action: 'EMPLOYEE_REPORT_EXPORTED', targetType: 'employee_report', targetId: filters.type,
+        metadata: { rowCount: report.total, filtered: Boolean(filters.department) }, req
+      });
+      if (usePostgres) await audit();
+      else await serializeLocalWrite(audit);
+      const date = new Date().toISOString().slice(0, 10);
+      res.attachment(`VSA_Operational_Report_${date}.csv`);
+      return res.type('text/csv').send(csv);
+    } catch (err) {
+      console.error('Employee report failed:', diagnostic(err));
+      return res.status(503).json({ error: 'Report temporarily unavailable.' });
+    }
+  };
+}
+app.get('/api/reports/employees', authenticateToken, security.requirePermission('employees:read'), staffReport(false));
+app.get('/api/reports/employees/export', authenticateToken, security.requirePermission('employees:export'), staffReport(true));
 
 // 2B-2. Complete Employee Relational Profile (overview, addresses, assignments, status history, renewals, duplicates, audits, private documents)
 app.get('/api/employees/:id/profile', authenticateToken, security.requirePermission('employees:read'), async (req, res) => {

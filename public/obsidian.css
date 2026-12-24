@@ -330,6 +330,10 @@
 #view-emp-registration .form-row { gap:16px; }
 #view-emp-registration .form-group :is(input,select,textarea) { width:100%; }
 #view-emp-registration .form-group input:is([type=checkbox],[type=radio]) { width:auto; }
+.console .report-feedback { color:var(--os-secondary); font:500 13px/1.5 var(--os-font); overflow-wrap:anywhere; }
+.console .report-feedback:empty, #report-pagination[hidden] { display:none; }
+#report-pagination { display:flex; flex-wrap:wrap; gap:8px; }
+#report-pagination .btn { min-height:44px; }
 #view-reports .reports-form-row { gap:16px; align-items:end; }
 #view-reports .reports-form-group { min-width:0; }
 #view-reports :is(.reports-select,.reports-btn-compile,.reports-btn-export) { min-height:44px; width:100%; }

@@ -25,6 +25,7 @@ async function checkReports(page,fixture) {
     await page.selectOption('#rep-type',type);
     await page.selectOption('#rep-department',department);
     await page.click('.reports-btn-compile');
+    await page.locator('#report-status').filter({hasText:'matching record'}).waitFor();
     const rows=await page.locator('#report-result-table tr').evaluateAll(rows=>
       rows.map(row=>Array.from(row.cells,cell=>cell.textContent)));
     assert.deepEqual(rows.slice(1).map(row=>row[1]).sort(),selected.map(i=>employees[i].id));
