@@ -338,7 +338,9 @@ async function loginInBrowser(page, baseUrl, { email, password, hashView = 'dash
     path: '/'
   });
   await page.goto(`${baseUrl}/#${hashView}`, { waitSelector: '#view-viewport' });
-  await page.waitForFunction(`document.getElementById('stat-total-employees')?.textContent?.trim() !== '0'`, { timeoutMs: 12000 });
+  // The initial placeholder is not a loaded record count. Empty accounts are valid.
+  await page.waitForFunction(`document.getElementById('view-dashboard')?.dataset.state === 'ready' &&
+    VSA_STATE._initialFetchDone`, { timeoutMs: 12000 });
   return { user: data.user, cookie: `auth_token=${m[1]}` };
 }
 

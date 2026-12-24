@@ -17,7 +17,7 @@ async function run() {
     assert.equal(response.status(), 200);
     await page.evaluate(() => document.fonts.ready);
     await page.evaluate(require('axe-core').source);
-    for (const width of [320, 360, 375, 390, 430, 480, 768, 1024, 1280, 1440, 1920, 2560]) {
+    for (const width of [320, 360, 375, 390, 412, 430, 480, 768, 820, 1024, 1280, 1366, 1440, 1920, 2560]) {
       await page.setViewportSize({ width, height: 900 });
       const issues = await page.evaluate(async () => {
         const problems = [];
@@ -39,7 +39,7 @@ async function run() {
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.activeElement.id === 'main');
     assert.deepEqual(failures, []);
-    console.log('PASS public home, 12 widths, Chromium layout and three axe scans');
+    console.log('PASS public home, 15 widths, Chromium layout and three axe scans');
   } finally {
     await browser?.close();
     await f.stop();

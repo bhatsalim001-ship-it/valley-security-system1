@@ -471,6 +471,7 @@ let sessionChannel;
 function leaveStaffPage(reason) {
     if (leavingStaffPage) return;
     leavingStaffPage = true;
+    dashboardRequest?.abort();
     clearStaffStorage();
     document.body.inert = true;
     document.body.style.visibility = 'hidden';
@@ -1132,49 +1133,21 @@ async function fetchData() {
         let initialPageRows = null;
         const activeView = (window.location.hash || '#dashboard').slice(1).split('?')[0] || 'dashboard';
         const shouldFetchDirPage = activeView === 'employees';
+        const preloadDefaultPage = shouldFetchDirPage && !VSA_STATE._initialFetchDone;
 
         try {
             const pageLimit = VSA_STATE.directoryPagination?.limit || 50;
             const pageNum = VSA_STATE.directoryPagination?.page || 1;
-            const [analyticsRes, pageRes, classRes, templatesRes] = await Promise.all([
-                fetch('/api/analytics/overview'),
-                shouldFetchDirPage
+            const [, pageRes, classRes, templatesRes] = await Promise.all([
+                refreshDashboardAnalytics(),
+                preloadDefaultPage
                     ? fetch(`/api/employees?page=${pageNum}&limit=${pageLimit}&excludePending=true&fields=summary`)
                     : Promise.resolve(null),
-                fetch('/api/classifications'),
+                fetch('/api/classifications').catch(() => null),
                 fetch('/api/templates').catch(() => null)
             ]);
 
-            if (analyticsRes.status === 401 || (pageRes && pageRes.status === 401)) {
-                return;
-            }
-
-            if (analyticsRes.ok) {
-                const overview = await analyticsRes.json();
-                VSA_STATE.analyticsOverview = overview;
-                VSA_STATE.summaryMetrics = {
-                    ...(overview.kpis || {}),
-                    departmentBreakdown: overview.breakdowns?.department || [],
-                    statusBreakdown: overview.breakdowns?.status || [],
-                    cardsSummary: overview.cards || null,
-                    documentsSummary: overview.documents || null,
-                    bulkJobsSummary: overview.bulkJobs || null,
-                    recentEmployees: overview.recentEmployees || [],
-                    alerts: overview.alerts || [],
-                    filterOptions: overview.filterOptions || {}
-                };
-            }
-
-            const dupCount = Number(
-                VSA_STATE.analyticsOverview?.kpis?.duplicateFlagsOpen
-                ?? VSA_STATE.summaryMetrics?.duplicateFlagsOpen
-                ?? 0
-            );
-            const dupBadge = document.getElementById('dup-queue-badge');
-            if (dupBadge && (VSA_STATE.analyticsOverview || VSA_STATE.summaryMetrics)) {
-                dupBadge.textContent = String(dupCount);
-                dupBadge.className = dupCount > 0 ? 'badge badge-pending' : 'badge badge-active';
-            }
+            if (leavingStaffPage) return;
 
             if (pageRes && pageRes.ok) {
                 const paged = await pageRes.json();
@@ -1190,7 +1163,7 @@ async function fetchData() {
                 };
             }
 
-            if (classRes.ok) {
+            if (classRes?.ok) {
                 classifications = await classRes.json();
             }
             VSA_STATE.templates = (templatesRes && templatesRes.ok) ? await templatesRes.json() : [];
@@ -1223,10 +1196,8 @@ async function fetchData() {
         VSA_STATE.designations = classifications.designations || VSA_STATE.summaryMetrics?.filterOptions?.designations || [];
         VSA_STATE.manpowerTypes = classifications.manpowerTypes || [];
 
-        // Paint critical KPIs, selectors, and templates immediately; defer directory rendering until tab is active
-        renderDashboard();
         populateSelectors();
-        if (shouldFetchDirPage && typeof renderEmployeeDirectory === 'function') {
+        if (!document.getElementById('view-employees')?.classList.contains('hidden') && typeof renderEmployeeDirectory === 'function') {
             VSA_STATE._directoryDirty = false;
             renderEmployeeDirectory(VSA_STATE.directoryPagination?.page || 1, { usePreloadedPage: Array.isArray(initialPageRows) });
         }
@@ -1294,36 +1265,92 @@ async function fetchData() {
 // A. Dashboard Rendering (Backed strictly by server SQL /api/analytics/overview & summary-metrics — zero client-cache estimates)
 let _dashboardDimTabsBound = false;
 
+let dashboardRequest;
+const dashboardMetrics = {
+    kpis: ['totalEmployees', 'activeEmployees', 'pendingEmployees', 'inactiveEmployees', 'suspendedEmployees',
+        'activeRate', 'expiredOrExpiring', 'duplicateFlagsOpen'],
+    cards: ['activeCards', 'expiringSoonCards', 'expiredCards', 'revokedCards', 'replacedCards',
+        'verificationsLast30d', 'verificationsTotal', 'renewalsTotal'],
+    documents: ['verified', 'pendingReview', 'uploaded', 'rejected', 'expired', 'missing', 'totalCurrent', 'totalVersions'],
+    bulkJobs: ['totalJobs', 'totalCardsRendered', 'totalCardFailures']
+};
+
+function validDashboardOverview(data) {
+    const count = n => Number.isSafeInteger(n) && n >= 0;
+    return Object.entries(dashboardMetrics).every(([section, keys]) =>
+        keys.every(key => count(data?.[section]?.[key]))) &&
+        data.kpis.activeRate <= 100 && data.kpis.activeEmployees <= data.kpis.totalEmployees &&
+        ['department','designation','district','state','location','status'].every(dim => {
+            const rows = data.breakdowns?.[dim];
+            return Array.isArray(rows) && rows.every(row => typeof row?.name === 'string' && count(row.count));
+        }) &&
+        Array.isArray(data.recentEmployees) && data.recentEmployees.every(row => row?.id) &&
+        Array.isArray(data.alerts) && data.alerts.every(row => row?.title);
+}
+
+function setDashboardState(state, message) {
+    const view = document.getElementById('view-dashboard');
+    view.dataset.state = state;
+    document.getElementById('dashboard-status').textContent = message;
+    const refresh = document.getElementById('dashboard-refresh');
+    refresh.disabled = state === 'loading';
+    refresh.textContent = state === 'error' ? 'Try again' : 'Refresh';
+}
+
 async function refreshDashboardAnalytics() {
+    if (leavingStaffPage) return;
+    dashboardRequest?.abort();
+    const request = new AbortController();
+    dashboardRequest = request;
+    const timeout = setTimeout(() => request.abort(), 15000);
+    const badge = document.getElementById('dup-queue-badge');
+    setDashboardState('loading', VSA_STATE.analyticsOverview ? 'Refreshing dashboard…' : 'Loading dashboard…');
     try {
-        const res = await fetch('/api/analytics/overview');
-        if (res.status === 401) {
-            return;
+        const res = await fetch('/api/analytics/overview', { cache: 'no-store', signal: request.signal });
+        if (!res.ok) throw new Error('Dashboard unavailable');
+        const overview = await res.json();
+        if (leavingStaffPage || dashboardRequest !== request) return;
+        if (!validDashboardOverview(overview)) throw new Error('Incomplete dashboard');
+        VSA_STATE.analyticsOverview = overview;
+        VSA_STATE.summaryMetrics = {
+            ...overview.kpis,
+            departmentBreakdown: overview.breakdowns.department,
+            statusBreakdown: overview.breakdowns.status,
+            cardsSummary: overview.cards,
+            documentsSummary: overview.documents,
+            bulkJobsSummary: overview.bulkJobs,
+            recentEmployees: overview.recentEmployees,
+            alerts: overview.alerts,
+            filterOptions: overview.filterOptions || {}
+        };
+        if (badge) {
+            const count = overview.kpis.duplicateFlagsOpen;
+            badge.textContent = String(count);
+            badge.className = count > 0 ? 'badge badge-pending' : 'badge badge-active';
         }
-        if (res.ok) {
-            const overview = await res.json();
-            VSA_STATE.analyticsOverview = overview;
-            VSA_STATE.summaryMetrics = {
-                ...(overview.kpis || {}),
-                departmentBreakdown: overview.breakdowns?.department || [],
-                statusBreakdown: overview.breakdowns?.status || [],
-                cardsSummary: overview.cards || null,
-                documentsSummary: overview.documents || null,
-                bulkJobsSummary: overview.bulkJobs || null,
-                recentEmployees: overview.recentEmployees || [],
-                alerts: overview.alerts || [],
-                filterOptions: overview.filterOptions || {}
-            };
-            const dupBadge = document.getElementById('dup-queue-badge');
-            if (dupBadge) {
-                const cnt = Number(overview.kpis?.duplicateFlagsOpen || 0);
-                dupBadge.textContent = String(cnt);
-                dupBadge.className = cnt > 0 ? 'badge badge-pending' : 'badge badge-active';
-            }
-            renderDashboard();
+        renderDashboard();
+        const time = new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+        setDashboardState('ready', 'Updated at ' + time);
+    } catch {
+        if (leavingStaffPage || dashboardRequest !== request) return;
+        VSA_STATE.analyticsOverview = VSA_STATE.summaryMetrics = null;
+        if (badge) badge.textContent = '—';
+        document.getElementById('pending-approval-alert').classList.add('hidden');
+        document.getElementById('ai-advisor-row').classList.add('hidden');
+        document.getElementById('gauge-active-path').setAttribute('stroke-dashoffset', '251.3');
+        document.getElementById('distribution-chart-container').replaceChildren();
+        document.getElementById('dashboard-alerts').replaceChildren();
+        document.querySelectorAll('#view-dashboard .stat-card-value, #kpi-docs-total-badge, #gauge-percentage-text, .gauge-legend strong')
+            .forEach(el => { el.textContent = '—'; });
+        document.getElementById('recent-employees-table').innerHTML =
+            '<tr><td colspan="6" class="text-center">Recent records unavailable.</td></tr>';
+        setDashboardState('error', 'Dashboard data unavailable. Check your connection and try again.');
+    } finally {
+        clearTimeout(timeout);
+        if (dashboardRequest === request && !leavingStaffPage) {
+            dashboardRequest = null;
+            updateInboxBadgeCounter();
         }
-    } catch (err) {
-        console.warn('Analytics overview refresh skipped:', err.message);
     }
 }
 
@@ -1340,7 +1367,7 @@ function bindAnalyticsDimensionTabs() {
         tabContainer.querySelectorAll('.analytics-dim-btn').forEach((b) => {
             const active = b.getAttribute('data-dim') === dim;
             b.className = active ? 'btn btn-primary analytics-dim-btn' : 'btn btn-outline analytics-dim-btn';
-            b.setAttribute('aria-selected', active ? 'true' : 'false');
+            b.setAttribute('aria-pressed', active ? 'true' : 'false');
         });
         renderDistributionChart();
     });
@@ -1349,98 +1376,43 @@ function bindAnalyticsDimensionTabs() {
 function renderDashboard() {
     bindAnalyticsDimensionTabs();
 
-    const overview = VSA_STATE.analyticsOverview;
-    const kpis = overview?.kpis || VSA_STATE.summaryMetrics;
+    // Only complete, validated snapshots reach the renderer.
+    const { kpis, cards, documents: docs, bulkJobs: bulk } = VSA_STATE.analyticsOverview;
+    const { totalEmployees, activeEmployees, pendingEmployees, activeRate } = kpis;
+    const setText = (id, value) => { document.getElementById(id).textContent = value; };
+    const rate = totalEmployees ? activeRate + '%' : '—';
+    document.getElementById('pending-approval-alert').classList.toggle('hidden', !pendingEmployees);
+    setText('pending-approval-alert-text', pendingEmployees
+        ? `${pendingEmployees} pending employee registration${pendingEmployees > 1 ? 's' : ''} awaiting review.`
+        : '');
+    setText('stat-total-employees', totalEmployees);
+    setText('stat-active-employees', activeEmployees);
+    setText('stat-expired-ids', kpis.expiredOrExpiring);
+    setText('stat-active-rate', rate);
+    setText('status-active', activeEmployees);
+    setText('status-inactive', kpis.inactiveEmployees);
+    setText('status-suspended', kpis.suspendedEmployees);
+    setText('gauge-percentage-text', rate);
+    document.getElementById('gauge-active-path').setAttribute('stroke-dashoffset', 251.3 * (1 - activeRate / 100));
 
-    const totalEl = document.getElementById('stat-total-employees');
-    const activeEl = document.getElementById('stat-active-employees');
-    const expiredEl = document.getElementById('stat-expired-ids');
-    const rateEl = document.getElementById('stat-active-rate');
+    setText('kpi-cards-active', cards.activeCards);
+    setText('kpi-cards-expiring', cards.expiringSoonCards);
+    setText('kpi-cards-expired', cards.expiredCards);
+    setText('kpi-cards-revoked', `${cards.revokedCards} / ${cards.replacedCards}`);
+    setText('kpi-cards-scans', `${cards.verificationsLast30d} (${cards.verificationsTotal})`);
+    setText('kpi-cards-renewals', cards.renewalsTotal);
+    setText('kpi-docs-verified', docs.verified);
+    setText('kpi-docs-pending', docs.pendingReview);
+    setText('kpi-docs-uploaded', docs.uploaded);
+    setText('kpi-docs-flagged', docs.rejected + docs.expired + docs.missing);
+    setText('kpi-docs-total-badge', `${docs.totalCurrent} current / ${docs.totalVersions} versions`);
+    setText('kpi-bulk-total', bulk.totalJobs);
+    setText('kpi-bulk-rendered', `${bulk.totalCardsRendered} (${bulk.totalCardFailures} err)`);
 
-    if (!kpis) {
-        if (totalEl) totalEl.textContent = '—';
-        if (activeEl) activeEl.textContent = '—';
-        if (expiredEl) expiredEl.textContent = '—';
-        if (rateEl) rateEl.textContent = '—';
-    } else {
-        const totalGuards = Number(kpis.totalEmployees || 0);
-        const activeGuards = Number(kpis.activeEmployees || 0);
-        const pendingGuards = Number(kpis.pendingEmployees || 0);
-        const expiredOrExpiring = Number(kpis.expiredOrExpiring || 0);
-        const activeRate = Number(kpis.activeRate || 0);
-
-        const alertBanner = document.getElementById('pending-approval-alert');
-        const alertText = document.getElementById('pending-approval-alert-text');
-        if (alertBanner && alertText) {
-            if (pendingGuards > 0) {
-                alertText.textContent = `You have ${pendingGuards} pending employee registration${pendingGuards > 1 ? 's' : ''} awaiting review.`;
-                alertBanner.classList.remove('hidden');
-            } else {
-                alertBanner.classList.add('hidden');
-            }
-        }
-
-        if (totalEl) totalEl.textContent = totalGuards;
-        if (activeEl) activeEl.textContent = activeGuards;
-        if (expiredEl) expiredEl.textContent = expiredOrExpiring;
-        if (rateEl) rateEl.textContent = activeRate + '%';
-
-        const gaugePath = document.getElementById('gauge-active-path');
-        const gaugeText = document.getElementById('gauge-percentage-text');
-        if (gaugePath && gaugeText) {
-            const offset = 251.3 * (1 - activeRate / 100);
-            gaugePath.setAttribute('stroke-dashoffset', offset);
-            gaugeText.textContent = activeRate + '%';
-        }
-    }
-
-    // Populate Card Lifecycle, Verifications, Documents & Bulk Job SQL KPIs
-    const cards = overview?.cards || kpis?.cardsSummary || null;
-    const docs = overview?.documents || kpis?.documentsSummary || null;
-    const bulk = overview?.bulkJobs || kpis?.bulkJobsSummary || null;
-    const setText = (id, value) => {
-        const el = document.getElementById(id);
-        if (el) el.textContent = value;
-    };
-
-    if (cards) {
-        setText('kpi-cards-active', String(cards.activeCards ?? 0));
-        setText('kpi-cards-expiring', String(cards.expiringSoonCards ?? 0));
-        setText('kpi-cards-expired', String(cards.expiredCards ?? 0));
-        setText('kpi-cards-revoked', `${cards.revokedCards ?? 0} / ${cards.replacedCards ?? 0}`);
-        setText('kpi-cards-scans', `${cards.verificationsLast30d ?? 0} (${cards.verificationsTotal ?? 0})`);
-        setText('kpi-cards-renewals', String(cards.renewalsTotal ?? 0));
-    }
-    if (docs) {
-        const flaggedDocs = Number(docs.rejected || 0) + Number(docs.expired || 0) + Number(docs.missing || 0);
-        setText('kpi-docs-verified', String(docs.verified ?? 0));
-        setText('kpi-docs-pending', String(docs.pendingReview ?? 0));
-        setText('kpi-docs-uploaded', String(docs.uploaded ?? 0));
-        setText('kpi-docs-flagged', String(flaggedDocs));
-        setText('kpi-docs-total-badge', `${docs.totalCurrent ?? 0} current / ${docs.totalVersions ?? 0} versions`);
-    }
-    if (bulk) {
-        setText('kpi-bulk-total', String(bulk.totalJobs ?? 0));
-        setText('kpi-bulk-rendered', `${bulk.totalCardsRendered ?? 0} (${bulk.totalCardFailures ?? 0} err)`);
-    }
-
-    const srcBadge = document.getElementById('analytics-sql-source-badge');
-    if (srcBadge && overview?.source) {
-        srcBadge.textContent = overview.source === 'postgresql_sql'
-            ? `Live PostgreSQL SQL (${overview.queryTimeMs || 0}ms)`
-            : `Isolated SQL/DB Parity (${overview.queryTimeMs || 0}ms)`;
-    }
-
-    // Render multi-dimension chart using authoritative server breakdowns
     renderDistributionChart();
-
-    // Render Alerts
     renderDashboardAlerts();
-
-    // Render Recent Personnel
     renderRecentEmployeesTable();
-
-    // Load AI Dashboard Insights
+    if (typeof lucide !== 'undefined') lucide.createIcons({ root: document.getElementById('view-dashboard') });
     fetchAiDashboardInsights();
 }
 
@@ -1453,6 +1425,7 @@ async function fetchAiDashboardInsights() {
     if (!container) return;
 
     if (CACHED_AI_INSIGHTS) {
+        document.getElementById('ai-advisor-row')?.classList.remove('hidden');
         renderAiInsightsList(CACHED_AI_INSIGHTS);
         return;
     }
@@ -1478,7 +1451,7 @@ async function fetchAiDashboardInsights() {
         }
 
         const data = await response.json();
-        if (data.configured === false) {
+        if (!VSA_STATE.analyticsOverview || data.configured === false) {
             document.getElementById('ai-advisor-row')?.classList.add('hidden');
             return;
         }
@@ -1570,113 +1543,80 @@ function renderAiInsightsList(insights) {
     });
 }
 
-window.showPendingApprovals = function() {
-    window.location.hash = 'employees';
-    setTimeout(() => {
-        const statusFilter = document.getElementById('emp-filter-status');
-        if (statusFilter) {
-            statusFilter.value = 'Pending';
-        }
-        renderEmployeeDirectory();
-    }, 50);
-};
+function resetDirectoryFilters({ status = 'all', cardStatus = '' } = {}) {
+    const setVal = (id, val = '') => {
+        const el = document.getElementById(id);
+        if (el) el.value = val;
+    };
+    setVal('emp-filter-designation', '');
+    setVal('emp-filter-department', '');
+    setVal('emp-filter-location', '');
+    setVal('emp-filter-status', status);
+    setVal('emp-filter-search', '');
+    setVal('emp-filter-district', '');
+    setVal('emp-filter-state', '');
+    setVal('emp-filter-doc-complete', '');
+    setVal('emp-filter-card-status', cardStatus);
+    setVal('emp-filter-date-from', '');
+    setVal('emp-filter-date-to', '');
+    if (VSA_STATE.directoryPagination) VSA_STATE.directoryPagination.page = 1;
+}
+
+function openDashboardDirectory() {
+    if (window.location.hash !== '#employees') history.pushState(null, '', '#employees');
+    switchToView('employees');
+    document.getElementById('emp-filter-search')?.focus({ preventScroll: true });
+    document.getElementById('view-viewport')?.scrollTo(0, 0);
+}
 
 function renderDistributionChart() {
     const container = document.getElementById('distribution-chart-container');
     if (!container) return;
-    container.innerHTML = '';
-
+    container.replaceChildren();
     const dim = VSA_STATE.activeAnalyticsDimension || 'department';
-    const dimMeta = {
-        department: { title: 'Department-wise Guard Distribution', filterId: 'emp-filter-department' },
-        designation: { title: 'Designation-wise Guard Distribution', filterId: 'emp-filter-designation' },
-        district: { title: 'District-wise Guard Distribution', filterId: 'emp-filter-district' },
-        state: { title: 'State-wise Guard Distribution', filterId: 'emp-filter-state' },
-        location: { title: 'Work Location Guard Distribution', filterId: 'emp-filter-location' },
-        status: { title: 'Status-wise Guard Distribution', filterId: 'emp-filter-status' }
+    const titles = {
+        department: 'Department', designation: 'Designation', district: 'District',
+        state: 'State', location: 'Work location', status: 'Status'
     };
-    const meta = dimMeta[dim] || dimMeta.department;
-    const titleEl = document.getElementById('analytics-chart-title');
-    if (titleEl) titleEl.textContent = meta.title;
-
-    const breakdownRows = VSA_STATE.analyticsOverview?.breakdowns?.[dim]
-        || (dim === 'department' ? VSA_STATE.summaryMetrics?.departmentBreakdown : null)
-        || (dim === 'status' ? VSA_STATE.summaryMetrics?.statusBreakdown : null);
-
-    if (!Array.isArray(breakdownRows)) {
-        container.innerHTML = '<div class="placeholder-message">Loading authoritative SQL breakdown...</div>';
+    const rows = VSA_STATE.analyticsOverview?.breakdowns[dim] || [];
+    document.getElementById('analytics-chart-title').textContent =
+        titles[dim] + ' breakdown' + (rows.length > 12 ? ' · Top 12' : '');
+    if (!rows.length) {
+        container.textContent = 'No staff records to group yet.';
         return;
     }
 
-    const entries = breakdownRows.slice(0, 12).map((b) => [b.name, Number(b.count || 0), Number(b.activeCount ?? b.count ?? 0)]);
-
-    if (entries.length === 0) {
-        container.innerHTML = `<div class="placeholder-message">No ${escapeHtml(dim)} breakdown data available.</div>`;
-        return;
-    }
-
-    const maxCount = Math.max(...entries.map((e) => e[1]));
-    const maxBarContainerWidth = 400;
-
-    let svgHtml = `<svg width="100%" height="100%" viewBox="0 0 600 ${entries.length * 40 + 30}" xmlns="http://www.w3.org/2000/svg">`;
-
-    for (let i = 0; i <= 4; i++) {
-        const pct = i * 0.25;
-        const x = 160 + pct * maxBarContainerWidth;
-        const guideValue = Math.round(pct * maxCount);
-        svgHtml += `
-            <line x1="${x}" y1="10" x2="${x}" y2="${entries.length * 40 + 10}" stroke="var(--vs-border-subtle)" stroke-width="1" stroke-dasharray="3 3"/>
-            <text x="${x}" y="${entries.length * 40 + 25}" fill="var(--vs-text-muted)" font-size="9" font-family="var(--vs-font-mono)" font-weight="600" text-anchor="middle">${guideValue}</text>
-        `;
-    }
-
-    entries.forEach(([label, count, activeCount], idx) => {
-        const y = 18 + idx * 40;
-        const barWidth = maxCount > 0 ? (count / maxCount) * maxBarContainerWidth : 0;
-        const fullLabel = toTitleCase(label);
-        const displayLabel = fullLabel.length > 20 ? fullLabel.substring(0, 18) + '..' : fullLabel;
-
-        svgHtml += `
-            <g class="chart-bar-group" data-dim="${escapeHtml(dim)}" data-value="${escapeHtml(label)}" style="cursor: pointer;">
-                <title>${escapeHtml(fullLabel)} (${count} total / ${activeCount} active)</title>
-                <text x="10" y="${y + 11}" fill="var(--vs-text-primary)" font-size="12px" font-family="inherit" font-weight="500">${escapeHtml(displayLabel)}</text>
-                <rect x="160" y="${y}" width="${maxBarContainerWidth}" height="14" rx="7" fill="var(--vs-surface-3)" stroke="var(--vs-border-subtle)" stroke-width="0.5"/>
-                <rect x="160" y="${y}" width="${barWidth}" height="14" rx="7" fill="url(#barGoldGradient)"/>
-                <text x="580" y="${y + 11}" fill="var(--vs-accent-emerald)" font-size="11px" font-family="var(--vs-font-mono)" font-weight="700" text-anchor="end">${count}</text>
-            </g>
-        `;
-    });
-
-    svgHtml += `
-        <defs>
-            <linearGradient id="barGoldGradient" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stop-color="#059669"/>
-                <stop offset="100%" stop-color="#10b981"/>
-            </linearGradient>
-        </defs>
-    </svg>`;
-
-    container.innerHTML = svgHtml;
-
-    container.querySelectorAll('.chart-bar-group').forEach((group) => {
-        group.addEventListener('click', function() {
-            const val = this.getAttribute('data-value') || '';
-            const filterIds = [
-                'emp-filter-designation', 'emp-filter-department', 'emp-filter-location',
-                'emp-filter-status', 'emp-filter-search', 'emp-filter-district', 'emp-filter-state'
-            ];
-            filterIds.forEach((id) => {
-                const el = document.getElementById(id);
-                if (el) el.value = '';
+    const entries = rows.slice(0, 12);
+    const max = Math.max(1, ...entries.map(row => row.count));
+    for (const { name, count } of entries) {
+        // Reserved directory filters have different semantics from a literal bucket.
+        const canFilter = !['unassigned', 'unspecified', 'all'].includes(name.toLowerCase()) &&
+            !(dim === 'status' && ['expired', 'archived'].includes(name.toLowerCase()));
+        const bar = document.createElement(canFilter ? 'button' : 'div');
+        bar.className = 'chart-bar-group';
+        const label = document.createElement('span');
+        label.textContent = name;
+        const total = document.createElement('strong');
+        total.textContent = count;
+        const track = document.createElement('span');
+        track.className = 'distribution-track';
+        track.style.setProperty('--share', (count / max * 100) + '%');
+        bar.append(label, total, track);
+        if (canFilter) {
+            bar.type = 'button';
+            bar.dataset.value = name;
+            bar.setAttribute('aria-label', name + ', ' + count + ' records. Open in directory');
+            bar.addEventListener('click', () => {
+                resetDirectoryFilters();
+                const filter = document.getElementById('emp-filter-' + dim);
+                // Historical labels may no longer appear in the registration choices.
+                if (![...filter.options].some(option => option.value === name)) filter.add(new Option(name, name));
+                filter.value = name;
+                openDashboardDirectory();
             });
-            const targetFilter = document.getElementById(meta.filterId);
-            if (targetFilter && val !== 'Unassigned' && val !== 'Unspecified') {
-                targetFilter.value = val;
-            }
-            switchToView('employees');
-            renderEmployeeDirectory(1);
-        });
-    });
+        }
+        container.appendChild(bar);
+    }
 }
 
 function renderDashboardAlerts() {
@@ -1686,7 +1626,7 @@ function renderDashboardAlerts() {
 
     const alerts = VSA_STATE.analyticsOverview?.alerts || VSA_STATE.summaryMetrics?.alerts || null;
     if (!Array.isArray(alerts)) {
-        container.innerHTML = '<div class="placeholder-message">Loading SQL alerts...</div>';
+        container.innerHTML = '<div class="placeholder-message">Alerts unavailable.</div>';
         return;
     }
 
@@ -1694,7 +1634,7 @@ function renderDashboardAlerts() {
         container.innerHTML = `
             <div class="placeholder-message">
                 <i data-lucide="check-circle" class="gold-text" style="font-size: 24px;"></i>
-                <p class="text-muted mt-2">All personnel records are verified and up-to-date.</p>
+                <p class="text-muted mt-2">No urgent ID or document alerts.</p>
             </div>
         `;
         return;
@@ -1743,7 +1683,6 @@ function renderDashboardAlerts() {
         });
     });
 
-    if (typeof refreshNotificationsPopover === 'function') refreshNotificationsPopover();
 }
 
 function renderRecentEmployeesTable() {
@@ -1753,12 +1692,12 @@ function renderRecentEmployeesTable() {
 
     const recent = VSA_STATE.analyticsOverview?.recentEmployees || VSA_STATE.summaryMetrics?.recentEmployees || null;
     if (!Array.isArray(recent)) {
-        tbody.innerHTML = '<tr><td colspan="6" class="text-center">Loading recent SQL records...</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center">Recent records unavailable.</td></tr>';
         return;
     }
 
     if (recent.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" class="text-center">No employees found.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center">No records yet. Use Quick Actions to register an employee.</td></tr>';
         return;
     }
 
@@ -1899,7 +1838,7 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
         if (dateToVal) qs.set('dateTo', dateToVal);
 
         if (statusVal) {
-            qs.set('status', statusVal);
+            if (statusVal !== 'all') qs.set('status', statusVal);
         } else {
             // Directory default excludes Pending Inbox & Rejected items
             qs.set('excludePending', 'true');
@@ -2303,18 +2242,22 @@ function populateSelectors() {
 
     const empFilterDesigSel = document.getElementById('emp-filter-designation');
     if (empFilterDesigSel) {
-        empFilterDesigSel.innerHTML = '<option value="">Select Role</option>';
-        VSA_STATE.designations.forEach(d => {
-            empFilterDesigSel.innerHTML += `<option value="${d}">${d}</option>`;
-        });
+        const prev = empFilterDesigSel.value;
+        empFilterDesigSel.replaceChildren(new Option('Select Role', ''));
+        for (const name of new Set([...VSA_STATE.designations, prev])) {
+            if (name) empFilterDesigSel.add(new Option(name, name));
+        }
+        empFilterDesigSel.value = prev;
     }
 
     const empFilterDeptSel = document.getElementById('emp-filter-department');
     if (empFilterDeptSel) {
-        empFilterDeptSel.innerHTML = '<option value="">All Departments</option>';
-        VSA_STATE.departments.forEach(d => {
-            empFilterDeptSel.innerHTML += `<option value="${d}">${d}</option>`;
-        });
+        const prev = empFilterDeptSel.value;
+        empFilterDeptSel.replaceChildren(new Option('All Departments', ''));
+        for (const name of new Set([...VSA_STATE.departments, prev])) {
+            if (name) empFilterDeptSel.add(new Option(name, name));
+        }
+        empFilterDeptSel.value = prev;
     }
 
     const empFilterLocSel = document.getElementById('emp-filter-location');
@@ -7330,33 +7273,25 @@ function setupEventHandlers() {
     setupLiveTitleCaseInput('form-curr-address');
     setupLiveTitleCaseInput('form-perm-address');
 
+    document.getElementById('dashboard-refresh')?.addEventListener('click', refreshDashboardAnalytics);
+    document.getElementById('review-submissions')?.addEventListener('click', () => {
+        document.getElementById('inbox-filter-location').value = '';
+        document.getElementById('tab-inbox-pending').click();
+        document.getElementById('btn-header-inbox').click();
+        lastFocusedElementBeforeModal = document.getElementById('review-submissions');
+    });
+
     // Setup nav shortcuts globally (e.g. "View All Personnel" dashboard button)
     document.querySelectorAll('.nav-shortcut').forEach(btn => {
         btn.addEventListener('click', function(e) {
             e.preventDefault();
             const target = this.getAttribute('data-target');
-            switchToView(target);
+            if (target === 'employees') {
+                resetDirectoryFilters();
+                openDashboardDirectory();
+            } else switchToView(target);
         });
     });
-
-    const resetDirectoryFilters = ({ status = '', cardStatus = '' } = {}) => {
-        const setVal = (id, val = '') => {
-            const el = document.getElementById(id);
-            if (el) el.value = val;
-        };
-        setVal('emp-filter-designation', '');
-        setVal('emp-filter-department', '');
-        setVal('emp-filter-location', '');
-        setVal('emp-filter-status', status);
-        setVal('emp-filter-search', '');
-        setVal('emp-filter-district', '');
-        setVal('emp-filter-state', '');
-        setVal('emp-filter-doc-complete', '');
-        setVal('emp-filter-card-status', cardStatus);
-        setVal('emp-filter-date-from', '');
-        setVal('emp-filter-date-to', '');
-        if (VSA_STATE.directoryPagination) VSA_STATE.directoryPagination.page = 1;
-    };
 
     // Delegate keyboard activation to the existing filter and view handlers.
     document.querySelectorAll('.stats-grid .stat-card[role="button"]').forEach(card => {
@@ -7364,7 +7299,6 @@ function setupEventHandlers() {
             if (event.key !== 'Enter' && event.key !== ' ') return;
             event.preventDefault();
             card.click();
-            document.getElementById('emp-filter-search')?.focus();
         });
     });
 
@@ -7373,7 +7307,7 @@ function setupEventHandlers() {
     if (kpiTotal) {
         kpiTotal.addEventListener('click', () => {
             resetDirectoryFilters();
-            switchToView('employees');
+            openDashboardDirectory();
         });
     }
 
@@ -7381,7 +7315,7 @@ function setupEventHandlers() {
     if (kpiActive) {
         kpiActive.addEventListener('click', () => {
             resetDirectoryFilters({ status: 'Active' });
-            switchToView('employees');
+            openDashboardDirectory();
         });
     }
 
@@ -7389,7 +7323,7 @@ function setupEventHandlers() {
     if (kpiExpirations) {
         kpiExpirations.addEventListener('click', () => {
             resetDirectoryFilters({ status: 'Active', cardStatus: 'expiring' });
-            switchToView('employees');
+            openDashboardDirectory();
         });
     }
 
@@ -7397,7 +7331,7 @@ function setupEventHandlers() {
     if (kpiRate) {
         kpiRate.addEventListener('click', () => {
             resetDirectoryFilters({ status: 'Active' });
-            switchToView('employees');
+            openDashboardDirectory();
         });
     }
 
@@ -7624,7 +7558,7 @@ function setupEventHandlers() {
     const btnResetCriteria = document.getElementById('btn-criteria-reset');
     if (btnResetCriteria) {
         btnResetCriteria.addEventListener('click', () => {
-            resetDirectoryFilters();
+            resetDirectoryFilters({ status: '' });
             renderEmployeeDirectory(1);
         });
     }
@@ -16035,6 +15969,7 @@ function setupUiceListeners() {
         btnNewTpl.addEventListener('click', function() {
             promptAndCreateNewTemplate('visual');
         });
+        btnNewTpl.disabled = false;
     }
 
     const btnDupTpl = document.getElementById('btn-tpl-duplicate');
@@ -21948,11 +21883,7 @@ function updateHslSlidersUI(h, s, l, triggerEvent = true) {
 function refreshNotificationsPopover() {
     const dot = document.getElementById('header-notifications-dot');
     const body = document.getElementById('notifications-popover-body');
-    const pendingCount = Number(
-        VSA_STATE.summaryMetrics?.pendingEmployees ??
-        VSA_STATE.analyticsOverview?.kpis?.pendingEmployees ??
-        (Array.isArray(VSA_STATE.employees) ? VSA_STATE.employees.filter(e => e.status === 'Pending').length : 0)
-    );
+    const pendingCount = VSA_STATE.analyticsOverview?.kpis.pendingEmployees ?? 0;
     const expiredOrExpiring = Number(VSA_STATE.analyticsOverview?.kpis?.expiredOrExpiring || 0);
     const alerts = Array.isArray(VSA_STATE.analyticsOverview?.alerts) ? VSA_STATE.analyticsOverview.alerts : [];
     const totalSignals = pendingCount + expiredOrExpiring + alerts.length;
@@ -21981,8 +21912,7 @@ function refreshNotificationsPopover() {
             title: 'ID Card Expiry Alerts',
             desc: `${expiredOrExpiring} ID card${expiredOrExpiring > 1 ? 's' : ''} expiring or expired.`,
             action: () => {
-                window.location.hash = 'id-cards';
-                if (typeof switchToView === 'function') switchToView('id-cards');
+                document.getElementById('stat-card-expirations').click();
             }
         });
     }
@@ -22008,7 +21938,7 @@ function refreshNotificationsPopover() {
         const empty = document.createElement('p');
         empty.className = 'text-muted';
         empty.style.cssText = 'margin: 0; padding: 14px 12px; font-size: 13px; text-align: center;';
-        empty.textContent = 'All personnel alerts and onboarding notifications are clear.';
+        empty.textContent = VSA_STATE.analyticsOverview ? 'No current notifications.' : 'Notifications unavailable. Refresh the dashboard to try again.';
         body.appendChild(empty);
         return;
     }
@@ -22252,9 +22182,7 @@ async function renderInbox() {
 
 // Update the red notification dot on the mail icon in the header
 function updateInboxBadgeCounter() {
-    const pendingCount = VSA_STATE.summaryMetrics
-        ? Number(VSA_STATE.summaryMetrics.pendingEmployees || 0)
-        : VSA_STATE.employees.filter(e => e.status === 'Pending').length;
+    const pendingCount = VSA_STATE.analyticsOverview?.kpis.pendingEmployees ?? 0;
     const badge = document.getElementById('inbox-notification-badge');
     if (badge) {
         if (pendingCount > 0) {

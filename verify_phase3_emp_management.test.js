@@ -133,7 +133,7 @@ function runUnitAndStaticChecks() {
 
   const fetchDataMatch = appJs.match(/async function fetchData\([\s\S]*?\n\}\s*\n/);
   const fetchDataBody = fetchDataMatch ? fetchDataMatch[0] : '';
-  check(fetchDataBody.includes('/api/analytics/overview'), 'Frontend fetchData() calls authoritative /api/analytics/overview (no duplicate summary-metrics fetch)');
+  check(!fetchDataBody.includes('/api/summary-metrics'), 'Startup does not issue a separate summary request');
   check(!fetchDataBody.includes("fetch('/api/db')"), 'Frontend fetchData() no longer calls unbounded /api/db');
 
   const regSaveMatch = appJs.match(/async function saveEmployeeFromRegistration\([\s\S]*?\n\}\s*\n/);
@@ -523,7 +523,8 @@ async function runIntegrationAndBrowserChecks() {
       await new Promise(r => setTimeout(r, 200));
     }
     check(dashReady, 'Browser Dashboard KPI #stat-total-employees loaded 33 employees from analytics overview');
-    check(requestedUrls.some(u => u.includes('/api/analytics/overview')), 'Browser startup calls /api/analytics/overview (no duplicate summary-metrics request)');
+    check(requestedUrls.filter(u => u.split('?')[0] === '/api/analytics/overview').length === 1 &&
+      !requestedUrls.some(u => u.includes('/summary-metrics')), 'Browser startup requests exactly one analytics overview and no duplicate summary');
     check(!requestedUrls.includes('/api/db') && !requestedUrls.includes('/api/employees'), 'Browser startup avoids /api/db and unpaginated /api/employees');
 
     // Navigate to Employees view & test Pagination + Profile Modal + Duplicate Queue Modal

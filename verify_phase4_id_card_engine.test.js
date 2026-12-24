@@ -266,7 +266,6 @@ async function runUnitAndStaticChecks() {
   const fmtCount = (appJs.match(/function formatDateDDMMYYYY\(/g) || []).length;
   const printFnCount = (appJs.match(/function triggerIDCardPrint\(/g) || []).length;
   check(fmtCount === 1 && printFnCount === 1, `DEF-QA-01 duplicate helper cleanup verified (formatDate=${fmtCount}, triggerPrint=${printFnCount})`);
-  check(appJs.includes('e.deployment_project_slug === activeProj.slug') && appJs.includes('e.deployment_project_id === activeProj.id'), 'DEF-IDC-01 deployment_project_slug filter present in batch/sheet print');
   check(appJs.includes('function getTemplatePhotoAspectRatio()'), 'Cropper aspect helper getTemplatePhotoAspectRatio() defined cleanly');
   check(appJs.includes('async function downloadSingleCardPdf('), 'Browser vector PDF downloader downloadSingleCardPdf() defined');
 }
@@ -519,6 +518,28 @@ async function runApiAndBrowserChecks() {
       await new Promise((r) => setTimeout(r, 200));
     }
     check(studioReady, 'Browser Studio renders #lbl-uice-tpl-version badge with CR80 physical dimensions');
+
+    // Check actual batch selection, including the case where a stale slug conflicts with an explicit ID.
+    const selection = await cdp.evaluate(`(() => {
+      const {activeDeploymentProjectId, deploymentProjects} = VSA_STATE;
+      try {
+        VSA_STATE.activeDeploymentProjectId = 'project-a';
+        VSA_STATE.deploymentProjects = [{id:'project-a',slug:'alpha'}];
+        const candidates = [
+          {id:'explicit', deployment_project_id:'project-a'},
+          {id:'legacy', deployment_project_slug:'alpha'},
+          {id:'moved', deployment_project_id:'project-b', deployment_project_slug:'alpha'},
+          {id:'unassigned'}
+        ];
+        const ids = resolveBatchTargetGuards('project', candidates).map(row => row.id);
+        VSA_STATE.activeDeploymentProjectId = null;
+        return [ids, resolveBatchTargetGuards('project', candidates).length];
+      } finally {
+        Object.assign(VSA_STATE, {activeDeploymentProjectId, deploymentProjects});
+      }
+    })()`);
+    check(JSON.stringify(selection) === '[["explicit","legacy"],0]',
+      'DEF-IDC-01 batch printing accepts matching ID or legacy slug and rejects moved, unrelated and unscoped rows');
 
     // Open Custom Dimensions modal & verify live mm update
     await cdp.evaluate("openUiceCustomDimModal(); const w = document.getElementById('uice-custom-width'); w.value = 320; document.getElementById('uice-custom-height').value = 500; w.dispatchEvent(new Event('input'));");

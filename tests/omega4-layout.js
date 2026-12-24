@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 const { startIsolatedServer } = require('./lib/testEnv');
 
-const widths = [1440, 320, 360, 375, 390, 430, 480, 768, 1024, 1280, 1920, 2560];
+const widths = [1440, 320, 360, 375, 390, 412, 430, 480, 768, 820, 1024, 1280, 1366, 1920, 2560];
 const targets = ['dashboard','employees','deployments','emp-registration','id-cards',
   'templates','emp-record','reports','settings'];
 const size = width => ({width, height: width === 768 ? 1024 : width === 1024 ? 768 : width < 500 ? 812 : 900});
