@@ -472,6 +472,9 @@ function leaveStaffPage(reason) {
     if (leavingStaffPage) return;
     leavingStaffPage = true;
     dashboardRequest?.abort();
+    directoryRequest?.abort();
+    reportPreviewRequest?.abort();
+    clearTimeout(directorySearchTimer);
     clearStaffStorage();
     document.body.inert = true;
     document.body.style.visibility = 'hidden';
@@ -858,10 +861,7 @@ function switchToView(targetView) {
     } else if (targetView === 'settings' && typeof window.refreshAdminConsoleFeeds === 'function') {
         window.refreshAdminConsoleFeeds();
     } else if (targetView === 'employees' && typeof renderEmployeeDirectory === 'function') {
-        if (VSA_STATE._initialFetchDone) {
-            VSA_STATE._directoryDirty = false;
-            renderEmployeeDirectory(VSA_STATE.directoryPagination?.page || 1);
-        }
+        renderEmployeeDirectory(VSA_STATE.directoryPagination?.page || 1);
     } else if (targetView === 'reports') {
         populateReportDepartments();
         clearReportPreview();
@@ -1134,38 +1134,16 @@ async function ensureSummarySelectorPool(forceRefresh = false) {
 async function fetchData() {
     try {
         let classifications = {};
-        let initialPageRows = null;
-        const activeView = (window.location.hash || '#dashboard').slice(1).split('?')[0] || 'dashboard';
-        const shouldFetchDirPage = activeView === 'employees';
-        const preloadDefaultPage = shouldFetchDirPage && !VSA_STATE._initialFetchDone;
+        const refreshDirectory = VSA_STATE._initialFetchDone;
 
         try {
-            const pageLimit = VSA_STATE.directoryPagination?.limit || 50;
-            const pageNum = VSA_STATE.directoryPagination?.page || 1;
-            const [, pageRes, classRes, templatesRes] = await Promise.all([
+            const [, classRes, templatesRes] = await Promise.all([
                 refreshDashboardAnalytics(),
-                preloadDefaultPage
-                    ? fetch(`/api/employees?page=${pageNum}&limit=${pageLimit}&excludePending=true&fields=summary`)
-                    : Promise.resolve(null),
                 fetch('/api/classifications').catch(() => null),
                 fetch('/api/templates').catch(() => null)
             ]);
 
             if (leavingStaffPage) return;
-
-            if (pageRes && pageRes.ok) {
-                const paged = await pageRes.json();
-                initialPageRows = Array.isArray(paged.employees) ? paged.employees : (Array.isArray(paged) ? paged : []);
-                VSA_STATE.directoryPagination = {
-                    page: Number(paged.page || 1),
-                    limit: Number(paged.limit || 50),
-                    total: Number(paged.total ?? initialPageRows.length),
-                    totalPages: Math.max(1, Number(paged.totalPages || 1)),
-                    nextCursor: paged.nextCursor || null,
-                    hasMore: Boolean(paged.hasMore),
-                    queryTimeMs: Number(paged.queryTimeMs || 0)
-                };
-            }
 
             if (classRes?.ok) {
                 classifications = await classRes.json();
@@ -1177,33 +1155,14 @@ async function fetchData() {
             console.warn('⚡ Transient network error during lightweight startup fetch:', fetchErr);
         }
 
-        if (Array.isArray(initialPageRows)) {
-            const normalizedRows = initialPageRows.map(emp => {
-                if (!emp || !emp.id) return emp;
-                const cached = VSA_STATE.employeesById.get(emp.id);
-                if (cached && cached._isFullRecord) return cached;
-                VSA_STATE.employeesById.set(emp.id, emp);
-                return emp;
-            }).filter(Boolean);
-            VSA_STATE.directoryEmployees = normalizedRows;
-            if (!VSA_STATE.selectorLoaded || normalizedRows.length >= (VSA_STATE.allEmployeesPool?.length || 0)) {
-                VSA_STATE.allEmployeesPool = normalizedRows.slice();
-                VSA_STATE.employees = normalizedRows.slice();
-            }
-            try { localStorage.removeItem('vsa_last_employees_cache'); } catch (_) {}
-        } else {
-            VSA_STATE._directoryDirty = true;
-        }
-
         VSA_STATE.clients = [];
         VSA_STATE.departments = classifications.departments || VSA_STATE.summaryMetrics?.filterOptions?.departments || [];
         VSA_STATE.designations = classifications.designations || VSA_STATE.summaryMetrics?.filterOptions?.designations || [];
         VSA_STATE.manpowerTypes = classifications.manpowerTypes || [];
 
         populateSelectors();
-        if (!document.getElementById('view-employees')?.classList.contains('hidden') && typeof renderEmployeeDirectory === 'function') {
-            VSA_STATE._directoryDirty = false;
-            renderEmployeeDirectory(VSA_STATE.directoryPagination?.page || 1, { usePreloadedPage: Array.isArray(initialPageRows) });
+        if (refreshDirectory && !document.getElementById('view-employees')?.classList.contains('hidden')) {
+            await renderEmployeeDirectory();
         }
         renderClassificationsManager();
         renderTemplatesList();
@@ -1815,7 +1774,38 @@ function updateDirectoryPaginationUI() {
 }
 
 // B. Employee Directory (Server-Side Multi-Filter & Pagination Engine)
-let directoryFetchSeq = 0;
+let directoryRequest;
+let directorySearchTimer;
+let directoryFailurePage = 0;
+
+function setDirectoryPending(message = 'Loading employees…', failedPage = 0) {
+    directoryFailurePage = failedPage;
+    VSA_STATE.directoryEmployees = [];
+    document.getElementById('employees-list-tbody').replaceChildren();
+    document.getElementById('employees-card-grid').replaceChildren();
+    document.getElementById('employees-list-table-container').classList.add('hidden');
+    document.getElementById('bulk-action-banner').classList.add('hidden');
+    document.getElementById('directory-feedback').textContent = message;
+    document.getElementById('directory-retry').hidden = !failedPage;
+    document.getElementById('dir-page-summary').textContent = '';
+    document.getElementById('dir-page-indicator').textContent = '—';
+    document.getElementById('btn-dir-prev').disabled = true;
+    document.getElementById('btn-dir-next').disabled = true;
+}
+
+function directoryStatusControl(emp) {
+    const current = emp.isArchived ? 'Archived' : emp.status;
+    if (!window.hasClientPerm('employees:status')) return `<span class="badge">${escapeHtml(current)}</span>`;
+    const statuses = ['Active','Suspended','Fired','Left','On Leave','Inactive','Archived'];
+    // A registration state can be displayed without making it a general reassignment option.
+    const choices = statuses.includes(current) ? statuses : [current, ...statuses];
+    const options = choices.map(value =>
+        `<option value="${escapeHtml(value)}" ${value === current ? 'selected' : ''} ${statuses.includes(value) ? '' : 'disabled'}>${escapeHtml(value)}</option>`
+    ).join('');
+    return `<select class="directory-status-select" data-id="${escapeHtml(emp.id)}" data-status="${escapeHtml(current)}"
+        aria-label="Change employee status for ${escapeHtml(emp.id)}">${options}</select>`;
+}
+
 async function renderEmployeeDirectory(targetPage = null, options = {}) {
     const tbody = document.getElementById('employees-list-tbody');
     const cardGrid = document.getElementById('employees-card-grid');
@@ -1827,7 +1817,10 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
     const limitElVal = Number(document.getElementById('dir-page-limit')?.value || 0);
     const limitToLoad = limitElVal > 0 ? limitElVal : (VSA_STATE.directoryPagination?.limit || 50);
 
+    if (options.usePreloadedPage && (directoryRequest || directoryFailurePage || directorySearchTimer)) return;
     if (!options.usePreloadedPage) {
+        clearTimeout(directorySearchTimer);
+        directorySearchTimer = null;
         const searchVal = (document.getElementById('emp-filter-search')?.value || '').trim();
         const designationVal = document.getElementById('emp-filter-designation')?.value || '';
         const departmentVal = document.getElementById('emp-filter-department')?.value || '';
@@ -1862,36 +1855,45 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
             qs.set('excludePending', 'true');
         }
 
-        const seq = ++directoryFetchSeq;
+        directoryRequest?.abort();
+        const request = new AbortController();
+        directoryRequest = request;
+        const timeout = setTimeout(() => request.abort(), 20000);
+        setDirectoryPending();
         try {
-            const res = await fetch(`/api/employees?${qs.toString()}`);
-            if (seq !== directoryFetchSeq) return; // Stale response discarded
-            if (res.status === 401) {
+            const res = await fetch(`/api/employees?${qs}`, { cache: 'no-store', signal: request.signal });
+            if (directoryRequest !== request || leavingStaffPage) return;
+            if (res.status === 400) {
+                setDirectoryPending('Check your filters, search length and date range, then try again.', pageToLoad);
                 return;
             }
-            if (res.ok) {
-                const payload = await res.json();
-                const rows = Array.isArray(payload.employees) ? payload.employees : (Array.isArray(payload) ? payload : []);
-                const normalizedRows = rows.map(emp => {
-                    if (!emp || !emp.id) return emp;
-                    const cached = VSA_STATE.employeesById.get(emp.id);
-                    if (cached && cached._isFullRecord) return cached;
-                    VSA_STATE.employeesById.set(emp.id, emp);
-                    return emp;
-                }).filter(Boolean);
-                VSA_STATE.directoryEmployees = normalizedRows;
-                VSA_STATE.directoryPagination = {
-                    page: Number(payload.page || pageToLoad),
-                    limit: Number(payload.limit || limitToLoad),
-                    total: Number(payload.total ?? normalizedRows.length),
-                    totalPages: Math.max(1, Number(payload.totalPages || 1)),
-                    nextCursor: payload.nextCursor || null,
-                    hasMore: Boolean(payload.hasMore),
-                    queryTimeMs: Number(payload.queryTimeMs || 0)
-                };
+            if (!res.ok) throw new Error('Directory unavailable');
+            const payload = await res.json();
+            if (directoryRequest !== request || leavingStaffPage) return;
+            const { employees: rows, total, page, limit, totalPages } = payload;
+            if (!Array.isArray(rows) || !rows.every(emp => emp?.id && emp.status) ||
+                !Number.isSafeInteger(total) || total < 0 || page !== pageToLoad || limit !== limitToLoad ||
+                totalPages !== Math.max(1, Math.ceil(total / limit)) || rows.length > limit ||
+                new Set(rows.map(emp => emp.id)).size !== rows.length) {
+                throw new Error('Invalid directory page');
             }
-        } catch (err) {
-            console.warn('Directory server filter request failed, rendering current view:', err.message);
+            if (page > totalPages) return renderEmployeeDirectory(totalPages);
+            if (rows.length !== Math.min(limit, total - (page - 1) * limit)) throw new Error('Incomplete page');
+            // Cached full details can predate changes by another operator.
+            for (const emp of rows) VSA_STATE.employeesById.set(emp.id, emp);
+            VSA_STATE.directoryEmployees = rows;
+            VSA_STATE.directoryPagination = {
+                page, limit, total, totalPages, nextCursor: payload.nextCursor || null,
+                hasMore: Boolean(payload.hasMore), queryTimeMs: Number(payload.queryTimeMs || 0)
+            };
+            document.getElementById('directory-feedback').textContent = '';
+        } catch {
+            if (directoryRequest !== request || leavingStaffPage) return;
+            setDirectoryPending('Could not load employees. Your filters are unchanged.', pageToLoad);
+            return;
+        } finally {
+            clearTimeout(timeout);
+            if (directoryRequest === request) directoryRequest = null;
         }
     }
 
@@ -1910,6 +1912,7 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
     }
 
     if (filtered.length === 0) {
+        updateBulkActionBanner();
         if (directoryViewMode === 'card') {
             cardGrid.innerHTML = '<div class="text-center placeholder-message col-12" style="grid-column: 1 / -1; padding: 40px; text-align: center; width: 100%;">No matching security personnel located in directory.</div>';
         } else {
@@ -1954,15 +1957,7 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
                     <div class="directory-card-client" title="${escapeHtml(toTitleCase(emp.department || '-'))}">${escapeHtml(toTitleCase(emp.department || '-'))}${emp.workLocation ? ` • ${escapeHtml(emp.workLocation)}` : ''}</div>
                     <div class="directory-card-chips">
                         <span class="directory-card-chip">${escapeHtml(emp.manpowerType || 'Security')}</span>
-                        <select class="directory-status-select" data-id="${escapeHtml(emp.id)}" data-status="${escapeHtml(emp.status)}" aria-label="Change employee status">
-                            <option value="Active" ${emp.status === 'Active' ? 'selected' : ''}>Active</option>
-                            <option value="Suspended" ${emp.status === 'Suspended' ? 'selected' : ''}>Suspended</option>
-                            <option value="Fired" ${emp.status === 'Fired' ? 'selected' : ''}>Fired</option>
-                            <option value="Left" ${emp.status === 'Left' ? 'selected' : ''}>Left</option>
-                            <option value="On Leave" ${emp.status === 'On Leave' ? 'selected' : ''}>On Leave</option>
-                            <option value="Inactive" ${emp.status === 'Inactive' ? 'selected' : ''}>Inactive</option>
-                            <option value="Archived" ${emp.isArchived ? 'selected' : ''}>Archive</option>
-                        </select>
+                        ${directoryStatusControl(emp)}
                     </div>
                     <div class="directory-card-actions">
                         <button class="btn btn-xs btn-outline btn-profile-emp" data-id="${escapeHtml(emp.id)}" title="Open Full Employee Profile">Profile</button>
@@ -1992,15 +1987,7 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
                 <td>${escapeHtml(emp.mobile || '-')}</td>
                 <td><span class="directory-list-docs">${escapeHtml(docsText)}</span></td>
                 <td>
-                    <select class="directory-status-select" data-id="${escapeHtml(emp.id)}" data-status="${escapeHtml(emp.status)}" aria-label="Change employee status">
-                        <option value="Active" ${emp.status === 'Active' ? 'selected' : ''}>Active</option>
-                        <option value="Suspended" ${emp.status === 'Suspended' ? 'selected' : ''}>Suspended</option>
-                        <option value="Fired" ${emp.status === 'Fired' ? 'selected' : ''}>Fired</option>
-                        <option value="Left" ${emp.status === 'Left' ? 'selected' : ''}>Left</option>
-                        <option value="On Leave" ${emp.status === 'On Leave' ? 'selected' : ''}>On Leave</option>
-                        <option value="Inactive" ${emp.status === 'Inactive' ? 'selected' : ''}>Inactive</option>
-                        <option value="Archived" ${emp.isArchived ? 'selected' : ''}>Archive</option>
-                    </select>
+                    ${directoryStatusControl(emp)}
                 </td>
                 <td>
                     <div class="d-flex gap-2">
@@ -7562,6 +7549,7 @@ function setupEventHandlers() {
 
     // === OLD EMPLOYEE MODAL HANDLERS (KEEPING FOR BACKWARD COMPATIBILITY) ===
     // A. Employee Directory server-side multi-filtering, pagination & Phase 3 modals
+    document.getElementById('directory-retry').addEventListener('click', () => renderEmployeeDirectory(directoryFailurePage || 1));
     const triggerDirectorySearchResetPage = () => renderEmployeeDirectory(1);
     const criteriaFormEl = document.getElementById('employees-criteria-form');
     if (criteriaFormEl) {
@@ -7571,7 +7559,13 @@ function setupEventHandlers() {
         });
     }
     const dirSearchEl = document.getElementById('emp-filter-search');
-    if (dirSearchEl) dirSearchEl.addEventListener('input', debounce(triggerDirectorySearchResetPage, 300));
+    if (dirSearchEl) dirSearchEl.addEventListener('input', () => {
+        clearTimeout(directorySearchTimer);
+        directoryRequest?.abort();
+        directoryRequest = null;
+        setDirectoryPending('Searching…');
+        directorySearchTimer = setTimeout(triggerDirectorySearchResetPage, 300);
+    });
 
     [
         'emp-filter-designation',
@@ -9517,7 +9511,10 @@ function updateBulkActionBanner() {
     const selectedCount = VSA_STATE.selectedEmployeeIds.length;
     countEl.textContent = selectedCount;
 
-    if (selectedCount > 0) {
+    const visible = new Set(VSA_STATE.directoryEmployees.map(emp => emp.id));
+    const elsewhere = VSA_STATE.selectedEmployeeIds.filter(id => !visible.has(id)).length;
+    document.getElementById('bulk-outside-count').textContent = elsewhere ? `(${elsewhere} outside this page)` : '';
+    if (selectedCount > 0 && !directoryRequest && !directoryFailurePage && !directorySearchTimer) {
         banner.classList.remove('hidden');
     } else {
         banner.classList.add('hidden');

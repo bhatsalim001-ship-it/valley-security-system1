@@ -81,7 +81,7 @@
     <script defer src="portrait-studio.js?v=1.1"></script>
     <link rel="stylesheet" href="styles.css?v=28.0">
     <link rel="stylesheet" href="/accessibility.css?v=4">
-    <link rel="stylesheet" href="/obsidian.css?v=7" media="screen">
+    <link rel="stylesheet" href="/obsidian.css?v=8" media="screen">
 </head>
 <body class="console">
     <a class="skip" href="#workspace" onclick="event.preventDefault();document.getElementById('workspace').focus()">Skip to main content</a>
@@ -623,6 +623,7 @@
                             <div class="bulk-action-info">
                                 <span class="bulk-select-count" id="bulk-selected-count">0</span>
                                 <span class="bulk-select-label">Selected</span>
+                                <span id="bulk-outside-count"></span>
                             </div>
                             <div class="bulk-template-selector">
                                 <select id="bulk-select-template" class="form-control bulk-template-dropdown">
@@ -653,6 +654,11 @@
                                 Clear Selection
                             </button>
                         </div>
+                    </div>
+
+                    <div class="directory-load-state">
+                        <span id="directory-feedback" role="status" aria-atomic="true"></span>
+                        <button id="directory-retry" type="button" class="btn btn-outline" hidden>Try again</button>
                     </div>
 
                     <!-- Cards Grid (Shown by default) -->
@@ -697,7 +703,7 @@
                                 <option value="50" selected>50 / page</option>
                                 <option value="100">100 / page</option>
                                 <option value="250">250 / page</option>
-                                <option value="5000">All (One Page)</option>
+                                <option value="5000">5000 / page</option>
                             </select>
                             <button type="button" class="btn btn-outline" id="btn-dir-prev" style="min-height: 44px; min-width: 96px;" disabled>
                                 <i data-lucide="chevron-left"></i> Previous
@@ -4982,6 +4988,6 @@
     <div id="printable-id-bulk" class="hidden"></div>
 
     <!-- Script Entrypoint -->
-    <script defer src="app.js?v=37.0"></script>
+    <script defer src="app.js?v=38.0"></script>
 </body>
 </html>

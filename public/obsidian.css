@@ -591,3 +591,12 @@
   #view-emp-registration .form-actions .btn { flex:1 1 100%; }
   #view-emp-registration .form-card-header { padding-inline:14px; }
 }
+
+#view-employees .directory-load-state {
+  display:flex; flex-wrap:wrap; align-items:center; gap:10px; color:var(--os-secondary); font-size:14px;
+}
+#directory-feedback:not(:empty) { padding-block:12px; }
+#directory-retry[hidden] { display:none; }
+#directory-retry { min-height:44px; }
+#bulk-outside-count { font-size:13px; }
+#view-employees .directory-status-select { min-width:0; max-width:100%; }

@@ -175,8 +175,8 @@ function runStaticAndUnitChecks() {
 
   check(
     indexHtml.includes('<option value="50" selected>50 / page</option>') &&
-      indexHtml.includes('<option value="5000">All (One Page)</option>'),
-    'index.html defaults #dir-page-limit to 50 / page while retaining 5000 (All / One Page)'
+      indexHtml.includes('<option value="5000">5000 / page</option>'),
+    'index.html defaults #dir-page-limit to 50 / page while retaining a 5000-row page size'
   );
   check(
     indexHtml.includes('id="global-search"') &&
