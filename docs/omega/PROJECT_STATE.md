@@ -1,8 +1,11 @@
-# First repair pass
+# First repair pass, phase 08
 
-Recovered the requested branch from d5c34ec. OMEGA-001 through 017 are verified
-within the specific scope of TEST_RESULTS.md. Continue with OMEGA-018, phase 08.
-The launch build failure on main was already repaired in 3792907. Review the
-main-only icon change 2c2d1a9 before PWA work. No historical migration changes,
-live provider requests, deployment, production changes or physical print tests.
-Earlier phase follow-ups and the modernization and independent review passes remain.
+The latest cross-account handoff was e8c6d4e. OMEGA-001 through 017 have
+recorded evidence in TEST_RESULTS.md. Main already contains PR 7 at 3f8178d.
+OMEGA-022 brings the official icons and manifest from main onto the Omega branch.
+No merge or release was performed here.
+
+Continue OMEGA-018 in public/app.js, lib/statusChanges.js and server.js.
+Check the ledger before resuming other work. Older local work from d5c34ec is
+superseded by the branch history. Keep subsequent work on omega/full-platform-upgrade.
+No new migration required. Physical output, providers and staging remain unverified.

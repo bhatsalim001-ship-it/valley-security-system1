@@ -1431,6 +1431,7 @@ async function protectHtmlPages(req, res, next) {
     return next();
   }
 
+  if (req.path === '/favicon.ico' || req.path === '/icon-512.png') return next();
   const publicPages = [
     '/login.html', '/register.html', '/upload-photo.html', '/verification.html', '/offline.html',
     '/firm-config.js', '/portrait-studio.js', '/styles.css', '/accessibility.css', '/developer.jpg', '/favicon.png',

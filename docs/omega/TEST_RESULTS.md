@@ -104,3 +104,21 @@ panel overflow and zero violations of the ten selected desktop axe rules. Separa
 tests/omega-home.js initially reproduced brand overlap at 320px. After the fix,
 12 widths passed, including axe WCAG A/AA tags at 320, 390 and 1440 plus keyboard
 skip navigation. Automated scans cannot certify manual screen-reader behavior.
+
+## Cross-account recovery from e8c6d4e
+
+Clean Node 24.24.0 checkout. Rechecked the 27 commits since d5c34ec against
+the branch history and the byte-identical master brief. npm ci, build and lint
+passed. omega-status passed on JSON and a fresh disposable PostgreSQL 17.12
+database. omega-directory passed JSON and Chromium 158 navigation. Main already
+contained PR 7 at 3f8178d. Its only additional changes were the six icon-related
+files from 2c2d1a9. After carrying these forward, the staged tree matched main
+exactly before documentation edits. Confirmed 192 and 512 pixel square PNGs,
+seven ICO sizes and the omega4-worker update from v26 to v31 with offline
+styles, private request refusal and online recovery. No production access.
+
+For the final branch patch, kept Omega's server file with one added exact-path
+check for the two new icon paths. tests/omega-icons.js confirms unauthenticated
+icon bytes, manifest sizes and the staff redirect. One worker replay missed the
+offline stylesheet. Three consecutive reruns passed. Investigate intermittent
+cache readiness during the PWA pass.
