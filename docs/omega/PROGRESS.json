@@ -3,9 +3,9 @@
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
   "current_phase": "19",
-  "current_task": "OMEGA-026",
-  "last_verified_commit": "ab31494be6b7cffa2e135b2e886404f8e2232e8c",
-  "last_updated_utc": "2026-12-24T17:54:01Z",
+  "current_task": "OMEGA-027",
+  "last_verified_commit": "55f8e3f082606d94e3da8a22f040b5cdba31358a",
+  "last_updated_utc": "2026-12-24T17:58:24Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -31,10 +31,11 @@
     "OMEGA-022",
     "OMEGA-023",
     "OMEGA-024",
-    "OMEGA-025"
+    "OMEGA-025",
+    "OMEGA-026"
   ],
   "in_progress_tasks": [
-    "OMEGA-026"
+    "OMEGA-027"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -89,7 +90,8 @@
     "OMEGA-021 Clear stale staff sessions and support retry during temporary outages",
     "OMEGA-023 Require a complete public offline bundle before worker activation",
     "OMEGA-024 Use the staff session for recent employee portraits on the dashboard",
-    "OMEGA-025 Recover dashboard metrics and open matching directory results"
+    "OMEGA-025 Recover dashboard metrics and open matching directory results",
+    "OMEGA-026 Match staff actions and pending review to eligible records"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -101,5 +103,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Check role-specific dashboard actions and CSV export from a fresh login. Reconcile archived and inconsistent pending rows with the actual review queue."
+  "next_action": "Repair the blank dashboard CSV and stale reports. Verify fresh server data, permission checks, department scope, safe CSV quoting, error recovery and both stores."
 }

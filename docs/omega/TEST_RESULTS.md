@@ -223,3 +223,14 @@ Five records opened a directory with three. Both reproduced in Chromium.
   button now waits for binding and the CDP helper waits for loaded data.
   Phase 11 passed on retry and again after the fix (73). Phase 8 passed 28.
   Build, lint and the refreshed 686-control inventory check passed.
+
+## OMEGA-026 · Role actions and pending review
+
+tests/omega-actions.js passed in Chromium with isolated JSON and a fresh
+PostgreSQL 17.12 database. One of five records was reviewable. Archived,
+conflicting and pending verification rows were excluded without losing
+them from total records. Checked dashboard, inbox and directory controls
+for each of the five roles. The operator downloaded an active fixture PNG
+and the same shortcut refused a new download after suspension. Build,
+lint, security, phases 3 and 8, omega-status, omega-dashboard, omega-directory,
+omega-inbox and omega-browser-print also passed on the local test store.

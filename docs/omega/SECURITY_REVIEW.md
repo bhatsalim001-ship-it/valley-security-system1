@@ -51,3 +51,11 @@ error tables no longer store raw exceptions or stacks. Routine registration logs
 retain the notification type only. Staff notifications and audit records are
 separate business data with their own access and retention requirements.
 Existing database logs were not changed. Retention and production log review remain.
+
+## OMEGA-026 · Staff controls
+
+Use the authenticated permission list to display shortcuts. Read-only staff
+can still inspect the inbox and employee profiles. Recent and directory PNG
+shortcuts require cards:generate and a freshly fetched active, unarchived
+record with the expected ID. UI visibility supplements server checks.
+Independent validation of other issuance, print and export paths remains open.

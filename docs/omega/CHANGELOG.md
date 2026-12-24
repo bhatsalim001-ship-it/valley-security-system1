@@ -32,3 +32,5 @@
 - OMEGA-024 · Use the staff session for recent employee portraits on the dashboard.
 
 - OMEGA-025 · Recover dashboard metrics and open matching directory results.
+
+- OMEGA-026 · Match staff actions and pending review to eligible records.
