@@ -2,10 +2,10 @@
   "project": "Valley Security System",
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
-  "current_phase": "05",
-  "current_task": "OMEGA-013",
-  "last_verified_commit": "3ccf99937d891518a1fc33f3b08ee4cd59ac5459",
-  "last_updated_utc": "2026-12-24T09:02:08.152Z",
+  "current_phase": "06",
+  "current_task": "OMEGA-014",
+  "last_verified_commit": "d95811987d9929b70467afa1f6fa23e72869d237",
+  "last_updated_utc": "2026-12-24T09:04:00.783Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -18,10 +18,11 @@
     "OMEGA-009",
     "OMEGA-010",
     "OMEGA-011",
-    "OMEGA-012"
+    "OMEGA-012",
+    "OMEGA-013"
   ],
   "in_progress_tasks": [
-    "OMEGA-013"
+    "OMEGA-014"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -63,7 +64,8 @@
     "OMEGA-009 Reject overflowing A4 layouts before rendering",
     "OMEGA-010 Validate ordered migration history and protect rollback",
     "OMEGA-011 Avoid repeated PostgreSQL card expiry scans",
-    "OMEGA-012 Reconcile interrupted local intake photo writes"
+    "OMEGA-012 Reconcile interrupted local intake photo writes",
+    "OMEGA-013 Reject stale profile writes and stage audit and duplicate flags"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -75,5 +77,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Continue OMEGA-013. The employee PUT route persists duplicate flags before its transaction and does not compare the stored version after asynchronous media processing. Stage audit and normalized writes together."
+  "next_action": "Continue OMEGA-014. Check page and cursor boundaries, filter inputs and pending status parity on GET /api/employees with existing directory tests."
 }

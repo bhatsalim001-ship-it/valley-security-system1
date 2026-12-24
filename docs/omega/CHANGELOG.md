@@ -11,3 +11,4 @@
 - OMEGA-010 · Validate ordered migration history and protect rollback
 - OMEGA-011 · Avoid repeated PostgreSQL card expiry scans
 - OMEGA-012 · Reconcile interrupted local intake photo writes
+- OMEGA-013 · Reject stale profile writes and stage audit and duplicate flags

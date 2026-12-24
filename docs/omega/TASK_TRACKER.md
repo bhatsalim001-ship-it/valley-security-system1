@@ -13,4 +13,5 @@ OMEGA-009 | P1 | VERIFIED | A4 geometry in services/pdfGenerator.js | Emit only 
 OMEGA-010 | P1 | VERIFIED | Database parity in tests/lib/fixtureSchema.js, migrations and lib/migrator.js | Compare fixture against historical SQL, verify clean and repeatable install path | See TEST_RESULTS, isolated PostgreSQL | 6c9878d
 OMEGA-011 | P2 | VERIFIED | PostgreSQL expiry metrics in lib/analytics.js | Measure and remove redundant latest-card reads | Synthetic comparison only | 6a1df53
 OMEGA-012 | P1 | VERIFIED | Local intake recovery, lib/localIntake.js and server.js | Recover photo/store interruption without losing linked data | Simulated interruption pending | 3ccf999
-OMEGA-013 | P1 | IN_PROGRESS | Employee profile edits in server.js | Reject stale writes and roll back profile, duplicate flags, media and journal when persistence fails | Isolated tests pending | pending
+OMEGA-013 | P1 | VERIFIED | Employee profile edits in server.js | Reject stale writes and roll back profile, duplicate flags, media and journal when persistence fails | See TEST_RESULTS for rollback and concurrency | d958119
+OMEGA-014 | P1 | IN_PROGRESS | Directory request validation in server.js | Validate pagination and filter inputs, preserve legacy calls and return consistent results across stores | Compare JSON and PostgreSQL | pending

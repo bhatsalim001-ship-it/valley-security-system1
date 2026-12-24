@@ -80,3 +80,6 @@ See PERFORMANCE.md. Isolated directory PostgreSQL, lint and build passed after t
 
 ## OMEGA-012
 tests/omega-intake-recovery.js stopped child processes before media, after media and after employee commit. Repeated recovery kept committed records and unrelated media intact. A conflicting replacement refused recovery without altering files. JSON omega-registration, onboarding portal (66), build and lint passed.
+
+## OMEGA-013
+omega-profile passed injected refusal with photo, duplicate flag, status and card rollback, plus overlapping edits returning one success and one conflict. omega-status passed PostgreSQL injected journal failure on PUT. JSON intake-recovery, status and registration passed. Audit 40 on each store. Phase 2 (51), phase 3 (52), phase 11 (73), build and lint passed.
