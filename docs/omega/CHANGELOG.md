@@ -10,3 +10,4 @@
 - OMEGA-009 · Reject overflowing A4 layouts before rendering
 - OMEGA-010 · Validate ordered migration history and protect rollback
 - OMEGA-011 · Avoid repeated PostgreSQL card expiry scans
+- OMEGA-012 · Reconcile interrupted local intake photo writes

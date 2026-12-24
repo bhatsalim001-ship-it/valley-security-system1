@@ -1,1 +1,1 @@
-Continue OMEGA-012 local registration photo crash recovery. Preserve unrelated media and refuse ambiguous reconciliation. Then resume the remaining database and API review.
+Continue OMEGA-013. The employee PUT route persists duplicate flags before its transaction and does not compare the stored version after asynchronous media processing. Stage audit and normalized writes together.

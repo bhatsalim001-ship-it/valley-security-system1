@@ -3,9 +3,9 @@
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
   "current_phase": "05",
-  "current_task": "OMEGA-012",
-  "last_verified_commit": "6a1df53985d8db286ee7a471b9e7358c7083f0dd",
-  "last_updated_utc": "2026-12-24T09:00:35.481Z",
+  "current_task": "OMEGA-013",
+  "last_verified_commit": "3ccf99937d891518a1fc33f3b08ee4cd59ac5459",
+  "last_updated_utc": "2026-12-24T09:02:08.152Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -17,10 +17,11 @@
     "OMEGA-008",
     "OMEGA-009",
     "OMEGA-010",
-    "OMEGA-011"
+    "OMEGA-011",
+    "OMEGA-012"
   ],
   "in_progress_tasks": [
-    "OMEGA-012"
+    "OMEGA-013"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -61,7 +62,8 @@
     "OMEGA-008 Map static controls and operational dependencies",
     "OMEGA-009 Reject overflowing A4 layouts before rendering",
     "OMEGA-010 Validate ordered migration history and protect rollback",
-    "OMEGA-011 Avoid repeated PostgreSQL card expiry scans"
+    "OMEGA-011 Avoid repeated PostgreSQL card expiry scans",
+    "OMEGA-012 Reconcile interrupted local intake photo writes"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -73,5 +75,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Continue OMEGA-012 local registration photo crash recovery. Preserve unrelated media and refuse ambiguous reconciliation. Then resume the remaining database and API review."
+  "next_action": "Continue OMEGA-013. The employee PUT route persists duplicate flags before its transaction and does not compare the stored version after asynchronous media processing. Stage audit and normalized writes together."
 }

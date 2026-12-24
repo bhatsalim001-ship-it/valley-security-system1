@@ -11,8 +11,12 @@ before deletion. Prefer archive when retention is required.
 Local db.json and photos.json use separate atomic replacements. Keep one writer
 process. Stop writes before taking a matched backup. Restore both to a separate
 directory, verify employee IDs, media references, card ownership and audit continuity,
-then run read-only checks before considering a cutover. Local intake compensates a
-failed second write but cannot protect against process loss between renames.
+then run read-only checks before considering a cutover. Back up db.json.intake if present.
+This private journal records checksums and the new ID. On startup local intake
+retains matching committed media or removes its own exact orphan only when
+the employee database is unchanged. An ambiguous journal stops startup.
+Preserve all files and inspect the backup offline. Do not discard the journal.
+Process interruption recovery does not imply durability under disk failure.
 
 PostgreSQL staging requires a consistent database backup plus corresponding external
 document and job artifact volumes. Check schema_migrations against the original

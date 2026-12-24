@@ -77,3 +77,6 @@ PostgreSQL 17.12 fresh and --legacy rehearsal passed using original migration SQ
 
 ## OMEGA-011
 See PERFORMANCE.md. Isolated directory PostgreSQL, lint and build passed after the query change. The regression sweep during OMEGA-010 ran 43 commands including build/lint, all npm tests and remaining root verify scripts through safe_test_runner. 42 initially passed including 73 phase 11 checks. Phase 10 looked for inline SQL. Updated the static check for the shared fixture and verified the rerun. No live providers.
+
+## OMEGA-012
+tests/omega-intake-recovery.js stopped child processes before media, after media and after employee commit. Repeated recovery kept committed records and unrelated media intact. A conflicting replacement refused recovery without altering files. JSON omega-registration, onboarding portal (66), build and lint passed.

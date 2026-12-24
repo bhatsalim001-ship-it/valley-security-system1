@@ -1,3 +1,3 @@
 # KNOWN_ISSUES
 
-Local registration compensates media writes on ordinary store failure. A process crash between file renames remains a phase 05 recovery risk. PostgreSQL registration locks require multi-worker staging validation.
+Local intake recovery covers process interruption under a single writer. Disk failure and PostgreSQL registration across multiple worker processes still need staging validation.
