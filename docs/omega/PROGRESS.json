@@ -3,9 +3,9 @@
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
   "current_phase": "19",
-  "current_task": "OMEGA-028",
-  "last_verified_commit": "8ae6fe5918cb161e26fe8f08c517574ec5dc1528",
-  "last_updated_utc": "2026-12-24T18:03:20Z",
+  "current_task": "OMEGA-029",
+  "last_verified_commit": "6d94677c64d177a6ceafa33fde6c4b61726c385b",
+  "last_updated_utc": "2026-12-24T18:06:42Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -33,10 +33,11 @@
     "OMEGA-024",
     "OMEGA-025",
     "OMEGA-026",
-    "OMEGA-027"
+    "OMEGA-027",
+    "OMEGA-028"
   ],
   "in_progress_tasks": [
-    "OMEGA-028"
+    "OMEGA-029"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -93,7 +94,8 @@
     "OMEGA-024 Use the staff session for recent employee portraits on the dashboard",
     "OMEGA-025 Recover dashboard metrics and open matching directory results",
     "OMEGA-026 Match staff actions and pending review to eligible records",
-    "OMEGA-027 Generate permission-checked employee reports from current data"
+    "OMEGA-027 Generate permission-checked employee reports from current data",
+    "OMEGA-028 Recover failed directory pages without showing stale staff"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -105,5 +107,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Handle failed directory requests without displaying previous results under new filters. Test retries, delayed responses, cached records, pagination and selections."
+  "next_action": "Repair directory status and deletion feedback. Verify server confirmation, failure, partial success, cancellations and selection handling without real records."
 }

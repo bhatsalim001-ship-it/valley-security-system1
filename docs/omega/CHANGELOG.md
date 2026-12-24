@@ -36,3 +36,5 @@
 - OMEGA-026 · Match staff actions and pending review to eligible records.
 
 - OMEGA-027 · Generate permission-checked employee reports from current data.
+
+- OMEGA-028 · Recover failed directory pages without showing stale staff.

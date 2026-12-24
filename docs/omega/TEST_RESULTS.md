@@ -254,3 +254,15 @@ reports on both stores, CSV workflows, dashboard, all five roles, keyboard
 interactions, 200% and 400% zoom, record PDF and session tests. All passed.
 The 345-case sweep again had no measured overflows, broken images, captured
 errors or violations of the ten selected rules at the sampled desktop width.
+
+## OMEGA-028 · Directory recovery
+
+tests/omega-directory-recovery.js passed in Chromium on 28 synthetic employees.
+Checked pending, pending verification and rejected labels on both layouts,
+a 503 on page two, view changes during failure, preserved selection and
+off-page count, transport failure, malformed data, 400 validation, retry,
+out-of-order response bodies, stale cached status, empty search and reload.
+tests/omega-directory.js passed on isolated JSON and PostgreSQL with browser
+checks. Build, lint, phase 3, phase 8, pagination/pool, bulk actions,
+interactions, dashboard, role actions, inbox, session and browser print passed.
+Static inventory now has 689 controls.

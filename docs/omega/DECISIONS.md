@@ -25,3 +25,10 @@ includes those two statuses only. Previously the filter included every
 non-active record, including pending applicants. A fresh download can differ
 from an earlier preview after another operator's changes. A 204 response
 indicates no matching records. No empty or placeholder file is created.
+
+## OMEGA-028 · Directory state
+
+A fresh page summary determines the visible status even if full details were
+cached. Page failures leave filters and selected IDs intact. Bulk controls
+hide while results are unavailable. A note identifies selections outside the
+visible page. The 5000 option is a page size, never a promise of all records.

@@ -1,6 +1,6 @@
-# OMEGA-028 · Phase 19
+# OMEGA-029 · Phase 19
 
-Handle failed directory requests without displaying previous results under new filters. Test retries, delayed responses, cached records, pagination and selections.
+Repair directory status and deletion feedback. Verify server confirmation, failure, partial success, cancellations and selection handling without real records.
 
 Compare the working tree and remote SHA using RECOVERY.md. Follow the
 remaining passes in MASTER_PLAN.md and the priority list in MASTER_PROMPT.md.
