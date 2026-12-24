@@ -642,10 +642,10 @@
                                 <i data-lucide="download"></i> Bulk Card ZIP
                             </button>
                             <button class="btn btn-xs btn-bulk-action" id="btn-bulk-approve" onclick="bulkUpdateEmployeeStatus('Active')" style="background: rgba(16,185,129,0.15); color: #34d399; border-color: rgba(16,185,129,0.4);" title="Accept and set all selected guards to Active">
-                                <i data-lucide="check"></i> Accept Selected
+                                <i data-lucide="check"></i> Activate selected
                             </button>
                             <button class="btn btn-xs btn-bulk-action" id="btn-bulk-reject" onclick="bulkUpdateEmployeeStatus('Suspended')" style="background: rgba(245,158,11,0.15); color: #f59e0b; border-color: rgba(245,158,11,0.4);" title="Reject or suspend all selected guards">
-                                <i data-lucide="x-circle"></i> Reject Selected
+                                <i data-lucide="x-circle"></i> Suspend selected
                             </button>
                             <button class="btn btn-xs btn-bulk-action" id="btn-bulk-delete" onclick="bulkDeleteEmployees()" style="background: rgba(239,68,68,0.15); color: #f87171; border-color: rgba(239,68,68,0.4);" title="Permanently delete all selected guards">
                                 <i data-lucide="trash-2"></i> Bulk Delete
@@ -656,6 +656,7 @@
                         </div>
                     </div>
 
+                    <p id="directory-write-feedback" class="report-feedback" role="status" aria-atomic="true"></p>
                     <div class="directory-load-state">
                         <span id="directory-feedback" role="status" aria-atomic="true"></span>
                         <button id="directory-retry" type="button" class="btn btn-outline" hidden>Try again</button>
@@ -4988,6 +4989,6 @@
     <div id="printable-id-bulk" class="hidden"></div>
 
     <!-- Script Entrypoint -->
-    <script defer src="app.js?v=38.0"></script>
+    <script defer src="app.js?v=39.0"></script>
 </body>
 </html>

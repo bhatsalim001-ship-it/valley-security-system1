@@ -2070,7 +2070,7 @@ function bindDirectoryDelegatedEvents(cardGrid, tbody) {
             e.stopPropagation();
             const empId = statusSel.getAttribute('data-id');
             const newStatus = statusSel.value;
-            statusSel.setAttribute('data-status', newStatus);
+            statusSel.value = statusSel.dataset.status;
             if (newStatus === 'Archived' && typeof archiveEmployeeRecordUi === 'function') {
                 await archiveEmployeeRecordUi(empId, 'Archived via Directory');
             } else {
@@ -3026,132 +3026,89 @@ async function saveEmployee(event) {
     }
 }
 
-async function deleteEmployeeRecord(empId) {
-    if (!(await vsaConfirm(`Are you sure you want to delete employee record ${empId}?`, { title: 'Delete Employee Record', confirmText: 'Delete', danger: true }))) return;
-
-    // Optimistically remove card or row from DOM immediately in 0ms (no long animation)
-    document.querySelectorAll(`.directory-card`).forEach(c => {
-        if (c.querySelector(`[data-id="${empId}"]`)) {
-            c.classList.add('row-optimistic-deleted');
-            setTimeout(() => c.remove(), 80);
-        }
-    });
-    document.querySelectorAll(`#employees-list-tbody tr, #employee-directory-body tr`).forEach(r => {
-        if (r.querySelector(`[data-id="${empId}"]`)) {
-            r.classList.add('row-optimistic-deleted');
-            setTimeout(() => r.remove(), 80);
-        }
-    });
-
-    VSA_STATE.employees = (VSA_STATE.employees || []).filter(e => e.id !== empId);
-    VSA_STATE.allEmployeesPool = (VSA_STATE.allEmployeesPool || []).filter(e => e.id !== empId);
-    VSA_STATE.directoryEmployees = (VSA_STATE.directoryEmployees || []).filter(e => e.id !== empId);
-    VSA_STATE.employeesById.delete(empId);
-    VSA_STATE.selectorLoaded = false;
-    VSA_STATE.selectedEmployeeIds = VSA_STATE.selectedEmployeeIds.filter(id => id !== empId);
-    updateBulkActionBanner();
-
-    try {
-        const response = await fetch(`/api/employees/${encodeURIComponent(empId)}`, { method: 'DELETE' });
-        if (!response.ok) throw new Error('Deletion failed on server');
-        showToast(`Employee ${empId} deleted successfully.`);
-    } catch (err) {
-        showToast(`Error deleting employee: ${err.message}`);
-        fetchData(); // Rollback if error
+// Keep the displayed rows and selection intact until the server confirms the write.
+// A dropped reply can follow a committed change. Reconcile before allowing another action.
+let directorySaving = false;
+async function saveDirectoryChange(ids, { status, singleDelete = false, confirm = false } = {}) {
+    const removing = !status;
+    if (directorySaving || !window.hasClientPerm(removing ? 'employees:delete' : 'employees:status')) return;
+    const requested = new Set(ids);
+    const employeeIds = [...requested];
+    const count = employeeIds.length;
+    const feedback = document.getElementById('directory-write-feedback');
+    if (!count || count > 500) {
+        feedback.textContent = 'Select between 1 and 500 employees for this action.';
+        return;
     }
+    const visibleIds = new Set(VSA_STATE.directoryEmployees.map(emp => emp.id));
+    const outside = employeeIds.filter(id => !visibleIds.has(id)).length;
+    const scope = singleDelete ? 'employee ' + employeeIds[0] : count + ' selected employee' + (count === 1 ? '' : 's');
+    const message = removing ? `Permanently delete ${scope}? This cannot be undone.` : `Set ${scope} to ${status}?`;
+    const region = document.getElementById('view-employees');
+    directorySaving = true;
+    try {
+        if (confirm && !await vsaConfirm(message + (outside ? ` ${outside} selected outside the current page.` : ''), {
+            title: removing ? 'Delete records' : 'Change employee status',
+            confirmText: removing ? 'Delete' : 'Set to ' + status,
+            danger: removing || status === 'Suspended'
+        })) return;
+        feedback.textContent = removing ? 'Deleting records…' : 'Saving employee status…';
+        region.inert = true;
+        const request = new AbortController();
+        const timeout = setTimeout(() => request.abort(), 30000);
+        let confirmed = [];
+        try {
+            const url = singleDelete ? '/api/employees/' + encodeURIComponent(employeeIds[0]) :
+                removing ? '/api/employees/bulk-delete' : '/api/employees/bulk-status';
+            const options = singleDelete ? { method:'DELETE' } : {
+                method:'POST', headers:{ 'Content-Type':'application/json' },
+                body:JSON.stringify({ employeeIds, status })
+            };
+            const response = await fetch(url, { ...options, signal:request.signal });
+            const result = await response.json();
+            const applied = singleDelete ? [result.employeeId] : result.employeeIds;
+            if (response.ok && result.success === true && (removing || result.status === status) &&
+                Array.isArray(applied) && (singleDelete || result.count === applied.length) &&
+                new Set(applied).size === applied.length && applied.every(id => requested.has(id))) {
+                confirmed = applied;
+            }
+        } catch {
+            // Do not retry a mutation automatically.
+        } finally {
+            clearTimeout(timeout);
+        }
+        if (leavingStaffPage) return;
+        // Discard stale detail and selector entries even if the write outcome is unknown.
+        for (const id of requested) VSA_STATE.employeesById.delete(id);
+        for (const key of ['employees','allEmployeesPool']) {
+            VSA_STATE[key] = VSA_STATE[key].filter(emp => !requested.has(emp.id));
+        }
+        VSA_STATE.selectorLoaded = false;
+        const changed = new Set(confirmed);
+        VSA_STATE.selectedEmployeeIds = VSA_STATE.selectedEmployeeIds.filter(id => !changed.has(id));
+        if (removing) VSA_STATE.idSelectedEmployeeIds = VSA_STATE.idSelectedEmployeeIds.filter(id => !changed.has(id));
+        feedback.textContent = !confirmed.length
+            ? 'Could not confirm the change. Check the current records before retrying.'
+            : confirmed.length < count
+                ? `Confirmed ${confirmed.length} of ${count} changes. Review the remaining selection.`
+                : removing ? `Deleted ${scope}.` : `Set ${scope} to ${status}.`;
+        await Promise.allSettled([renderEmployeeDirectory(), refreshDashboardAnalytics()]);
+    } finally {
+        region.inert = false;
+        directorySaving = false;
+    }
+}
+
+async function deleteEmployeeRecord(empId) {
+    return saveDirectoryChange([empId], { singleDelete:true, confirm:true });
 }
 
 async function bulkDeleteEmployees() {
-    const selectedIds = [...VSA_STATE.selectedEmployeeIds];
-    if (selectedIds.length === 0) {
-        showToast("Please select at least one employee to delete.");
-        return;
-    }
-
-    if (!(await vsaConfirm(`Permanently delete ${selectedIds.length} selected employee record(s)? This action cannot be undone.`, { title: 'Bulk Delete Employees', confirmText: 'Delete All', danger: true }))) {
-        return;
-    }
-
-    // Optimistically remove all selected rows/cards from DOM immediately in 0ms
-    selectedIds.forEach(empId => {
-        document.querySelectorAll(`.directory-card`).forEach(c => {
-            if (c.querySelector(`[data-id="${empId}"]`)) {
-                c.classList.add('row-optimistic-deleted');
-                setTimeout(() => c.remove(), 80);
-            }
-        });
-        document.querySelectorAll(`#employees-list-tbody tr, #employee-directory-body tr`).forEach(r => {
-            if (r.querySelector(`[data-id="${empId}"]`)) {
-                r.classList.add('row-optimistic-deleted');
-                setTimeout(() => r.remove(), 80);
-            }
-        });
-    });
-
-    // Update global state and banner immediately
-    VSA_STATE.employees = (VSA_STATE.employees || []).filter(e => !selectedIds.includes(e.id));
-    VSA_STATE.allEmployeesPool = (VSA_STATE.allEmployeesPool || []).filter(e => !selectedIds.includes(e.id));
-    VSA_STATE.directoryEmployees = (VSA_STATE.directoryEmployees || []).filter(e => !selectedIds.includes(e.id));
-    selectedIds.forEach(id => VSA_STATE.employeesById.delete(id));
-    VSA_STATE.selectorLoaded = false;
-    VSA_STATE.selectedEmployeeIds = [];
-    updateBulkActionBanner();
-
-    try {
-        const response = await fetch('/api/employees/bulk-delete', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ employeeIds: selectedIds })
-        });
-        const resData = await response.json();
-        if (!response.ok) throw new Error(resData.error || 'Bulk delete failed');
-        showToast(`Successfully deleted ${resData.count} employee(s).`);
-    } catch (err) {
-        console.error('Bulk delete error:', err);
-        showToast(`Bulk delete error: ${err.message}`);
-        fetchData();
-    }
+    return saveDirectoryChange(VSA_STATE.selectedEmployeeIds, { confirm:true });
 }
 
 async function bulkUpdateEmployeeStatus(targetStatus) {
-    const selectedIds = [...VSA_STATE.selectedEmployeeIds];
-    if (selectedIds.length === 0) {
-        showToast(`Please select at least one employee to set status to ${targetStatus}.`);
-        return;
-    }
-
-    // Optimistically update status on screen immediately in 0ms
-    selectedIds.forEach(empId => {
-        [VSA_STATE.employees, VSA_STATE.allEmployeesPool, VSA_STATE.directoryEmployees].forEach(arr => {
-            const emp = Array.isArray(arr) ? arr.find(e => e && e.id === empId) : null;
-            if (emp) emp.status = targetStatus;
-        });
-        const mapEmp = VSA_STATE.employeesById.get(empId);
-        if (mapEmp) mapEmp.status = targetStatus;
-
-        document.querySelectorAll(`.directory-status-select[data-id="${empId}"]`).forEach(sel => {
-            sel.value = targetStatus;
-            sel.setAttribute('data-status', targetStatus);
-        });
-    });
-
-
-
-    try {
-        const response = await fetch('/api/employees/bulk-status', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ employeeIds: selectedIds, status: targetStatus })
-        });
-        const resData = await response.json();
-        if (!response.ok || !resData.count) throw new Error(resData.error || 'No matching employees');
-        showToast(`Updated ${resData.count} employee(s) to ${targetStatus}.`);
-        await fetchData();
-    } catch (err) {
-        console.error('Bulk status update error:', err);
-        showToast(`Status sync error: ${err.message}`);
-        fetchData();
-    }
+    return saveDirectoryChange(VSA_STATE.selectedEmployeeIds, { status:targetStatus, confirm:true });
 }
 
 // Client addition
@@ -6090,37 +6047,7 @@ async function updateEmployeeValidity(empId, validity) {
 }
 
 async function updateEmployeeStatus(empId, status) {
-    const cached = VSA_STATE.employeesById.get(empId) || getEmployeePool().find(e => e.id === empId);
-    if (cached) {
-        cached.status = status;
-        cached.isArchived = status === 'Archived';
-    }
-    [VSA_STATE.allEmployeesPool, VSA_STATE.employees, VSA_STATE.directoryEmployees].forEach(arr => {
-        const item = Array.isArray(arr) ? arr.find(e => e && e.id === empId) : null;
-        if (item) {
-            item.status = status;
-            item.isArchived = status === 'Archived';
-        }
-    });
-    showToast(`Employee ${empId} status set to ${status}.`);
-    try {
-        const response = await fetch(`/api/employees/${encodeURIComponent(empId)}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ status })
-        });
-        if (!response.ok) throw new Error('Sync failure');
-        const updated = await response.json().catch(() => null);
-        if (updated && updated.id) {
-            updated._isFullRecord = true;
-            VSA_STATE.employeesById.set(updated.id, updated);
-        }
-        VSA_STATE.selectorLoaded = false;
-        await fetchData();
-    } catch (err) {
-        console.error('Error saving card status:', err);
-        showToast('Error updating status on server.');
-    }
+    return saveDirectoryChange([empId], { status });
 }
 
 async function archiveEmployeeRecordUi(empId, reason = 'Archived via Profile Manager') {

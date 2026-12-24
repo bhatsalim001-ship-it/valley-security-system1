@@ -5162,7 +5162,7 @@ app.delete('/api/employees/:id', authenticateToken, security.requirePermission('
       details: `Deleted employee record ${empId}.`,
       req
     });
-    return res.json({ success: true, message: 'Employee deleted successfully.' });
+    return res.json({ success: true, employeeId: empId, message: 'Employee deleted successfully.' });
   } catch (e) {
     return res.status(500).json({ error: 'Failed to delete employee.' });
   }
@@ -5226,7 +5226,7 @@ app.post('/api/employees/bulk-delete', authenticateToken, security.requirePermis
       metadata: { count: deletedCount, employeeIds: removedIds.slice(0, 50) },
       req
     });
-    return res.json({ success: true, count: deletedCount, message: `Successfully deleted ${deletedCount} employee(s).` });
+    return res.json({ success: true, count: deletedCount, employeeIds: removedIds, message: `Successfully deleted ${deletedCount} employee(s).` });
   } catch (e) {
     console.error('Error in bulk delete:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to bulk delete employees.' });
@@ -5278,7 +5278,7 @@ app.post('/api/employees/bulk-status', authenticateToken, security.requirePermis
       sendAdminWhatsAppAlert(...args).catch(() => console.warn('Onboarding alert delivery failed'));
     }
     const updatedCount = ids.length;
-    return res.json({ success: true, count: updatedCount, status: targetStatus, canonicalStatus, message: `Successfully set ${updatedCount} employee(s) to ${targetStatus}.` });
+    return res.json({ success: true, count: updatedCount, employeeIds: ids, status: targetStatus, canonicalStatus, message: `Successfully set ${updatedCount} employee(s) to ${targetStatus}.` });
   } catch (e) {
     if (e.code === 'STALE_INBOX') {
       return res.status(409).json({ error: 'The pending selection changed. Review the refreshed inbox.' });
