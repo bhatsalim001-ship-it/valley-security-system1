@@ -13,7 +13,7 @@ const sharp = require('sharp');
 const crypto = require('crypto');
 const security = require('./lib/security');
 const migrator = require('./lib/migrator');
-const { saveLocalIntake } = require('./lib/localIntake');
+const { saveLocalIntake, recoverLocalIntake } = require('./lib/localIntake');
 const { changeEmployeeStatus } = require('./lib/statusChanges');
 const employeesLib = require('./lib/employees');
 const templatesLib = require('./lib/templates');
@@ -1669,10 +1669,17 @@ async function runImageMigration() {
 }
 
 // --------------------------------------------------------------------------
-// POSTGRESQL TABLE INIT & AUTO-MIGRATION
+// LOCAL INTAKE RECOVERY AND DATABASE READINESS
 // --------------------------------------------------------------------------
+const localIntakeStore = {
+  readLocalDb, writeLocalDb, readPhotosDb, writePhotosDb, journalPath: DB_PATH + '.intake'
+};
+
 async function initDatabase() {
-  if (!usePostgres) return;
+  if (!usePostgres) {
+    recoverLocalIntake(localIntakeStore);
+    return;
+  }
   await pool.query('SELECT 1');
   // The web process never migrates or seeds a live database during startup.
   if (!isolated || process.env.VSA_EMPTY_FIXTURE !== '1') {
@@ -2119,7 +2126,7 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
         client.release();
       }
     } else {
-      await saveLocalIntake({ readLocalDb, writeLocalDb, readPhotosDb, writePhotosDb },
+      await saveLocalIntake(localIntakeStore,
         empData, compressedPhoto, saveIntake);
     }
     invalidateEmployeeMediaCache(empId);

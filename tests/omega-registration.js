@@ -73,7 +73,7 @@ async function run() {
       const { saveLocalIntake } = require('../lib/localIntake');
       let photos = {}, writes = 0;
       const store = {
-        readLocalDb: read, readPhotosDb: () => photos, writePhotosDb: value => { photos = value; },
+        journalPath: dbPath + ".intake", readLocalDb: read, readPhotosDb: () => photos, writePhotosDb: value => { photos = value; },
         writeLocalDb: () => { writes++; throw Error('Write rejected'); }
       };
       await assert.rejects(saveLocalIntake(store, { id: 'Example' }, 'fixture', async () => {}), /Write rejected/);
