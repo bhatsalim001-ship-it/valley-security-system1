@@ -161,3 +161,11 @@ synchronous afterprint passed. Inspected six generated synthetic A4 pages.
 Browser sheets refresh employee details in groups of six. This adds requests
 for large sheets. Use server exports for large batches. Printer registration
 and OS print dialog behavior still need physical testing.
+
+## OMEGA-021 · Clear stale staff sessions and support retry during temporary outages
+
+tests/omega-session.js passed six synthetic workflows in each of Chromium,
+Firefox and WebKit. Covered duplicate and malformed sign-in, interrupted
+sign-out, cross-tab revocation and account replacement, startup retry, expired
+protected requests and Back, role denials and blocked storage. Existing
+account-wide logout remains in force. Google OAuth was not exercised.

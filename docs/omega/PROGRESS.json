@@ -2,10 +2,10 @@
   "project": "Valley Security System",
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
-  "current_phase": "07",
-  "current_task": "OMEGA-021",
-  "last_verified_commit": "4fddb8fd62c4153284bb53a46e7e66da2e36cedc",
-  "last_updated_utc": "2026-12-24T10:58:56Z",
+  "current_phase": "24",
+  "current_task": "OMEGA-023",
+  "last_verified_commit": "c225693ca5bc1ffe6a076ce92f8a4ee33e966f23",
+  "last_updated_utc": "2026-12-24T10:59:42Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -27,10 +27,11 @@
     "OMEGA-018",
     "OMEGA-019",
     "OMEGA-020",
+    "OMEGA-021",
     "OMEGA-022"
   ],
   "in_progress_tasks": [
-    "OMEGA-021"
+    "OMEGA-023"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -81,7 +82,8 @@
     "Official app icons, worker v31 upgrade and offline recovery",
     "OMEGA-018 Confirm onboarding decisions and preserve filtered, pending-only batches",
     "OMEGA-019 Protect the active document and its review during replacement",
-    "OMEGA-020 Validate current browser print selections and release temporary sheets"
+    "OMEGA-020 Validate current browser print selections and release temporary sheets",
+    "OMEGA-021 Clear stale staff sessions and support retry during temporary outages"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -93,5 +95,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Confirm session recovery across engines, then address offline cache readiness and dashboard data minimization."
+  "next_action": "Complete the service worker readiness and offline privacy checks. Verify dashboard photo projection, responsive flows and the release checklist."
 }

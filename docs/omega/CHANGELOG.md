@@ -24,3 +24,5 @@
 - OMEGA-019 · Protect the active document and its review during replacement.
 
 - OMEGA-020 · Validate current browser print selections and release temporary sheets.
+
+- OMEGA-021 · Clear stale staff sessions and support retry during temporary outages.

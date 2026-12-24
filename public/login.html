@@ -586,8 +586,6 @@
             set('login-firm-copy', C.name);
             const logoLetter = document.getElementById('login-logo-letter');
             if (logoLetter) logoLetter.innerText = C.nameShort.charAt(0).toUpperCase();
-            const emailInput = document.getElementById('email');
-
         });
 
         const loginForm = document.getElementById('login-form');
@@ -610,71 +608,84 @@
             errorMsg.style.display = 'none';
         }
 
-        loginForm.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            errorMsg.style.display = 'none';
-            spinner.style.display = 'inline-block';
-            const submit = loginForm.querySelector('[type=submit]');
+        // Browser storage is optional. Identity and permissions are read from
+        // the authenticated server after navigation, never persisted here.
+        for (const key of ['currentUser','vsa_user','vsa_last_employees_cache','vsa_gemini_api_key']) {
+            try { sessionStorage.removeItem(key); } catch {}
+            try { localStorage.removeItem(key); } catch {}
+        }
+        const notices = {
+            'expired': 'Your session expired. Sign in again to continue.',
+            'changed': 'Your account or permissions changed. Sign in again to continue.',
+            'other-tab': 'You signed out in another tab.',
+            'signed-out': 'You are signed out.',
+            'unconfirmed': 'Sign-out on all devices could not be confirmed. Sign in and retry when connected.'
+        };
+        let reason;
+        try {
+            reason = sessionStorage.getItem('vsa_staff_notice');
+            sessionStorage.removeItem('vsa_staff_notice');
+        } catch {}
+        if (Object.hasOwn(notices, reason)) {
+            if (reason === 'signed-out' || reason === 'other-tab') showSuccess(notices[reason]);
+            else showError(notices[reason]);
+        }
+
+        const submit = loginForm.querySelector('[type=submit]');
+        async function signIn(endpoint, payload) {
+            if (submit.disabled) return;
             submit.disabled = true;
-
-            try {
-                const response = await fetch('/api/login', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify({
-                        email: emailInput.value,
-                        password: passwordInput.value
-                    })
-                });
-
-                const data = await response.json();
-
-                if (response.ok) {
-                    sessionStorage.setItem('currentUser', JSON.stringify(data.user));
-                    window.location.href = '/index.html';
-                } else {
-                    showError(data.error || 'Authentication failed. Please verify credentials.');
-                    spinner.style.display = 'none';
-                }
-            } catch (err) {
-                showError('Connection error. Unable to reach security gateway.');
-                spinner.style.display = 'none';
-            } finally { submit.disabled = false; }
-        });
-
-        // Clear old user session when on the login page to prevent redirect loops
-        window.addEventListener('load', () => {
-            sessionStorage.removeItem('currentUser');
-        });
-
-        async function handleCredentialResponse(response) {
-            errorMsg.style.display = 'none';
+            loginForm.setAttribute('aria-busy','true');
+            errorMsg.style.display = successMsg.style.display = 'none';
             spinner.style.display = 'inline-block';
+            let navigating = false;
             try {
-                const res = await fetch('/api/auth/google-login', {
+                const response = await fetch(endpoint, {
                     method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify({
-                        token: response.credential
-                    })
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
                 });
-                const data = await res.json();
-                if (res.ok && data.success) {
-                    sessionStorage.setItem('currentUser', JSON.stringify(data.user));
-                    window.location.href = '/index.html';
-                } else {
-                    showError(data.error || 'Google authentication failed.');
+                const data = await response.json();
+                if (!response.ok || data.success !== true || !data.user?.email) {
+                    showError(data.error || 'Sign-in could not be confirmed. Please try again.');
+                    return;
+                }
+                passwordInput.value = '';
+                try {
+                    const channel = new BroadcastChannel('vsa-staff-session');
+                    channel.postMessage('signed-in');
+                    channel.close();
+                } catch {
+                    // Session validation in the dashboard also runs without messaging support.
+                }
+                window.location.replace('/index.html');
+                navigating = true;
+            } catch {
+                showError('Sign-in could not be confirmed. Check your connection and try again.');
+            } finally {
+                if (!navigating) {
+                    submit.disabled = false;
+                    loginForm.removeAttribute('aria-busy');
                     spinner.style.display = 'none';
                 }
-            } catch (err) {
-                showError('Connection error during Google authentication.');
-                spinner.style.display = 'none';
             }
         }
+
+        loginForm.addEventListener('submit', event => {
+            event.preventDefault();
+            signIn('/api/login', { email:emailInput.value.trim(), password:passwordInput.value });
+        });
+        function handleCredentialResponse(response) {
+            return signIn('/api/auth/google-login', { token:response.credential });
+        }
+        window.addEventListener('pagehide', () => { passwordInput.value = ''; });
+        window.addEventListener('pageshow', event => {
+            if (!event.persisted) return;
+            passwordInput.value = '';
+            submit.disabled = false;
+            loginForm.removeAttribute('aria-busy');
+            spinner.style.display = 'none';
+        });
 
         async function initGoogleSignIn() {
             try {

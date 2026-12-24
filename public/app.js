@@ -457,26 +457,94 @@ let currentRegistrationEmpId = null;
 let isApprovalAction = false;
 let directoryViewMode = 'card'; // 'card' or 'list'
 
-// Background activity check to detect if the server has been killed
-let serverStatusFailedAttempts = 0;
-function startServerStatusHeartbeat() {
-    setInterval(async () => {
-        if (document.hidden) return; // Skip in background tabs to conserve rate limit
-        try {
-            const response = await fetch('/api/lan-ip');
-            if (response.ok || response.status === 429) {
-                serverStatusFailedAttempts = 0; // reset on success or rate-limit
-            } else if (response.status >= 500) {
-                serverStatusFailedAttempts++;
-            }
-        } catch (err) {
-            serverStatusFailedAttempts++;
-        }
+// Account data comes from the server. Remove only the legacy staff keys, keeping
+// theme preferences, public application receipts and unrelated storage intact.
+function clearStaffStorage() {
+    for (const key of ['currentUser','vsa_user','vsa_last_employees_cache','vsa_gemini_api_key']) {
+        try { sessionStorage.removeItem(key); } catch {}
+        try { localStorage.removeItem(key); } catch {}
+    }
+}
 
-        if (serverStatusFailedAttempts >= 5) {
-            console.warn('⚠️ Server unreachable after multiple consecutive health checks.');
+let leavingStaffPage = false;
+let sessionChannel;
+function leaveStaffPage(reason) {
+    if (leavingStaffPage) return;
+    leavingStaffPage = true;
+    clearStaffStorage();
+    document.body.inert = true;
+    document.body.style.visibility = 'hidden';
+    VSA_STATE.currentUser = null;
+    VSA_STATE.employeesById.clear();
+    VSA_STATE.employees = VSA_STATE.allEmployeesPool = VSA_STATE.directoryEmployees = [];
+    VSA_STATE.analyticsOverview = VSA_STATE.summaryMetrics = null;
+    // Only a one-time notice code crosses navigation, never the former user.
+    try { sessionStorage.setItem('vsa_staff_notice', reason); } catch {}
+    if (reason === 'signed-out') sessionChannel?.postMessage('signed-out');
+    sessionChannel?.close();
+    window.location.replace('/login.html');
+}
+
+async function readStaffSession() {
+    const response = await fetch('/api/me', {cache:'no-store'});
+    if (response.status === 401 || response.status === 403) {
+        leaveStaffPage('expired');
+        return null;
+    }
+    if (!response.ok) throw new Error('Session unavailable');
+    const data = await response.json();
+    if (!data.success || !data.user?.email || !Array.isArray(data.user.permissions)) {
+        throw new Error('Session unavailable');
+    }
+    return data.user;
+}
+
+function startServerStatusHeartbeat() {
+    // Recheck the session when returning from another tab, including a role
+    // change. Do not discard edits on a temporary network outage.
+    let checking = false;
+    async function recheck() {
+        if (checking || leavingStaffPage || document.hidden) return;
+        checking = true;
+        try {
+            const user = await readStaffSession();
+            const previous = VSA_STATE.currentUser;
+            if (user && previous && (user.id !== previous.id || user.email !== previous.email ||
+                user.canonicalRole !== previous.canonicalRole)) leaveStaffPage('changed');
+        } catch {
+            // The next visibility event or heartbeat retries the check.
+        } finally {
+            checking = false;
         }
-    }, 60000); // Check every 60 seconds (calmed from 15s)
+    }
+    document.addEventListener('visibilitychange', recheck);
+    setInterval(recheck, 60000);
+}
+
+function monitorStaffSession() {
+    // All dashboard features share this boundary, including downloads and
+    // background polling. Public QR failures and role denials are independent.
+    const request = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+        const response = await request(...args);
+        if (response.status === 401 && response.url) {
+            const url = new URL(response.url);
+            if (url.origin === location.origin && url.pathname.startsWith('/api/') &&
+                !/^\/api\/(?:public\/|auth\/|login$|verify-card$|cards\/verify$)/.test(url.pathname)) {
+                leaveStaffPage('expired');
+            }
+        }
+        return response;
+    };
+    try {
+        sessionChannel = new BroadcastChannel('vsa-staff-session');
+        sessionChannel.onmessage = event => {
+            if (event.data === 'signed-out') leaveStaffPage('other-tab');
+            if (event.data === 'signed-in') leaveStaffPage('changed');
+        };
+    } catch {
+        // Browsers without cross-tab messaging still recheck on visibility and heartbeat.
+    }
 }
 
 // System Auto-Updates Checking Logic
@@ -557,17 +625,25 @@ function showUpdateBanner(newVersion) {
 
 // Document Ready Bootstrap
 document.addEventListener('DOMContentLoaded', async () => {
+    clearStaffStorage();
+    monitorStaffSession();
     try {
-        const response = await fetch('/api/me', {cache:'no-store'});
-        if (!response.ok) throw new Error('Session unavailable');
-        VSA_STATE.currentUser = (await response.json()).user;
-        sessionStorage.setItem('currentUser',JSON.stringify(VSA_STATE.currentUser));
+        const user = await readStaffSession();
+        if (!user || leavingStaffPage) return;
+        VSA_STATE.currentUser = user;
     } catch {
-        sessionStorage.removeItem('currentUser');
-        window.location.replace('/login.html');
+        // A temporary outage does not establish that the user has signed out.
+        const retry = document.createElement('button');
+        retry.className = 'btn btn-primary';
+        retry.type = 'button';
+        retry.textContent = 'Unable to check your session. Retry';
+        retry.addEventListener('click', () => location.reload());
+        document.body.replaceChildren(retry);
+        retry.focus();
         return;
     }
     updateUserHeader();
+    document.dispatchEvent(new Event('vsa:staff-ready'));
 
     // Set max DOB date constraint to today's date
     const dobInput = document.getElementById('form-dob');
@@ -636,7 +712,8 @@ function initThemeSwitch() {
     if (!themeBtn) return;
 
     // Check saved theme or default to dark
-    const savedTheme = localStorage.getItem('vsa-theme') || 'dark';
+    let savedTheme = 'dark';
+    try { savedTheme = localStorage.getItem('vsa-theme') || 'dark'; } catch {}
     if (savedTheme === 'dark') {
         document.body.classList.add('dark-theme');
         const darkIcon = themeBtn.querySelector('.theme-icon-dark');
@@ -648,7 +725,7 @@ function initThemeSwitch() {
     themeBtn.addEventListener('click', () => {
         document.body.classList.toggle('dark-theme');
         const isDark = document.body.classList.contains('dark-theme');
-        localStorage.setItem('vsa-theme', isDark ? 'dark' : 'light');
+        try { localStorage.setItem('vsa-theme', isDark ? 'dark' : 'light'); } catch {}
 
         const darkIcon = themeBtn.querySelector('.theme-icon-dark');
         const lightIcon = themeBtn.querySelector('.theme-icon-light');
@@ -715,14 +792,29 @@ function updateUserHeader() {
     }
 }
 
+let signingOut = false;
 async function logoutUser() {
-    if (await vsaConfirm('Sign out on all devices?', { title: 'Confirm Sign Out', confirmText: 'Logout', danger: true })) {
-        try {
-            const response = await fetch('/api/logout',{method:'POST'});
-            if (!response.ok) throw new Error('Logout unavailable');
-            sessionStorage.removeItem('currentUser');
-            window.location.replace('/login.html');
-        } catch { showToast('Sign-out could not be confirmed. Check your connection and try again.', 'error'); }
+    if (signingOut || leavingStaffPage) return;
+    signingOut = true;
+    const button = document.querySelector('.logout-btn');
+    try {
+        if (!await vsaConfirm('Sign out on all devices?', { title: 'Confirm Sign Out', confirmText: 'Logout', danger: true })) return;
+        if (button) button.disabled = true;
+        const response = await fetch('/api/logout', {method:'POST'});
+        const data = await response.json();
+        if (response.ok && data.success === true) {
+            leaveStaffPage('signed-out');
+        } else if (response.status === 503 && !data.offline) {
+            // Do not claim that any session ended when the response is ambiguous.
+            leaveStaffPage('unconfirmed');
+        } else {
+            throw new Error('Logout unavailable');
+        }
+    } catch {
+        showToast('Sign-out could not be confirmed. Check your connection and try again.', 'error');
+    } finally {
+        signingOut = false;
+        if (button) button.disabled = false;
     }
 }
 
@@ -1054,8 +1146,6 @@ async function fetchData() {
             ]);
 
             if (analyticsRes.status === 401 || (pageRes && pageRes.status === 401)) {
-                sessionStorage.removeItem('currentUser');
-                window.location.href = '/login.html';
                 return;
             }
 
@@ -1208,8 +1298,6 @@ async function refreshDashboardAnalytics() {
     try {
         const res = await fetch('/api/analytics/overview');
         if (res.status === 401) {
-            sessionStorage.removeItem('currentUser');
-            window.location.href = '/login.html';
             return;
         }
         if (res.ok) {
@@ -1822,8 +1910,6 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
             const res = await fetch(`/api/employees?${qs.toString()}`);
             if (seq !== directoryFetchSeq) return; // Stale response discarded
             if (res.status === 401) {
-                sessionStorage.removeItem('currentUser');
-                window.location.href = '/login.html';
                 return;
             }
             if (res.ok) {
@@ -2896,9 +2982,6 @@ async function submitEmployeePayload(empData, { isEdit = false, empId = null } =
             } catch (_) {}
         }
         if (response.status === 401) {
-            alert('Your session has expired. Please log in again.');
-            sessionStorage.removeItem('currentUser');
-            window.location.href = '/login.html';
             return { redirected: true, employee: null };
         }
         throw new Error(errorMsg);
@@ -6158,8 +6241,6 @@ async function openEmployeeProfile(empId, initialTab = 'overview') {
     try {
         const res = await fetch(`/api/employees/${encodeURIComponent(empId)}/profile`);
         if (res.status === 401) {
-            sessionStorage.removeItem('currentUser');
-            window.location.href = '/login.html';
             return;
         }
         const profile = await res.json();
@@ -21241,8 +21322,8 @@ async function initGeminiApiKeyManager() {
     };
 
     window.vsaInspectGeminiConfig = inspectServerGeminiConfig;
-    if (typeof window.hasClientPerm === 'function' && window.hasClientPerm('ai:use')) {
-        inspectServerGeminiConfig();
+    if (typeof window.hasClientPerm === 'function' && window.hasClientPerm('ai:use') && typeof window.vsaInspectGeminiConfig === 'function') {
+        window.vsaInspectGeminiConfig();
     }
 
     if (window.lucide) window.lucide.createIcons();
@@ -22901,10 +22982,12 @@ function setupOcrScanner() {
     } catch (e) {}
   }
 
-  setInterval(() => {
-    if (!document.hidden) checkNotifications();
-  }, 30000);
-  checkNotifications();
+  document.addEventListener('vsa:staff-ready', () => {
+    setInterval(() => {
+      if (!document.hidden && !leavingStaffPage) checkNotifications();
+    }, 30000);
+    checkNotifications();
+  }, {once:true});
 })();
 
 /* ==========================================================================
@@ -22938,7 +23021,6 @@ async function loadDeploymentsData() {
     try {
         const res = await fetch('/api/deployment-projects');
         if (res.status === 401) {
-            window.location.href = '/login.html';
             return;
         }
         if (!res.ok) {
@@ -24114,31 +24196,9 @@ async function deleteOrArchiveProject(projectId) {
         if (canViewBulkJobs()) loadAdminBulkJobs();
     }
 
-    async function syncCurrentSession() {
-        try {
-            const res = await fetch('/api/me');
-            if (!res.ok) return;
-            const data = await res.json();
-            if (data && data.user) {
-                if (window.VSA_STATE) window.VSA_STATE.currentUser = data.user;
-                try {
-                    localStorage.setItem('vsa_user', JSON.stringify({
-                        email: data.user.email,
-                        name: data.user.name,
-                        role: data.user.canonicalRole || data.user.role
-                    }));
-                } catch (_) {}
-                if (typeof updateUserHeader === 'function') updateUserHeader();
-                applyUiPermissionGuards(data.user);
-                if (hasClientPerm('ai:use') && typeof window.vsaInspectGeminiConfig === 'function') {
-                    window.vsaInspectGeminiConfig();
-                }
-                refreshAdminConsoleFeeds();
-            }
-        } catch (err) {
-            console.warn('Session RBAC sync skipped:', err);
-        }
-    }
+    document.addEventListener('vsa:staff-ready', () => {
+        applyUiPermissionGuards(VSA_STATE.currentUser);
+    }, {once:true});
 
     if (typeof window !== 'undefined') {
         window.refreshDashboardAnalytics = refreshDashboardAnalytics;
@@ -24147,8 +24207,6 @@ async function deleteOrArchiveProject(projectId) {
     }
 
     document.addEventListener('DOMContentLoaded', () => {
-        syncCurrentSession();
-
         const createForm = document.getElementById('form-rbac-create-user');
         if (createForm) {
             createForm.addEventListener('submit', async (e) => {
@@ -24268,4 +24326,10 @@ async function deleteOrArchiveProject(projectId) {
 
 
 
+// Hide private content before the browser snapshots a history entry.
+window.addEventListener('pagehide', event => {
+    if (event.persisted) document.body.style.visibility = 'hidden';
+    sessionChannel?.close();
+    sessionChannel = null;
+});
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
