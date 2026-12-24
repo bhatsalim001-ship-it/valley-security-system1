@@ -1,0 +1,106 @@
+# Validation log
+
+## Original 7b3e3ed
+
+Node 24.22.3 / npm 11.19.1 on Debian 13, two CPU quota. Clean npm ci
+using a writable npm cache. 265 packages installed, npm audit reported zero
+advisories. The default home cache was unwritable. No .env or live data.
+
+- Release build failed at the new home.html JSON-LD. Lint passed.
+- Ran all 16 test targets including lint/build, npm test, security, audit,
+  print and phases 2–11 plus every additional root verify script via
+  scripts/safe_test_runner.js. Phase 8 failed starting Chromium and passed
+  with a local container launcher (28). Phase 9 failed on the absent
+  employee_images directory and passed after creating it (26). The other
+  test targets passed. Typography failed 1 of 40. Gemini live calls skipped
+  by design. See below for reruns.
+- Isolated audit passed 40 checks on JSON and 40 on PostgreSQL 17.12 using
+  a disposable, empty loopback database. Use postgresql:// as the URL scheme.
+  No production ledger change. Phase 11 passed 73.
+- Chromium 156.0.8078.79, tests/omega4-layout.js on the baseline, 276 samples
+  (23 screen/theme combinations × 12 widths). No reported page errors, root
+  or monitored panel overflow, broken visible images or desktop violations of
+  the ten selected axe rules. Home was outside that sweep.
+- Build now validates JSON separately. Typography 40/40, creator edition 14/14
+  and phase 9 26/26 passed after the font and directory repairs.
+
+## Resumed baseline at 3792907
+
+Clean detached worktree, Node 24.24.0, npm 11.21.3, Debian 13, no .env.
+npm ci installed 265 packages. Ran 43 commands covering build, lint, all npm
+test targets through phase 11 and each remaining root verify file via the safe
+runner. The OS browser launcher had no executable. Phases 3, 4, 5, 8, 11,
+creator and directory failed to connect to a browser. Re-ran these plus
+phases 6 and 7 with a temporary Chromium 158.0.8127.0 executable. All
+43 command outcomes then passed, including 73 phase 11 checks and 84 security
+checks. Provider calls excluded. The audit also passed 40 checks on an empty
+disposable PostgreSQL 17.12 loopback cluster using the modified fixture schema.
+
+Playwright omega4-layout produced 276 samples, 23 screen/theme cases by 12 widths,
+on the detached baseline. No root or monitored panel overflow, missing visible
+images, captured console/page errors or violations of the ten desktop axe rules.
+The landing page is outside this original sweep. Captures stay in private scratch.
+
+## Recovery at 81258d9
+
+Node 24.24.0, npm 11.21.3, no .env. Clean npm ci installed 265 packages.
+Build, lint and test:audit passed. The audit passed 40 checks each on JSON and
+a fresh disposable PostgreSQL 17.12 loopback cluster with the fixture schema.
+The first new selection assertion in tests/omega-status.js failed on both
+stores. A supplied empty selection returned 200 where a refusal was expected.
+The subsequent transaction checks require the implementation.
+
+## OMEGA-005 from d5c34ec
+Node 24.22.3. Reproduced 200 instead of 400 on JSON and PostgreSQL 17.12.
+After repair tests/omega-status.js passed on both via safe_test_runner and direct
+empty loopback fixture respectively. Includes absent body, invalid selections,
+concurrent approvals, scoped rejection, one notice, archive and injected write
+failure. Release build, lint, security (84), audit JSON (40), phase 3 (52),
+npm test (24), deployment projects and card approval sync (5) passed.
+The bulk speed test initially looked for removed inline assignments. Updated
+its route assertion for delegation and reran (19 passed). No live providers.
+
+## OMEGA-006
+tests/omega-directory.js passed JSON and disposable PostgreSQL 17.12. Chromium with OMEGA_BROWSER=1 and external Playwright passed fresh dashboard inbox and expiry drill-down. The first UI assertion targeted only table rows, corrected to include default card view. Build, lint and phase 3 (52) passed. Phase 8 initially failed launching Chromium, passed 28 with isolated container launcher. Count only Pending in the inbox. Pending Verification remains a separate directory status. Use the newest issued card ahead of legacy dates.
+
+## OMEGA-007
+tests/omega-registration.js passed on JSON and disposable PostgreSQL. Concurrent identical requests returned one success and one conflict. Confirmed one card, selected project, media compensation on JSON and journal failure rollback on PostgreSQL. Chromium delayed 404 test passed after targeting the actual custom alert. Safe runner onboarding portal 66, smart capture 67 and audit 40 passed. Build and lint passed. No cross-process load test or crash simulation.
+
+## OMEGA-008
+Ran scripts/omega-inventory.py then --check. Reproduced 682 controls across eight public HTML files and nine shell sections. Reviewed migration references and deployment gaps. Dynamic control behavior and restore drills are separate validation tasks.
+
+## OMEGA-009
+tests/omega-sheet.js parsed 28 A4 pages across seven layout and orientation pairs. Checked centered bounds and mirrored partial rows. test:print passed side order and invalid-layout HTTP 400 cases. Phase 6 passed 29 including 500-card jobs. Phase 7 documents passed 30. Build and lint passed. Physical calibration still requires printer testing.
+
+## OMEGA-010
+PostgreSQL 17.12 fresh and --legacy rehearsal passed using original migration SQL 001 through 005, read-only status, two simultaneous installers, repeat skip, rejection of non-latest rollback and synthetic checksum mismatch. Verified linked and orphan media, employee status and sequence floor. Post-extraction omega-status passed on PostgreSQL. Build and lint passed. Historical SQL unchanged.
+
+## OMEGA-011
+See PERFORMANCE.md. Isolated directory PostgreSQL, lint and build passed after the query change. The regression sweep during OMEGA-010 ran 43 commands including build/lint, all npm tests and remaining root verify scripts through safe_test_runner. 42 initially passed including 73 phase 11 checks. Phase 10 looked for inline SQL. Updated the static check for the shared fixture and verified the rerun. No live providers.
+
+## OMEGA-012
+tests/omega-intake-recovery.js stopped child processes before media, after media and after employee commit. Repeated recovery kept committed records and unrelated media intact. A conflicting replacement refused recovery without altering files. JSON omega-registration, onboarding portal (66), build and lint passed.
+
+## OMEGA-013
+omega-profile passed injected refusal with photo, duplicate flag, status and card rollback, plus overlapping edits returning one success and one conflict. omega-status passed PostgreSQL injected journal failure on PUT. JSON intake-recovery, status and registration passed. Audit 40 on each store. Phase 2 (51), phase 3 (52), phase 11 (73), build and lint passed.
+
+## OMEGA-014
+tests/omega-directory.js passed on JSON and PostgreSQL including literal wildcard searches, invalid filter refusal, separate pending states, legacy arrays and cursor traversal. Browser inbox and expiration navigation passed. Directory pool 32, phase 3 52, phase 9 26, security 84, lint and build passed.
+
+## OMEGA-015
+omega-shutdown.js reproduced immediate SIGTERM exit before the change. After repair the same signal during an 80-employee export produced 10 parseable PDF pages, persisted 80 successes and exited with code zero on JSON and isolated PostgreSQL. Lint, build, phase 6 (29), phase 11 (73) and print checks passed.
+
+## OMEGA-016 and 017
+The 43-command sweep passed 42 commands initially. Phase 14 expected the last of
+two search terms to win. Restored that behavior while keeping repeated pagination
+invalid. npm test then passed 24/24. Directory probes passed both stores and browser.
+Build and lint reran successfully. tests/omega-diagnostics.js checked synthetic
+registration stdout and stderr plus representative error objects. Gemini wiring
+10/10 static checks. No live provider traffic.
+
+Chromium 156.0.8078.79 ran tests/omega4-layout.js over 276 samples (23 screen/theme
+cases × 12 widths). Zero captured errors, broken visible images, root or monitored
+panel overflow and zero violations of the ten selected desktop axe rules. Separate
+tests/omega-home.js initially reproduced brand overlap at 320px. After the fix,
+12 widths passed, including axe WCAG A/AA tags at 320, 390 and 1440 plus keyboard
+skip navigation. Automated scans cannot certify manual screen-reader behavior.

@@ -12,11 +12,19 @@ for (const folder of ['lib','services','public','scripts','tests','benchmarks'])
 }
 for(const f of fs.readdirSync('.')) if(f.endsWith('.test.js')) sources.push(f);
 for (const file of sources) new vm.Script(fs.readFileSync(file,'utf8'),{filename:file});
-let inline=0;
+let inline=0, structured=0;
 for(const name of fs.readdirSync('public').filter(f=>f.endsWith('.html'))) {
   const html=fs.readFileSync(path.join('public',name),'utf8');
-  for(const [,code] of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/ig)) {
-    if(code.trim()){new vm.Script(code,{filename:name});inline++;}
+  for(const [,attrs,code] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/ig)) {
+    if (/\stype\s*=\s*["']application\/(?:ld\+)?json["']/i.test(attrs)) {
+      try { JSON.parse(code); } catch (err) {
+        throw new Error(`Invalid inline JSON in ${name}: ${err.message}`);
+      }
+      structured++;
+    } else if (code.trim()) {
+      new vm.Script(code,{filename:name});
+      inline++;
+    }
   }
   for (const [,url] of html.matchAll(/<(?:script|link)\b[^>]*?\b(?:src|href)="([^"]+)"/ig)) {
     const file=url.split('?')[0].replace(/^\//,'');
@@ -27,4 +35,4 @@ for(const name of fs.readdirSync('public').filter(f=>f.endsWith('.html'))) {
 for(const file of assets.values())fs.accessSync(file,fs.constants.R_OK);
 for(const name of Object.keys(require('../package.json').dependencies))require.resolve(name);
 require('bcrypt');require('sharp');
-console.log('Release validation passed',sources.length,'JS files,',inline,'inline scripts,',assets.size,'package assets and native module loading.');
+console.log('Release validation passed',sources.length,'JS files,',inline,'inline scripts,',structured,'JSON blocks,',assets.size,'package assets and native module loading.');

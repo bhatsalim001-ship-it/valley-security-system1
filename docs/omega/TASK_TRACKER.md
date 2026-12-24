@@ -1,0 +1,21 @@
+# Work ledger
+ID | Priority | Status | Task and files | Acceptance | Notes and evidence | Commit
+---|---|---|---|---|---|---
+OMEGA-001 | P1 | VERIFIED | Recovery in AGENTS.md and docs/omega | Exact brief and remote branch | New branch from 7b3e3ed, byte comparison and matching git ls-remote | 9faaf64
+OMEGA-002 | P1 | VERIFIED | Baseline in tests, package.json and server.js | Record actual results and inventory | TEST_RESULTS.md, original fixture | 7b3e3ed
+OMEGA-003 | P1 | VERIFIED | Release check, public/verification.html and employee_images | Build and baseline failures resolved | Validate JSON-LD and local font, preserve empty folder. See TEST_RESULTS | 3792907
+OMEGA-004 | P1 | VERIFIED | Resumed baseline and API inventory in docs/omega | Reconcile history, count routes, rerun suites | 105 declarations, 43 commands, isolated PostgreSQL and layout results in TEST_RESULTS | 81258d9
+OMEGA-005 | P0 | VERIFIED | Status transactions in server.js and lib/employees.js | No partial approvals or incorrect selection | Exercise JSON and isolated PostgreSQL, including rollback | 5efa803
+OMEGA-006 | P1 | VERIFIED | Directory and analytics in server.js, lib | Match actionable counts to actual records | Compare pending and expiring with issued cards | 148f8d9
+OMEGA-007 | P1 | VERIFIED | Registration in server.js and public/register.html | Preserve selected project and avoid duplicate or partial intake | Isolated intake tests in TEST_RESULTS | 4aa377a
+OMEGA-008 | P2 | VERIFIED | Screen, data and operational inventory in docs/omega | Map actual controls, stores, configuration and recovery | Inspect sources and reproduce counts | bc62247
+OMEGA-009 | P1 | VERIFIED | A4 geometry in services/pdfGenerator.js | Emit only fitting layouts, preserve side order | Seven fitting geometry and PDF checks in TEST_RESULTS | f8d5eb6
+OMEGA-010 | P1 | VERIFIED | Database parity in tests/lib/fixtureSchema.js, migrations and lib/migrator.js | Compare fixture against historical SQL, verify clean and repeatable install path | See TEST_RESULTS, isolated PostgreSQL | 6c9878d
+OMEGA-011 | P2 | VERIFIED | PostgreSQL expiry metrics in lib/analytics.js | Measure and remove redundant latest-card reads | Synthetic comparison only | 6a1df53
+OMEGA-012 | P1 | VERIFIED | Local intake recovery, lib/localIntake.js and server.js | Recover photo/store interruption without losing linked data | Simulated interruption pending | 3ccf999
+OMEGA-013 | P1 | VERIFIED | Employee profile edits in server.js | Reject stale writes and roll back profile, duplicate flags, media and journal when persistence fails | See TEST_RESULTS for rollback and concurrency | d958119
+OMEGA-014 | P1 | VERIFIED | Directory request validation in server.js | Validate pagination and filter inputs, preserve legacy calls and return consistent results across stores | Compare JSON and PostgreSQL | 925bbd3
+OMEGA-015 | P1 | VERIFIED | Graceful shutdown in server.js and services/bulkJobs.js | Drain active requests and jobs before closing PostgreSQL with a bounded shutdown | Test with isolated processes | 3a9804f
+OMEGA-016 | P1 | VERIFIED | Server diagnostics privacy in server.js, lib and services | Keep employee data, SQL details and provider messages out of routine logs | Validate with synthetic sentinels | 0b15332
+OMEGA-017 | P2 | VERIFIED | Landing page mobile nav and skip link in public/home.html | No 320px collision and working keyboard skip | tests/omega-home.js, 12 widths | 8b7e0aa
+OMEGA-018 | P1 | IN_PROGRESS | Pending onboarding actions in public/app.js and server.js | Show only confirmed status changes, avoid stale approvals and partial bulk changes | Isolated Chromium review | pending

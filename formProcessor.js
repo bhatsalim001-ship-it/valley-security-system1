@@ -1,3 +1,4 @@
+const { diagnostic } = require('./lib/diagnostics');
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const sharp = require('sharp');
 
@@ -214,7 +215,7 @@ Do not include markdown code block tags. Return only the raw JSON.`;
             err.message.includes('ETIMEDOUT')
         );
         if (isTransientFailure && primaryModel !== fallbackModel) {
-            console.warn(`[Form Scanner] Primary model ${primaryModel} transient failure. Auto-falling back to ${fallbackModel}...`);
+            console.warn('[Form Scanner] Primary model unavailable. Using fallback.');
             try {
                 const modernFb = genAI.getGenerativeModel({ model: 'gemini-4-hydrogen' });
                 result = await modernFb.generateContent([...imageParts, prompt]);
@@ -232,7 +233,7 @@ Do not include markdown code block tags. Return only the raw JSON.`;
     try {
         data = parseGeminiJson(responseText);
     } catch (e) {
-        console.error("Failed to parse Gemini JSON output:", responseText, e.message);
+        console.error("Failed to parse Gemini JSON output:", diagnostic(e));
         throw new Error("AI returned invalid JSON formatting. Please try again.");
     }
 
@@ -263,7 +264,6 @@ Do not include markdown code block tags. Return only the raw JSON.`;
 
         if (ymin < ymax && xmin < xmax && ymin >= 0 && xmax <= 100) {
             photoBox = { ymin, xmin, ymax, xmax };
-            console.log("Using Gemini-detected photo coordinates:", photoBox);
         }
     }
 
@@ -283,7 +283,7 @@ Do not include markdown code block tags. Return only the raw JSON.`;
         
         croppedPhotoBase64 = `data:image/jpeg;base64,${croppedPhotoBuffer.toString('base64')}`;
     } catch (err) {
-        console.error("Sharp photo cropping failed, using fallback:", err);
+        console.error("Sharp photo cropping failed, using fallback:", diagnostic(err));
     }
 
     // Clean dynamic detection values from client response payload

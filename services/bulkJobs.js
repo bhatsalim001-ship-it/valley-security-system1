@@ -1,3 +1,4 @@
+const { diagnostic } = require('../lib/diagnostics');
 /**
  * Asynchronous Bulk ID Card Operations Queue & Job Store (Phase 6: P6-02)
  * Handles non-blocking 500+ card batch jobs, progress polling, partial failure reporting,
@@ -10,6 +11,12 @@ const crypto = require('crypto');
 const pdfGenerator = require('./pdfGenerator');
 const templatesLib = require('../lib/templates');
 const employeesLib = require('../lib/employees');
+
+const activeJobs = new Set();
+
+async function drainJobs() {
+  while (activeJobs.size) await Promise.allSettled([...activeJobs]);
+}
 
 function resolveArtifactsDir() {
   if (process.env.VSA_BULK_ARTIFACTS_DIR) {
@@ -332,7 +339,7 @@ async function enqueueBulkCardJob(ctx, {
   });
 
   // Schedule execution cleanly off the request turn so HTTP returns 202 Accepted immediately
-  setImmediate(async () => {
+  const task = new Promise(resolve => setImmediate(resolve)).then(async () => {
     let artifactPath = null;
     try {
       await updateJobRow(ctx, jobId, { status: 'RUNNING', startedAt: new Date().toISOString() });
@@ -439,7 +446,7 @@ async function enqueueBulkCardJob(ctx, {
         await onComplete(await getBulkJob(ctx, jobId));
       }
     } catch (err) {
-      console.error(`Bulk job ${jobId} failed:`, err);
+      console.error(`Bulk job ${jobId} failed:`, diagnostic(err));
       if (artifactPath) {
         try {
           if (fs.existsSync(artifactPath)) fs.rmSync(artifactPath, { force: true });
@@ -447,16 +454,19 @@ async function enqueueBulkCardJob(ctx, {
       }
       await updateJobRow(ctx, jobId, {
         status: 'FAILED',
-        errorMessage: err.message || 'Bulk PDF generation error',
+        errorMessage: 'Bulk PDF generation failed: ' + diagnostic(err),
         completedAt: new Date().toISOString()
       }).catch(() => {});
     }
   });
 
+  activeJobs.add(task);
+  task.then(() => activeJobs.delete(task), () => activeJobs.delete(task));
   return initialJob;
 }
 
 module.exports = {
+  drainJobs,
   resolveArtifactsDir,
   formatJobRecord,
   resolveBatchEmployees,

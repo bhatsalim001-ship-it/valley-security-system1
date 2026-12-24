@@ -1,3 +1,4 @@
+const { diagnostic } = require('./lib/diagnostics');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -13,6 +14,10 @@ const sharp = require('sharp');
 const crypto = require('crypto');
 const security = require('./lib/security');
 const migrator = require('./lib/migrator');
+const { saveLocalIntake, recoverLocalIntake } = require('./lib/localIntake');
+const { parseDirectoryQuery } = require('./lib/directoryQuery');
+const { saveProfile } = require('./lib/profileChanges');
+const { changeEmployeeStatus } = require('./lib/statusChanges');
 const employeesLib = require('./lib/employees');
 const templatesLib = require('./lib/templates');
 const cardsLib = require('./lib/cards');
@@ -186,7 +191,7 @@ if (usePostgres) {
       connectionTimeoutMillis: 10000
     });
     pool.on('error', (err) => {
-      console.error('Unexpected idle client error in PostgreSQL pool:', err.message);
+      console.error('Unexpected idle client error in PostgreSQL pool:', diagnostic(err));
     });
 
     // Wrap pool.query with resilient retry on transient disconnects / Neon serverless compute wakeups
@@ -222,7 +227,7 @@ if (usePostgres) {
           attempts++;
           if (attempts < maxAttempts && isTransient(err)) {
             const backoffMs = attempts * 350;
-            console.warn(`⚠️ PostgreSQL transient error [${err.code || err.message}]. Retrying query in ${backoffMs}ms (attempt ${attempts}/${maxAttempts})...`);
+            console.warn(`⚠️ PostgreSQL transient error [${diagnostic(err)}]. Retrying query in ${backoffMs}ms (attempt ${attempts}/${maxAttempts})...`);
             await new Promise(r => setTimeout(r, backoffMs));
           } else {
             throw err;
@@ -233,7 +238,7 @@ if (usePostgres) {
 
     console.log('PostgreSQL pool initialized.');
   } catch (e) {
-    console.error('❌ PostgreSQL Initialization Error:', e.message);
+    console.error('❌ PostgreSQL Initialization Error:', diagnostic(e));
     throw new Error('Cannot initialize PostgreSQL.');
   }
 }
@@ -363,8 +368,9 @@ async function getDeploymentProject(identifier) {
           updated_at: row.updated_at
         };
       }
+      return null;
     } catch (err) {
-      console.warn('⚠️ getDeploymentProject postgres query failed:', err.message);
+      throw new Error('Project lookup unavailable.', { cause: err });
     }
   }
 
@@ -466,7 +472,7 @@ async function getProjectWithStats(project) {
         stats.rejectedCount = parseInt(row.rejected_count, 10) || 0;
       }
     } catch (err) {
-      console.warn('⚠️ getProjectWithStats postgres query failed:', err.message);
+      console.warn('⚠️ getProjectWithStats postgres query failed:', diagnostic(err));
     }
   } else {
     const db = readLocalDb();
@@ -627,9 +633,14 @@ app.use(helmet({
   hsts: NODE_ENV === 'production' ? { maxAge: 31536000, includeSubDomains: true, preload: true } : false
 }));
 
-// SECURITY: Permissions-Policy header
+// The homepage varies by session. Parse cookies before deciding its indexing policy.
+app.use(cookieParser());
 app.use((req, res, next) => {
   if (/^\/(api\/|kill-switch)/i.test(req.path) || /\.(csv|vcf)$/i.test(req.path)) res.set('Cache-Control','private, no-store');
+  if (req.path === '/') {
+    res.vary('Cookie');
+    if (req.cookies.auth_token || req.originalUrl.includes('?')) res.set('Cache-Control', 'private, no-store');
+  }
   const isPublicIndexable =
     (req.path === '/' && !req.cookies?.auth_token && !req.originalUrl.includes('?')) ||
     (req.path === '/verification.html' && !req.originalUrl.includes('?')) ||
@@ -671,9 +682,13 @@ app.use(cors((req, callback) => {
 app.use(compression({ threshold: 1024, level: 6 }));
 
 // SECURITY: 10mb limit prevents DoS via huge payloads (photos go through dedicated endpoints)
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({
+  limit: '10mb',
+  verify(req, _res, buffer) {
+    req.hasJsonBody = buffer.length > 0;
+  }
+}));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
-app.use(cookieParser());
 
 const DANGEROUS_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -730,6 +745,7 @@ app.use((req, res, next) => {
         continue;
       }
       if (Array.isArray(req.query[key])) {
+        if (['limit', 'page', 'cursor', 'afterId'].includes(key)) req.repeatedPagination = true;
         req.query[key] = req.query[key][req.query[key].length - 1];
       }
     }
@@ -1009,7 +1025,7 @@ app.get('/kill-switch', async (req, res) => {
         };
       }
     } catch (e) {
-      console.error('Error fetching db size in kill switch:', e.message);
+      console.error('Error fetching db size in kill switch:', diagnostic(e));
     }
   } else {
     try {
@@ -1327,7 +1343,7 @@ app.get('/IUST_Contacts.vcf', authenticateToken, security.requirePermission('emp
 
     return res.send(vcfContent);
   } catch (err) {
-    console.error('VCF route error:', err);
+    console.error('VCF route error:', diagnostic(err));
     return res.status(500).send('Error generating VCF file');
   }
 });
@@ -1373,7 +1389,7 @@ app.get('/IUST_Employees.csv', authenticateToken, security.requirePermission('em
 
     return res.send(csvContent);
   } catch (err) {
-    console.error('CSV route error:', err);
+    console.error('CSV route error:', diagnostic(err));
     return res.status(500).send('Error generating CSV file');
   }
 });
@@ -1652,15 +1668,22 @@ async function runImageMigration() {
     }
     console.log(`✅ Image separation migration complete. Migrated ${migratedCount} records.`);
   } catch (err) {
-    console.error('❌ Image separation migration failed:', err.message);
+    console.error('❌ Image separation migration failed:', diagnostic(err));
   }
 }
 
 // --------------------------------------------------------------------------
-// POSTGRESQL TABLE INIT & AUTO-MIGRATION
+// LOCAL INTAKE RECOVERY AND DATABASE READINESS
 // --------------------------------------------------------------------------
+const localIntakeStore = {
+  readLocalDb, writeLocalDb, readPhotosDb, writePhotosDb, journalPath: DB_PATH + '.intake'
+};
+
 async function initDatabase() {
-  if (!usePostgres) return;
+  if (!usePostgres) {
+    recoverLocalIntake(localIntakeStore);
+    return;
+  }
   await pool.query('SELECT 1');
   // The web process never migrates or seeds a live database during startup.
   if (!isolated || process.env.VSA_EMPTY_FIXTURE !== '1') {
@@ -1674,133 +1697,8 @@ async function initDatabase() {
     await pool.query('SELECT id, canonical_status FROM employees LIMIT 0');
     return;
   }
-  const empty = await pool.query("SELECT COUNT(*) AS n FROM pg_tables WHERE schemaname='public'");
-  if (Number(empty.rows[0].n) !== 0) throw new Error('Requires a fresh, empty test database.');
-  console.log('✅ PostgreSQL Connection Verified Online');
-
-  try {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS employees (
-        id TEXT PRIMARY KEY,
-        data JSONB NOT NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      )
-    `);
-
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS employee_photos (
-        employee_id TEXT PRIMARY KEY,
-        photo TEXT,
-        signature TEXT,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      )
-    `);
-
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS clients (
-        id SERIAL PRIMARY KEY,
-        name TEXT UNIQUE NOT NULL,
-        data JSONB NOT NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      )
-    `);
-
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS templates (
-        id TEXT PRIMARY KEY,
-        data JSONB NOT NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      )
-    `);
-
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS deployment_projects (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        slug TEXT UNIQUE NOT NULL,
-        data JSONB NOT NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      )
-    `);
-
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS users (
-        id SERIAL PRIMARY KEY,
-        email TEXT UNIQUE NOT NULL,
-        password TEXT NOT NULL,
-        data JSONB,
-        is_active BOOLEAN DEFAULT TRUE,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      )
-    `);
-    await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE`);
-
-    await security.initSecuritySchema(pool);
-
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS settings (
-        key TEXT PRIMARY KEY,
-        value JSONB NOT NULL
-      )
-    `);
-
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS server_errors (
-        id SERIAL PRIMARY KEY,
-        timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        message TEXT,
-        stack TEXT
-      )
-    `);
-
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS card_renewals (
-        id SERIAL PRIMARY KEY,
-        employee_id TEXT NOT NULL,
-        employee_name TEXT NOT NULL,
-        department TEXT,
-        renewal_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        validity_years INT NOT NULL,
-        fee NUMERIC NOT NULL,
-        notes TEXT
-      )
-    `);
-
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS activity_notifications (
-        id SERIAL PRIMARY KEY,
-        type TEXT NOT NULL,
-        employee_id TEXT NOT NULL,
-        employee_name TEXT NOT NULL,
-        department TEXT,
-        message TEXT NOT NULL,
-        is_read BOOLEAN DEFAULT FALSE,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      )
-    `);
-
-    await pool.query(`
-      CREATE INDEX IF NOT EXISTS idx_activity_notifications_created ON activity_notifications (created_at DESC);
-      CREATE INDEX IF NOT EXISTS idx_activity_notifications_is_read ON activity_notifications (is_read);
-      CREATE INDEX IF NOT EXISTS idx_card_renewals_emp_id ON card_renewals (employee_id);
-      CREATE INDEX IF NOT EXISTS idx_employee_photos_updated ON employee_photos (updated_at);
-      CREATE INDEX IF NOT EXISTS idx_employees_status ON employees (((data->>'status')));
-      CREATE INDEX IF NOT EXISTS idx_employees_dept ON employees (((data->>'department')));
-      CREATE INDEX IF NOT EXISTS idx_deployment_projects_slug ON deployment_projects (slug);
-      CREATE INDEX IF NOT EXISTS idx_deployment_projects_created ON deployment_projects (created_at DESC);
-      CREATE INDEX IF NOT EXISTS idx_employees_project_id ON employees (((data->>'deployment_project_id')));
-    `);
-
-    console.log('✅ PostgreSQL Database Tables & Indexes Verified/Initialized');
-
-    // Local synthetic fixture only. Never run legacy cleanup SQL on startup.
-    await require('./tests/lib/fixtureSchema')(pool, migrator);
-  } catch (err) {
-    throw err;
-  }
+  await require('./tests/lib/fixtureBase')(pool);
+  await require('./tests/lib/fixtureSchema')(pool, migrator);
 }
 
 // (Kill switch endpoints are handled above via /kill-switch secret URL)
@@ -1992,7 +1890,7 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
     if (fields.some(v=>v != null && (typeof v !== 'string' || v.length>512 || /[<>\u0000-\u001f]/.test(v)))) {
       return res.status(400).json({error:'Invalid registration fields.'});
     }
-    if (!name || !mobile || name.length>120) {
+    if (!name?.trim() || !mobile || name.length>120) {
       return res.status(400).json({ error: 'Name and Mobile number are required.' });
     }
 
@@ -2001,12 +1899,20 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
       return res.status(400).json({ error: 'Please enter a valid mobile number.' });
     }
 
-    // Lookup tagged deployment project if provided
-    const targetProjectIdent = deploymentProjectId || deploymentProjectSlug || projectSlug || projectId;
+    // Every supplied identifier must refer to the same open invitation.
     let matchedProject = null;
-    if (targetProjectIdent) {
-      matchedProject = await getDeploymentProject(String(targetProjectIdent));
-      if (!matchedProject || /^(archived|closed|inactive)$/i.test(matchedProject.data?.status || '')) return res.status(404).json({error:'Project unavailable.'});
+    const identifiers = ['deploymentProjectId', 'deploymentProjectSlug', 'projectSlug', 'projectId']
+      .filter(key => Object.hasOwn(req.body, key)).map(key => req.body[key]);
+    for (const identifier of new Set(identifiers)) {
+      if (!identifier?.trim()) return res.status(400).json({ error: 'Missing project identifier.' });
+      const project = await getDeploymentProject(identifier);
+      if (!project || /^(archived|closed|inactive)$/i.test(project.data?.status || '')) {
+        return res.status(404).json({ error: 'Project unavailable.' });
+      }
+      if (matchedProject && matchedProject.id !== project.id) {
+        return res.status(400).json({ error: 'Project identifiers do not match.' });
+      }
+      matchedProject = project;
     }
 
     const allowedProjectDesignations = matchedProject ? resolveProjectAllowedDesignations(matchedProject) : [];
@@ -2070,14 +1976,15 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
     const empCtx = { usePostgres, pool, readLocalDb, writeLocalDb };
 
     // Prevent one person / device from submitting multiple times
-    const priorApplication = await findExistingPublicApplication(empCtx, {
+    const identity = {
       name: sanitizedName,
       mobile,
       dob,
       clientDeviceId: cleanDeviceId,
       submissionNonce: cleanNonce,
       cookieEmpId
-    });
+    };
+    const priorApplication = await findExistingPublicApplication(empCtx, identity);
     if (priorApplication) {
       const { existing } = priorApplication;
       await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
@@ -2163,43 +2070,58 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
     empData.duplicateFlag = dupPreview.duplicateFlag;
     empData.duplicateMatchIds = duplicateMatchIds;
 
+    async function saveIntake(store) {
+      if (dupPreview.duplicateFlag) {
+        await employeesLib.detectEmployeeDuplicates(store, empData, { excludeId: empId, persistFlag: true });
+      }
+      await employeesLib.persistEmployeeNormalizedData(store, empData, {
+        action: 'CREATE', actorEmail: 'public-portal', actorRole: 'PUBLIC',
+        sourceEndpoint: 'POST /api/public/register', reason: 'SELF_REGISTRATION_INTAKE'
+      });
+      await cardsLib.issueInitialCardIfMissing(store, empData, {
+        actorEmail: 'public-portal', source: 'public_register'
+      });
+      await security.recordAuditLog(store, {
+        actorEmail: 'public-portal',
+        actorRole: 'PUBLIC',
+        action: duplicateMatchIds.length > 0 ? 'PUBLIC_REGISTER_DUPLICATE_FLAG' : 'PUBLIC_REGISTER_CREATED',
+        targetType: 'employee',
+        targetId: empId,
+        details: duplicateMatchIds.length > 0
+          ? `Public registration queued as Pending (${empId}) with duplicate mobile flag matching [${duplicateMatchIds.join(', ')}].`
+          : `Public registration queued as Pending (${empId}).`,
+        req
+      });
+    }
+
     if (usePostgres && pool) {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
-        await client.query('INSERT INTO employees (id, data) VALUES ($1, $2)', [empId, JSON.stringify(empData)]);
+        const store = { usePostgres: true, pool: client, strictAudit: true };
+        // Serialize overlapping identities even when requests reach different workers.
+        for (const key of [...lockKeys].sort()) {
+          await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [key]);
+        }
+        if (matchedProject) {
+          const current = await client.query(
+            "SELECT id FROM deployment_projects WHERE id=$1 AND slug=$2 AND LOWER(COALESCE(data->>'status','')) NOT IN ('closed','inactive','archived') FOR SHARE",
+            [matchedProject.id, matchedProject.slug]);
+          if (!current.rowCount) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ error: 'Project unavailable.' });
+          }
+        }
+        if (await findExistingPublicApplication(store, identity)) {
+          await client.query('ROLLBACK');
+          return res.status(409).json({ success: false, code: 'ALREADY_APPLIED', error: 'Application already received.' });
+        }
+        await client.query('INSERT INTO employees (id, data) VALUES ($1, $2)', [empId, empData]);
         if (compressedPhoto) {
-          await client.query(
-            `INSERT INTO employee_photos (employee_id, photo, signature)
-             VALUES ($1, $2, $3)
-             ON CONFLICT (employee_id) DO UPDATE
-               SET photo = EXCLUDED.photo,
-                   signature = COALESCE(NULLIF(EXCLUDED.signature, ''), employee_photos.signature),
-                   updated_at = NOW()`,
-            [empId, compressedPhoto, '']
-          );
+          await client.query("INSERT INTO employee_photos (employee_id, photo, signature) VALUES ($1, $2, '')",
+            [empId, compressedPhoto]);
         }
-        if (dupPreview.duplicateFlag) {
-          await employeesLib.detectEmployeeDuplicates(empCtx, empData, {
-            excludeId: empId,
-            persistFlag: true,
-            client
-          });
-        }
-        await employeesLib.persistEmployeeNormalizedData(empCtx, empData, {
-          previousEmp: null,
-          action: 'CREATE',
-          actorEmail: 'public-portal',
-          actorRole: 'PUBLIC',
-          sourceEndpoint: 'POST /api/public/register',
-          reason: 'SELF_REGISTRATION_INTAKE',
-          client
-        });
-        await cardsLib.issueInitialCardIfMissing(empCtx, empData, {
-          client,
-          actorEmail: 'public-portal',
-          source: 'public_register'
-        });
+        await saveIntake(store);
         await client.query('COMMIT');
       } catch (txErr) {
         await client.query('ROLLBACK').catch(() => {});
@@ -2208,34 +2130,8 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
         client.release();
       }
     } else {
-      if (compressedPhoto) {
-        const photosDb = readPhotosDb();
-        photosDb[empId] = { photo: compressedPhoto, signature: '' };
-        writePhotosDb(photosDb);
-      }
-
-      const latestDb = readLocalDb();
-      latestDb.employees.push(empData);
-      writeLocalDb(latestDb);
-
-      if (dupPreview.duplicateFlag) {
-        await employeesLib.detectEmployeeDuplicates(empCtx, empData, {
-          excludeId: empId,
-          persistFlag: true
-        });
-      }
-      await employeesLib.persistEmployeeNormalizedData(empCtx, empData, {
-        previousEmp: null,
-        action: 'CREATE',
-        actorEmail: 'public-portal',
-        actorRole: 'PUBLIC',
-        sourceEndpoint: 'POST /api/public/register',
-        reason: 'SELF_REGISTRATION_INTAKE'
-      });
-      await cardsLib.issueInitialCardIfMissing(empCtx, empData, {
-        actorEmail: 'public-portal',
-        source: 'public_register'
-      });
+      await saveLocalIntake(localIntakeStore,
+        empData, compressedPhoto, saveIntake);
     }
     invalidateEmployeeMediaCache(empId);
     if (empData && empData.secureToken) {
@@ -2251,18 +2147,6 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
         `New submission ${empId} (${sanitizedName}) matches mobile on ${duplicateMatchIds.join(', ')}. Queued as Pending for admin review.`
       );
     }
-    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
-      actorEmail: 'public-portal',
-      actorRole: 'PUBLIC',
-      action: duplicateMatchIds.length > 0 ? 'PUBLIC_REGISTER_DUPLICATE_FLAG' : 'PUBLIC_REGISTER_CREATED',
-      targetType: 'employee',
-      targetId: empId,
-      details: duplicateMatchIds.length > 0
-        ? `Public registration queued as Pending (${empId}) with duplicate mobile flag matching [${duplicateMatchIds.join(', ')}].`
-        : `Public registration queued as Pending (${empId}).`,
-      req
-    });
-
     const notifMsg = matchedProject 
       ? `New deployment candidate ${sanitizedName} (${empId}) registered for project ${matchedProject.name}.`
       : `New employee profile created for ${sanitizedName} (${empId}).`;
@@ -2282,7 +2166,7 @@ app.post('/api/public/register', registerLimiter, async (req, res) => {
       projectName: matchedProject ? matchedProject.name : null 
     });
   } catch (err) {
-    console.error("Self-registration error:", err);
+    console.error("Self-registration error:", diagnostic(err));
     return res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'Internal server error during registration.' });
   } finally {
     acquiredKeys.forEach((key) => inFlightPublicRegKeys.delete(key));
@@ -2417,11 +2301,11 @@ async function sendAdminWhatsAppAlert(type, empId, empName, dept, message) {
       req.destroy();
     });
     req.on('error', (err) => {
-      console.error('WhatsApp gateway request failed:', err.message);
+      console.error('WhatsApp gateway request failed:', diagnostic(err));
     });
 
   } catch (err) {
-    console.error('Failed to send WhatsApp alert:', err.message);
+    console.error('Failed to send WhatsApp alert:', diagnostic(err));
   }
 }
 
@@ -2465,21 +2349,21 @@ async function sendAdminTelegramAlert(type, empId, empName, dept, message) {
     const result = await response.json();
     console.log(`📱 Telegram Bot API status:`, result.ok === true);
   } catch (err) {
-    console.error('Failed to send Telegram alert:', err.message);
+    console.error('Failed to send Telegram alert:', diagnostic(err));
   }
 }
 
 // Helper to record real-time notifications
 async function recordNotification(type, empId, empName, dept, message) {
   try {
-    console.log(`🔔 REAL-TIME ALERT [${type}]: ${empName} (${empId}) - ${message}`);
+    console.log('Activity notification:', type);
 
     // Fire outbound push alerts in background (non-blocking for HTTP response)
     sendAdminTelegramAlert(type, empId, empName, dept, message).catch(err => {
-      console.warn('Background Telegram push failed:', err.message);
+      console.warn('Background Telegram push failed:', diagnostic(err));
     });
     sendAdminWhatsAppAlert(type, empId, empName, dept, message).catch(err => {
-      console.warn('Background WhatsApp push failed:', err.message);
+      console.warn('Background WhatsApp push failed:', diagnostic(err));
     });
 
     if (usePostgres && pool) {
@@ -2505,7 +2389,7 @@ async function recordNotification(type, empId, empName, dept, message) {
       writeLocalDb(db);
     }
   } catch (err) {
-    console.error('Notification recording failed:', err.message);
+    console.error('Notification recording failed:', diagnostic(err));
   }
 }
 
@@ -2581,7 +2465,7 @@ app.get('/api/public/iust-vcf', authenticateToken, security.requirePermission('e
 
     return res.send(vcfContent);
   } catch (err) {
-    console.error('API VCF error:', err);
+    console.error('API VCF error:', diagnostic(err));
     return res.status(500).send('Error generating VCF file');
   }
 });
@@ -2628,7 +2512,7 @@ app.get('/api/public/iust-csv', authenticateToken, security.requirePermission('e
 
     return res.send(csvContent);
   } catch (err) {
-    console.error('API CSV error:', err);
+    console.error('API CSV error:', diagnostic(err));
     return res.status(500).send('Error generating CSV file');
   }
 });
@@ -2774,7 +2658,7 @@ app.post('/api/login', authLimiter, async (req, res) => {
       return res.status(401).json({ success: false, error: 'Invalid email or password.' });
     }
   } catch (error) {
-    console.error('Login error:', error);
+    console.error('Login error:', diagnostic(error));
     return res.status(500).json({ success: false, error: 'Internal server login error.' });
   }
 });
@@ -3239,7 +3123,7 @@ app.post('/api/auth/google-login', authLimiter, async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Google login verification error:', error);
+    console.error('Google login verification error:', diagnostic(error));
     return res.status(401).json({ success: false, error: error.message || 'Failed to authenticate with Google.' });
   }
 });
@@ -3342,7 +3226,7 @@ app.get('/api/employees/:id/photo', async (req, res) => {
     employeePhotoMemoryCache.set(empId, parsed);
     return sendCachedMedia(req, res, parsed.buffer, parsed.mimeType, parsed.etag);
   } catch (e) {
-    console.error('Error serving photo:', e);
+    console.error('Error serving photo:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to serve photo.' });
   }
 });
@@ -3400,7 +3284,7 @@ app.get('/api/employees/:id/signature', authenticateToken, security.requirePermi
     employeeSignatureMemoryCache.set(empId, parsed);
     return sendCachedMedia(req, res, parsed.buffer, parsed.mimeType, parsed.etag);
   } catch (e) {
-    console.error('Error serving signature:', e);
+    console.error('Error serving signature:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to serve signature.' });
   }
 });
@@ -3417,7 +3301,7 @@ app.get('/api/employees/summary-metrics', authenticateToken, security.requirePer
       ...metrics
     });
   } catch (err) {
-    console.error('Error building employee summary metrics:', err);
+    console.error('Error building employee summary metrics:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to load employee summary metrics.' });
   }
 });
@@ -3432,7 +3316,7 @@ app.get('/api/analytics/overview', authenticateToken, security.requirePermission
       ...overview
     });
   } catch (err) {
-    console.error('Error building Phase 8 analytics overview:', err);
+    console.error('Error building Phase 8 analytics overview:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to load analytics overview.' });
   }
 });
@@ -3470,7 +3354,7 @@ app.get('/api/employees/:id/profile', authenticateToken, security.requirePermiss
       employeeDocuments
     });
   } catch (err) {
-    console.error('Error loading full employee profile:', err);
+    console.error('Error loading full employee profile:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to retrieve employee profile.' });
   }
 });
@@ -3505,7 +3389,7 @@ app.get('/api/document-categories', authenticateToken, security.requirePermissio
     const categories = await documentStorage.listDocumentCategories(ctx);
     return res.json({ success: true, categories });
   } catch (err) {
-    console.error('Error listing document categories:', err);
+    console.error('Error listing document categories:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to load document categories.' });
   }
 });
@@ -3540,7 +3424,7 @@ app.get('/api/employees/:id/documents', authenticateToken, security.requirePermi
       currentDocuments: mapped.filter((d) => d.isCurrent)
     });
   } catch (err) {
-    console.error('Error listing employee documents:', err);
+    console.error('Error listing employee documents:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to retrieve employee documents.' });
   }
 });
@@ -3595,7 +3479,7 @@ app.post(
       });
     } catch (err) {
       const status = err.statusCode || 500;
-      if (status >= 500) console.error('Error uploading employee document:', err);
+      if (status >= 500) console.error('Error uploading employee document:', diagnostic(err));
       return res.status(status).json({ error: err.message || 'Failed to upload document.', code: err.code || undefined });
     }
   }
@@ -3706,7 +3590,7 @@ app.get('/api/documents/:docUid/signed-url', authenticateToken, security.require
       ttlSeconds: signed.ttlSeconds
     });
   } catch (err) {
-    console.error('Error generating signed document URL:', err);
+    console.error('Error generating signed document URL:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to generate signed document URL.' });
   }
 });
@@ -3767,7 +3651,7 @@ app.get('/api/documents/:docUid/file', async (req, res) => {
     }
     return fs.createReadStream(fileInfo.filePath).pipe(res);
   } catch (err) {
-    console.error('Error serving private document file:', err);
+    console.error('Error serving private document file:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to stream private document.' });
   }
 });
@@ -3845,7 +3729,7 @@ app.get('/api/employees/duplicates', authenticateToken, security.requirePermissi
 
     return res.json({ success: true, total: flags.length, flags });
   } catch (err) {
-    console.error('Error listing duplicate flags:', err);
+    console.error('Error listing duplicate flags:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to retrieve duplicate review queue.' });
   }
 });
@@ -3933,7 +3817,7 @@ app.post('/api/employees/duplicates/:flagId/resolve', authenticateToken, securit
 
     return res.json({ success: true, flag: flagRecord });
   } catch (err) {
-    console.error('Error resolving duplicate flag:', err);
+    console.error('Error resolving duplicate flag:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to resolve duplicate flag.' });
   }
 });
@@ -4019,7 +3903,7 @@ app.get('/api/employees/:id', async (req, res) => {
     const maskedOrFull = security.maskEmployeeRecord(responseData, req.user.canonicalRole, { includeFullSensitive: true });
     return res.json(maskedOrFull);
   } catch (e) {
-    console.error(e);
+    console.error('Employee retrieval failed:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to retrieve employee.' });
   }
 });
@@ -4064,50 +3948,14 @@ app.get('/api/health', async (req, res) => {
 
 // 4. Employee GET Directory List (Supports server-side FTS search, multi-filters, summary projection, offset & keyset pagination)
 app.get('/api/employees', authenticateToken, security.requirePermission('employees:read'), async (req, res) => {
-  const firstParam = (val) => (Array.isArray(val) ? val[0] : val);
+  if (req.repeatedPagination) return res.status(400).json({ error: 'Repeated pagination parameter.' });
   const queryStartMs = Date.now();
   try {
-    const pageRaw = firstParam(req.query.page);
-    const limitRaw = firstParam(req.query.limit);
-    const cursorRaw = firstParam(req.query.cursor || req.query.afterId);
-    const pageParam = pageRaw ? parseInt(pageRaw, 10) : null;
-    const limitParam = limitRaw ? parseInt(limitRaw, 10) : null;
-    const cursor = cursorRaw ? String(cursorRaw).trim() : null;
-
-    const searchRaw = firstParam(req.query.search || req.query.q);
-    const search = searchRaw ? String(searchRaw).trim().toLowerCase() : null;
-    const deptRaw = firstParam(req.query.department || req.query.dept);
-    const department = deptRaw ? String(deptRaw).trim().toLowerCase() : null;
-    const desigRaw = firstParam(req.query.designation || req.query.desig);
-    const designation = desigRaw ? String(desigRaw).trim().toLowerCase() : null;
-    const districtRaw = firstParam(req.query.district);
-    const district = districtRaw ? String(districtRaw).trim().toLowerCase() : null;
-    const stateRaw = firstParam(req.query.state);
-    const state = stateRaw ? String(stateRaw).trim().toLowerCase() : null;
-    const locRaw = firstParam(req.query.location || req.query.workLocation);
-    const location = locRaw ? String(locRaw).trim().toLowerCase() : null;
-    const statusRaw = firstParam(req.query.status);
-    const status = statusRaw ? String(statusRaw).trim().toLowerCase() : null;
-    const docCompleteRaw = firstParam(req.query.docComplete || req.query.doc_complete);
-    const docComplete = docCompleteRaw ? String(docCompleteRaw).trim().toLowerCase() : null;
-    const cardStatusRaw = firstParam(req.query.cardStatus || req.query.card_status);
-    const cardStatus = cardStatusRaw ? String(cardStatusRaw).trim().toLowerCase() : null;
-    const dateFromRaw = firstParam(req.query.dateFrom || req.query.joiningDateFrom);
-    const dateFrom = dateFromRaw ? employeesLib.formatYmdDate(dateFromRaw) : null;
-    const dateToRaw = firstParam(req.query.dateTo || req.query.joiningDateTo);
-    const dateTo = dateToRaw ? employeesLib.formatYmdDate(dateToRaw) : null;
-    const archivedRaw = firstParam(req.query.archived);
-    const archivedParam = archivedRaw !== undefined ? String(archivedRaw).trim().toLowerCase() : null;
-    const dupRaw = firstParam(req.query.duplicateFlag);
-    const duplicateFlagParam = dupRaw !== undefined ? String(dupRaw).trim().toLowerCase() : null;
-    const excludePending = String(firstParam(req.query.excludePending) || '').toLowerCase() === 'true';
-
-    const isSummary = firstParam(req.query.fields) === 'summary';
-    const isPaginated = pageParam !== null || limitParam !== null || Boolean(cursor);
-
-    const page = Math.max(1, pageParam || 1);
-    const limit = Math.min(5000, Math.max(1, limitParam || 50));
-    const offset = (page - 1) * limit;
+    const {
+      page, limit, offset, cursor, search, dateFrom, dateTo, isPaginated, isSummary,
+      department, designation, district, state, location, status, docComplete, cardStatus,
+      archivedParam, duplicateFlagParam, excludePending
+    } = parseDirectoryQuery(req.query);
 
     const activeFilterSpec = {
       search,
@@ -4153,7 +4001,8 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
           if (search) {
             const searchTokens = search.split(/\s+/).filter(Boolean).slice(0, 6);
             searchTokens.forEach((tok) => {
-              values.push(`%${tok}%`);
+              const literal = tok.replace(/[\\%_]/g, '\\$&');
+              values.push(`%${literal}%`);
               const sIdx = values.length;
               const digits = tok.replace(/\D/g, '');
               const alnum = tok.replace(/[^a-z0-9]/gi, '');
@@ -4210,6 +4059,8 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
           if (status && status !== 'all' && status !== 'expired') {
             if (status === 'archived') {
               conditions.push(`COALESCE(is_archived, FALSE) = TRUE`);
+            } else if (status === 'pending') {
+              conditions.push("LOWER(COALESCE(status, data->>'status', '')) = 'pending'");
             } else {
               values.push(status);
               const stIdx = values.length;
@@ -4234,8 +4085,10 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
           const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
           if (needsInMemoryCalc) {
-            const dbRes = await pool.query(`SELECT data FROM employees ${whereClause} ORDER BY id ASC`, values);
-            let candidates = dbRes.rows.map(r => r.data).filter(e => employeesLib.matchesEmployeeFilters(e, activeFilterSpec));
+            const dbRes = await pool.query(`SELECT data FROM employees ${whereClause} ORDER BY id COLLATE "C" ASC`, values);
+            const rows = dbRes.rows.map(r => r.data);
+            activeFilterSpec.latestCards = await cardsLib.loadLatestCards(pool, rows);
+            let candidates = rows.filter(e => employeesLib.matchesEmployeeFilters(e, activeFilterSpec));
             totalCount = candidates.length;
             if (cursor) {
               candidates = candidates.filter(e => e.id > cursor);
@@ -4253,10 +4106,10 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
             const countRes = await pool.query(`SELECT COUNT(*)::int AS total FROM employees ${whereClause}`, values);
             totalCount = countRes.rows[0]?.total || 0;
 
-            const cursorCond = conditions.length > 0 ? `${whereClause} AND id > $${values.length + 1}` : `WHERE id > $${values.length + 1}`;
+            const cursorCond = conditions.length > 0 ? `${whereClause} AND id COLLATE "C" > $${values.length + 1}` : `WHERE id COLLATE "C" > $${values.length + 1}`;
             const cursorVals = [...values, cursor, limit + 1];
             const dbRes = await pool.query(
-              `SELECT data FROM employees ${cursorCond} ORDER BY id ASC LIMIT $${cursorVals.length}`,
+              `SELECT data FROM employees ${cursorCond} ORDER BY id COLLATE "C" ASC LIMIT $${cursorVals.length}`,
               cursorVals
             );
             const rows = dbRes.rows.map(r => r.data);
@@ -4267,7 +4120,7 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
             const countRes = await pool.query(`SELECT COUNT(*)::int AS total FROM employees ${whereClause}`, values);
             totalCount = countRes.rows[0]?.total || 0;
 
-            let dataQuery = `SELECT data FROM employees ${whereClause} ORDER BY id ASC`;
+            let dataQuery = `SELECT data FROM employees ${whereClause} ORDER BY id COLLATE "C" ASC`;
             const dataVals = [...values];
             if (isPaginated) {
               dataVals.push(limit);
@@ -4280,15 +4133,21 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
             nextCursor = hasMore && emps.length > 0 ? emps[emps.length - 1].id : null;
           }
         } else {
-          const dbRes = await pool.query('SELECT data FROM employees ORDER BY id ASC');
+          const dbRes = await pool.query('SELECT data FROM employees ORDER BY id COLLATE "C" ASC');
           emps = dbRes.rows.map(r => r.data);
           totalCount = emps.length;
         }
+        if (isSummary && !activeFilterSpec.latestCards) {
+          activeFilterSpec.latestCards = await cardsLib.loadLatestCards(pool, emps);
+        }
       } else {
         const db = readLocalDbSnapshot();
+        if (isSummary || cardStatus || status === 'expired') {
+          activeFilterSpec.latestCards = employeesLib.latestCardsByEmployee(db.id_cards || []);
+        }
         let allEmps = (db.employees || [])
           .filter(e => employeesLib.matchesEmployeeFilters(e, activeFilterSpec))
-          .sort((a, b) => String(a.id || '').localeCompare(String(b.id || '')));
+          .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
         totalCount = allEmps.length;
         if (cursor) {
@@ -4347,7 +4206,7 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
           joiningDate: emp.joiningDate,
           cardIssueDate: emp.cardIssueDate || '',
           cardValidity: emp.cardValidity || 3,
-          cardStatus: employeesLib.computeCardStatus(emp),
+          cardStatus: employeesLib.computeCardStatus(emp, new Date(), activeFilterSpec.latestCards?.get(emp.id)),
           documentationComplete: employeesLib.isDocumentationComplete(emp),
           documents: {
             photo: tokenPhoto || '',
@@ -4395,7 +4254,8 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
 
     return res.json(processedEmps);
   } catch (e) {
-    console.error('Error loading guard directory:', e);
+    if (e.code === 'INVALID_DIRECTORY_FILTER') return res.status(400).json({ error: e.message });
+    console.error('Error loading guard directory:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to load guard directory.' });
   }
 });
@@ -4594,7 +4454,7 @@ app.post('/api/employees', authenticateToken, security.requirePermission('employ
 
     return res.status(201).json(responseData);
   } catch (e) {
-    console.error('Error creating employee:', e);
+    console.error('Error creating employee:', diagnostic(e));
     return res.status(e.statusCode || 500).json({ error: e.message || 'Failed to register guard profile.' });
   }
 });
@@ -4638,7 +4498,7 @@ async function generateWithGemini(apiKey, contents, options = {}) {
       err.message.includes('ETIMEDOUT')
     );
     if (isTransientFailure && primaryModel !== fallbackModel) {
-      console.warn(`[Gemini AI] Primary model ${primaryModel} transient failure (${err.message.slice(0, 80)}...). Auto-falling back to ${fallbackModel}...`);
+      console.warn('[Gemini AI] Primary model failed. Auto-falling back to secondary model.', diagnostic(err));
       const candidates = ['gemini-4-hydrogen', fallbackModel].filter((m) => m !== primaryModel);
       let lastErr = err;
       for (const candidate of candidates) {
@@ -4697,7 +4557,7 @@ async function getEffectiveGeminiApiKey(req = null) {
       }
       cachedDbGeminiApiKey = '';
     } catch (e) {
-      console.warn('[Gemini AI] Failed to read gemini_api_key from settings:', e.message);
+      console.warn('[Gemini AI] Failed to read gemini_api_key from settings:', diagnostic(e));
     }
   } else {
     try {
@@ -4777,7 +4637,7 @@ app.post('/api/settings/gemini-key', authenticateToken, security.requirePermissi
     try {
       await generateWithGemini(trimmedKey, 'Respond OK in 1 word');
     } catch (testErr) {
-      console.warn('[Gemini AI] Key verification returned warning during save:', testErr.message);
+      console.warn('[Gemini AI] Key verification returned warning during save:', diagnostic(testErr));
       const isTransient = testErr.message && (
         testErr.message.includes('503') ||
         testErr.message.includes('429') ||
@@ -4828,7 +4688,7 @@ app.post('/api/settings/gemini-key', authenticateToken, security.requirePermissi
       preview: preview
     });
   } catch (err) {
-    console.error('Save Gemini API key error:', err);
+    console.error('Save Gemini API key error:', diagnostic(err));
     return res.status(500).json({ success: false, error: 'Failed to save Gemini API key: ' + err.message });
   }
 });
@@ -4920,7 +4780,7 @@ Do not include markdown or code block tags. Return only the raw JSON.`;
     }
     return res.json({ success: true, data });
   } catch (error) {
-    console.error('Gemini OCR error:', error);
+    console.error('Gemini OCR error:', diagnostic(error));
     const isQuota = error.message && (
       error.message.includes('429') ||
       error.message.includes('quota') ||
@@ -4961,7 +4821,7 @@ app.post('/api/employees/scan-form', authenticateToken, security.requirePermissi
     const result = await processRegistrationForm(image, apiKey);
     return res.json(result);
   } catch (error) {
-    console.error('Form Scanner error:', error);
+    console.error('Form Scanner error:', diagnostic(error));
     const isQuota = error.message && (
       error.message.includes('429') ||
       error.message.includes('quota') ||
@@ -5088,7 +4948,7 @@ CRITICAL DESIGN ARCHETYPES & CONTRAST RULES (EXACT VISUAL REPLICATION):
     const data = parseGeminiJson(responseText);
     return res.json({ success: true, data });
   } catch (error) {
-    console.error('Gemini Design Generator error:', error);
+    console.error('Gemini Design Generator error:', diagnostic(error));
     const errMsg = String(error.message || '');
     const isInvalidKey = errMsg.includes('API_KEY_INVALID') || errMsg.toLowerCase().includes('api key not valid');
     if (isInvalidKey) {
@@ -5121,6 +4981,9 @@ app.put('/api/employees/:id', authenticateToken, security.requirePermission('emp
   const updateData = { ...req.body, id:empId };
 
   if (updateData.status !== undefined) {
+    if (typeof updateData.status !== 'string' || !updateData.status.trim()) {
+      return res.status(400).json({ error: 'Invalid employee status.' });
+    }
     const checkSt = employeesLib.normalizeEmployeeStatus(updateData.status);
     if (!checkSt.valid) {
       return res.status(400).json({ error: checkSt.error });
@@ -5199,92 +5062,8 @@ app.put('/api/employees/:id', authenticateToken, security.requirePermission('emp
       }
     }
 
-    const dupResult = await employeesLib.detectEmployeeDuplicates(empCtx, mergedEmp, {
-      excludeId: empId,
-      persistFlag: true
-    });
-    mergedEmp.duplicateFlag = dupResult.duplicateFlag;
-    mergedEmp.duplicateMatchIds = dupResult.duplicateMatchIds;
-
-    const actorEmail = req.user?.email || 'system';
-    const actorRole = req.user?.canonicalRole || 'ADMIN';
-
-    if (usePostgres && pool) {
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN');
-        if (updatePhoto || updateSignature) {
-          const checkRes = await client.query('SELECT 1 FROM employee_photos WHERE employee_id = $1', [empId]);
-          if (checkRes.rows.length > 0) {
-            let query = 'UPDATE employee_photos SET updated_at = NOW()';
-            const params = [empId];
-            let paramIdx = 2;
-            if (updatePhoto) {
-              query += `, photo = $${paramIdx}`;
-              params.push(photoBase64);
-              paramIdx++;
-            }
-            if (updateSignature) {
-              query += `, signature = $${paramIdx}`;
-              params.push(signatureBase64);
-              paramIdx++;
-            }
-            query += ` WHERE employee_id = $1`;
-            await client.query(query, params);
-          } else {
-            await client.query('INSERT INTO employee_photos (employee_id, photo, signature) VALUES ($1, $2, $3)', [empId, photoBase64, signatureBase64]);
-          }
-        }
-        await client.query('UPDATE employees SET data = $2, updated_at = NOW() WHERE id = $1', [empId, JSON.stringify(mergedEmp)]);
-        await employeesLib.persistEmployeeNormalizedData(empCtx, mergedEmp, {
-          previousEmp: existingEmp,
-          action: 'UPDATE',
-          actorEmail,
-          actorRole,
-          sourceEndpoint: 'PUT /api/employees/:id',
-          client
-        });
-        if (mergedEmp.canonicalStatus === 'ACTIVE' && !mergedEmp.isArchived) {
-          await cardsLib.activatePendingCardsForEmployees(empCtx, mergedEmp.id, { client });
-        }
-        await client.query('COMMIT');
-      } catch (txErr) {
-        await client.query('ROLLBACK').catch(() => {});
-        throw txErr;
-      } finally {
-        client.release();
-      }
-    } else {
-      if (updatePhoto || updateSignature) {
-        const photosDb = readPhotosDb();
-        if (!photosDb[empId]) photosDb[empId] = {};
-        if (updatePhoto) {
-          if (photoBase64) photosDb[empId].photo = photoBase64;
-          else delete photosDb[empId].photo;
-        }
-        if (updateSignature) {
-          if (signatureBase64) photosDb[empId].signature = signatureBase64;
-          else delete photosDb[empId].signature;
-        }
-        writePhotosDb(photosDb);
-      }
-      const db = readLocalDb();
-      const idx = db.employees.findIndex(e => e.id === empId);
-      if (idx !== -1) {
-        db.employees[idx] = mergedEmp;
-        if (mergedEmp.canonicalStatus === 'ACTIVE' && !mergedEmp.isArchived) {
-          await cardsLib.activatePendingCardsForEmployees(empCtx, mergedEmp.id, { dbRef: db });
-        }
-        writeLocalDb(db);
-      }
-      await employeesLib.persistEmployeeNormalizedData(empCtx, mergedEmp, {
-        previousEmp: existingEmp,
-        action: 'UPDATE',
-        actorEmail,
-        actorRole,
-        sourceEndpoint: 'PUT /api/employees/:id'
-      });
-    }
+    await saveProfile({ ...empCtx, readPhotosDb, writePhotosDb }, existingEmp, mergedEmp,
+      { updatePhoto, updateSignature, photoBase64, signatureBase64 }, req);
     invalidateEmployeeMediaCache(empId);
     if (mergedEmp && mergedEmp.secureToken) {
       employeeTokenMemoryCache.set(empId, mergedEmp.secureToken);
@@ -5310,25 +5089,9 @@ app.put('/api/employees/:id', authenticateToken, security.requirePermission('emp
       }
     }
 
-    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
-      actorEmail,
-      actorRole,
-      action: 'EMPLOYEE_UPDATED',
-      targetType: 'employee',
-      targetId: empId,
-      details: `Updated employee ${mergedEmp.name || empId} (status=${mergedEmp.status || 'Active'}).`,
-      metadata: {
-        previousStatus: existingEmp.status || null,
-        newStatus: mergedEmp.status || null,
-        photoUpdated: updatePhoto,
-        signatureUpdated: updateSignature
-      },
-      req
-    });
-
     return res.json(responseData);
   } catch (e) {
-    console.error('Error updating employee:', e);
+    console.error('Error updating employee:', diagnostic(e));
     return res.status(e.statusCode || 500).json({ error: e.message || 'Failed to update employee details.' });
   }
 });
@@ -5339,18 +5102,15 @@ app.post('/api/employees/:id/archive', authenticateToken, security.requirePermis
   const reason = String(req.body?.reason || 'ARCHIVED_BY_ADMIN').trim().slice(0, 300);
   try {
     const empCtx = { usePostgres, pool, readLocalDb, writeLocalDb };
-    const archivedEmp = await employeesLib.archiveEmployeeRecord(empCtx, empId, {
-      reason,
-      actorEmail: req.user?.email || 'system',
-      actorRole: req.user?.canonicalRole || 'ADMIN',
-      req
+    const { archived: archivedEmp } = await changeEmployeeStatus(empCtx, {
+      employeeIds: [empId], status: 'Archived', archive: true, reason, req
     });
     if (!archivedEmp) {
       return res.status(404).json({ error: 'Employee not found.' });
     }
     return res.json({ success: true, archived: true, employee: archivedEmp });
   } catch (e) {
-    console.error('Error archiving employee:', e);
+    console.error('Error archiving employee:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to archive employee record.' });
   }
 });
@@ -5445,7 +5205,7 @@ app.post('/api/employees/bulk-delete', authenticateToken, security.requirePermis
     });
     return res.json({ success: true, count: deletedCount, message: `Successfully deleted ${deletedCount} employee(s).` });
   } catch (e) {
-    console.error('Error in bulk delete:', e);
+    console.error('Error in bulk delete:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to bulk delete employees.' });
   }
 });
@@ -5462,110 +5222,26 @@ app.post('/api/employees/bulk-status', authenticateToken, security.requirePermis
   const employeeIds = idCheck.ids;
   const { status } = req.body;
 
-  const normSt = employeesLib.normalizeEmployeeStatus(status);
-  if (!status || !normSt.valid) {
-    return res.status(400).json({ error: `Invalid target status: ${status || 'empty'}` });
+  if (typeof status !== 'string' || !status.trim()) {
+    return res.status(400).json({ error: 'Invalid target status.' });
   }
+  const normSt = employeesLib.normalizeEmployeeStatus(status);
+  if (!normSt.valid) return res.status(400).json({ error: normSt.error });
   const targetStatus = normSt.status;
   const canonicalStatus = normSt.canonicalStatus;
-  const isArchived = Boolean(normSt.isArchived);
-  const actorEmail = req.user?.email || 'system';
-
   try {
-    let updatedCount = 0;
     const scoped=Object.hasOwn(req.body,'pendingProjectId');
     const project=req.body.pendingProjectId;
     if (scoped && (typeof project!=='string' || !project.trim() || project.length>128 || targetStatus!=='Rejected')) {
       return res.status(400).json({error:'Invalid project update.'});
     }
-    if (usePostgres && pool) {
-      const prevRes = await pool.query(
-        'SELECT id, COALESCE(status, data->>\'status\') AS prev_status FROM employees WHERE id = ANY($1::text[])',
-        [employeeIds]
-      );
-      const updRes = await pool.query(
-        `UPDATE employees
-         SET data = data || jsonb_strip_nulls(jsonb_build_object(
-               'status', $1::text,
-               'canonicalStatus', $2::text,
-               'verificationStatus', CASE $2::text WHEN 'ACTIVE' THEN 'VERIFIED' WHEN 'REJECTED' THEN 'REJECTED' ELSE 'PENDING' END,
-               'isArchived', $3::boolean,
-               'archivedAt', CASE WHEN $3::boolean THEN to_jsonb(to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) ELSE NULL END
-             )),
-             status = $1::text,
-             canonical_status = $2::text,
-             verification_status = CASE $2::text WHEN 'ACTIVE' THEN 'VERIFIED' WHEN 'REJECTED' THEN 'REJECTED' ELSE 'PENDING' END,
-             is_archived = $3::boolean,
-             archived_at = CASE WHEN $3::boolean THEN COALESCE(archived_at, NOW()) ELSE archived_at END,
-             updated_by = $4::text,
-             record_version = COALESCE(record_version, 1) + 1,
-             updated_at = NOW()
-         WHERE id = ANY($5::text[]) AND ($6::text IS NULL OR
-            (data->>'deployment_project_id'=$6 AND data->>'status'='Pending')) RETURNING id`,
-        [targetStatus, canonicalStatus, isArchived, actorEmail, employeeIds, scoped ? project : null]
-      );
-      updatedCount = updRes.rowCount || 0;
-      if (canonicalStatus === 'ACTIVE' && !isArchived) {
-        await cardsLib.activatePendingCardsForEmployees({ usePostgres, pool, readLocalDb, writeLocalDb }, employeeIds);
-      }
-      for (const r of prevRes.rows) {
-        if (!updRes.rows.some(row=>row.id===r.id)) continue;
-        await pool.query(
-          `INSERT INTO employee_status_history (
-             employee_id, from_status, to_status, canonical_status, reason, changed_by, metadata
-           ) VALUES ($1, $2, $3, $4, 'BULK_STATUS_UPDATE', $5, $6::jsonb)`,
-          [r.id, r.prev_status || null, targetStatus, canonicalStatus, actorEmail, JSON.stringify({ isArchived })]
-        );
-      }
-    } else {
-      const db = readLocalDb();
-      if (!Array.isArray(db.employee_status_history)) db.employee_status_history = [];
-      const nowIso = new Date().toISOString();
-      (db.employees || []).forEach(emp => {
-        if (employeeIds.includes(emp.id) && (!scoped || (emp.deployment_project_id===project && emp.status==='Pending'))) {
-          const prevStatus = emp.status || null;
-          const prevCanonical = emp.canonicalStatus || (prevStatus ? (employeesLib.normalizeEmployeeStatus(prevStatus).canonicalStatus || '') : '');
-          emp.status = targetStatus;
-          emp.canonicalStatus = canonicalStatus;
-          emp.verificationStatus = canonicalStatus === 'ACTIVE' ? 'VERIFIED' : canonicalStatus === 'REJECTED' ? 'REJECTED' : 'PENDING';
-          if (isArchived) {
-            emp.isArchived = true;
-            emp.archivedAt = emp.archivedAt || nowIso;
-          } else {
-            emp.isArchived = false;
-          }
-          emp.updatedAt = nowIso;
-          db.employee_status_history.unshift({
-            id: (db.employee_status_history[0]?.id || 0) + 1,
-            employeeId: emp.id,
-            fromStatus: prevStatus,
-            toStatus: targetStatus,
-            canonicalStatus,
-            reason: 'BULK_STATUS_UPDATE',
-            changedBy: actorEmail,
-            changedAt: nowIso
-          });
-          updatedCount++;
-        }
-      });
-      if (canonicalStatus === 'ACTIVE' && !isArchived) {
-        await cardsLib.activatePendingCardsForEmployees({ usePostgres, pool, readLocalDb, writeLocalDb }, employeeIds, { dbRef: db });
-      }
-      writeLocalDb(db);
-    }
-    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
-      actorEmail,
-      actorRole: req.user?.canonicalRole || 'ADMIN',
-      action: 'EMPLOYEE_BULK_STATUS',
-      targetType: 'employee',
-      targetId: targetStatus,
-      details: `Bulk updated ${updatedCount} employee(s) to status '${targetStatus}'.`,
-      metadata: { targetStatus, canonicalStatus, count: updatedCount, employeeIds: employeeIds.slice(0, 50) },
-      req
+    const { ids } = await changeEmployeeStatus({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      employeeIds, status, projectId: scoped ? project : null, req
     });
+    const updatedCount = ids.length;
     return res.json({ success: true, count: updatedCount, status: targetStatus, canonicalStatus, message: `Successfully set ${updatedCount} employee(s) to ${targetStatus}.` });
   } catch (e) {
-    console.error('Error in bulk status update:', e);
+    console.error('Error in bulk status update:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to bulk update status.' });
   }
 });
@@ -5676,7 +5352,7 @@ Format the output strictly as a JSON object matching this schema:
     return res.json({ success: true, insights: parsedData.insights || [] });
 
   } catch (err) {
-    console.error('AI Dashboard Insights Error:', err.message);
+    console.error('AI Dashboard Insights Error:', diagnostic(err));
     return res.status(503).json({ success: false, error: 'AI Insights service unavailable: ' + err.message });
   }
 });
@@ -5789,7 +5465,7 @@ app.get('/api/templates', authenticateToken, security.requirePermission('templat
     });
     return res.json(templates);
   } catch (e) {
-    console.error('Failed to load badge templates:', e);
+    console.error('Failed to load badge templates:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to load badge templates.' });
   }
 });
@@ -5800,7 +5476,7 @@ app.get('/api/templates/:id/versions', authenticateToken, security.requirePermis
     const versions = await templatesLib.getTemplateVersions(tplCtx, req.params.id);
     return res.json({ success: true, templateId: req.params.id, versions });
   } catch (e) {
-    console.error('Failed to load template versions:', e);
+    console.error('Failed to load template versions:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to load template versions.' });
   }
 });
@@ -5837,7 +5513,7 @@ app.post('/api/templates', authenticateToken, security.requirePermission('templa
 
     return res.json(savedTpl);
   } catch (e) {
-    console.error('Failed to save template:', e);
+    console.error('Failed to save template:', diagnostic(e));
     return res.status(e.statusCode || 500).json({ error: e.message || 'Failed to save template.' });
   }
 });
@@ -5865,7 +5541,7 @@ app.post('/api/templates/:id/duplicate', authenticateToken, security.requirePerm
 
     return res.status(201).json({ success: true, template: cloned });
   } catch (e) {
-    console.error('Failed to duplicate template:', e);
+    console.error('Failed to duplicate template:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to duplicate template.' });
   }
 });
@@ -5889,7 +5565,7 @@ app.post('/api/templates/:id/set-default', authenticateToken, security.requirePe
 
     return res.json({ success: true, template: updated });
   } catch (e) {
-    console.error('Failed to set default template:', e);
+    console.error('Failed to set default template:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to set default template.' });
   }
 });
@@ -5924,7 +5600,7 @@ app.post('/api/templates/:id/restore-version', authenticateToken, security.requi
 
     return res.json({ success: true, template: restored });
   } catch (e) {
-    console.error('Failed to restore template version:', e);
+    console.error('Failed to restore template version:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to restore template version.' });
   }
 });
@@ -5949,7 +5625,7 @@ app.post('/api/templates/:id/archive', authenticateToken, security.requirePermis
 
     return res.json({ success: true, template: updated });
   } catch (e) {
-    console.error('Failed to archive template:', e);
+    console.error('Failed to archive template:', diagnostic(e));
     return res.status(e.statusCode || 500).json({ error: e.message || 'Failed to archive template.' });
   }
 });
@@ -6090,7 +5766,7 @@ app.post('/api/cards/export-pdf', authenticateToken, security.requirePermission(
     res.setHeader('X-VSA-Page-Count', String(result.pageCount));
     return res.send(result.buffer);
   } catch (err) {
-    console.error('Error generating vector PDF ID card:', err);
+    console.error('Error generating vector PDF ID card:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to generate vector PDF ID card.' });
   }
 });
@@ -6180,7 +5856,7 @@ app.post('/api/bulk-jobs', authenticateToken, security.requirePermission('cards:
 
     return res.status(202).json({ success: true, job });
   } catch (err) {
-    console.error('Error queueing bulk PDF job:', err);
+    console.error('Error queueing bulk PDF job:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to queue bulk ID card PDF job.' });
   }
 });
@@ -6195,7 +5871,7 @@ app.get('/api/bulk-jobs', authenticateToken, security.requirePermission(['cards:
     }
     return res.json({ jobs });
   } catch (err) {
-    console.error('Error listing bulk jobs:', err);
+    console.error('Error listing bulk jobs:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to list bulk jobs.' });
   }
 });
@@ -6207,7 +5883,7 @@ app.get('/api/bulk-jobs/:jobId', authenticateToken, security.requirePermission([
     if (!job) return res.status(404).json({ error: 'Bulk job not found.' });
     return res.json({ job });
   } catch (err) {
-    console.error('Error fetching bulk job:', err);
+    console.error('Error fetching bulk job:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to fetch bulk job.' });
   }
 });
@@ -6248,7 +5924,7 @@ app.get('/api/bulk-jobs/:jobId/download', authenticateToken, security.requirePer
     res.setHeader('X-VSA-Output-Mode', String(job.outputMode || 'a4-sheet'));
     return fs.createReadStream(resolvedArtifact).pipe(res);
   } catch (err) {
-    console.error('Error downloading bulk job artifact:', err);
+    console.error('Error downloading bulk job artifact:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to download bulk job PDF.' });
   }
 });
@@ -6332,7 +6008,8 @@ app.post('/api/cards/export-sheet-pdf', authenticateToken, security.requirePermi
     res.setHeader('X-VSA-Sha256', String(result.sha256));
     return res.send(result.buffer);
   } catch (err) {
-    console.error('Error exporting batch sheet PDF:', err);
+    if (err.code === 'INVALID_SHEET_LAYOUT') return res.status(400).json({ error: err.message });
+    console.error('Error exporting batch sheet PDF:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to generate batch sheet PDF.' });
   }
 });
@@ -6383,7 +6060,7 @@ app.get('/api/resolve-official-name', authenticateToken, security.requirePermiss
     const data = parseGeminiJson(responseText);
     return res.json({ success: true, officialName: data.officialName });
   } catch (error) {
-    console.error('Resolve official name error:', error.message);
+    console.error('Resolve official name error:', diagnostic(error));
     // Safe fallback: capitalize and return
     const fallback = query.toUpperCase().trim();
     return res.json({ success: true, officialName: fallback, warning: 'Failed to connect to AI. Used uppercase fallback.' });
@@ -6441,7 +6118,7 @@ app.get('/api/audit-departments', authenticateToken, security.requirePermission(
     const auditMap = parseGeminiJson(responseText);
     return res.json({ success: true, audit: auditMap });
   } catch (error) {
-    console.error('Audit departments error:', error.message);
+    console.error('Audit departments error:', diagnostic(error));
     return res.status(503).json({ success: false, error: 'Failed to run department audit: ' + error.message });
   }
 });
@@ -6507,7 +6184,7 @@ app.post('/api/rename-department', authenticateToken, security.requirePermission
 
     return res.json({ success: true, message: `Successfully renamed '${oldName}' to '${newName}' everywhere.` });
   } catch (error) {
-    console.error('Rename department error:', error);
+    console.error('Rename department error:', diagnostic(error));
     return res.status(500).json({ error: 'Failed to rename department: ' + error.message });
   }
 });
@@ -6531,7 +6208,7 @@ async function handlePublicCardVerify(req, res) {
     const { httpStatus, ...payload } = result;
     return res.status(httpStatus || 200).json(payload);
   } catch (err) {
-    console.error('Public card verification error:', err);
+    console.error('Public card verification error:', diagnostic(err));
     return res.status(500).json({ valid: false, verdict: 'ERROR', error: 'Verification service temporarily unavailable.' });
   }
 }
@@ -6546,7 +6223,7 @@ app.get('/api/employees/:id/cards', authenticateToken, security.requirePermissio
     const data = await cardsLib.getEmployeeCards(ctx, req.params.id);
     return res.json({ success: true, employeeId: req.params.id, ...data });
   } catch (err) {
-    console.error('Error fetching employee cards:', err);
+    console.error('Error fetching employee cards:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to retrieve ID card history.' });
   }
 });
@@ -6602,7 +6279,7 @@ app.post('/api/employees/:id/renew-card', authenticateToken, security.requirePer
       rotatedToken: result.rotatedToken
     });
   } catch (error) {
-    console.error('Card renewal error:', error);
+    console.error('Card renewal error:', diagnostic(error));
     return res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : 'Failed to renew card: ' + error.message });
   }
 });
@@ -6649,7 +6326,7 @@ app.post('/api/employees/:id/replace-card', authenticateToken, security.requireP
       card: result.card
     });
   } catch (error) {
-    console.error('Card replacement error:', error);
+    console.error('Card replacement error:', diagnostic(error));
     return res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : 'Failed to replace ID card.' });
   }
 });
@@ -6689,7 +6366,7 @@ async function handleCardRevoke(req, res, { empId = null, cardId = null } = {}) 
       employeeId: result.employeeId
     });
   } catch (error) {
-    console.error('Card revocation error:', error);
+    console.error('Card revocation error:', diagnostic(error));
     return res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : 'Failed to revoke ID card.' });
   }
 }
@@ -6726,7 +6403,7 @@ app.get('/api/card-renewals', authenticateToken, security.requirePermission(['ca
       return res.json(sorted);
     }
   } catch (error) {
-    console.error('Fetch card renewals error:', error);
+    console.error('Fetch card renewals error:', diagnostic(error));
     return res.status(500).json({ error: 'Failed to fetch renewals history: ' + error.message });
   }
 });
@@ -6909,7 +6586,7 @@ app.post('/api/db/import', authenticateToken, security.requirePermission('db:imp
     
     return res.json({ success: true, message: 'Database imported successfully.' });
   } catch (e) {
-    console.error(e);
+    console.error('Import failed:', diagnostic(e));
     return res.status(500).json({ success: false, error: 'Database import failed.' });
   }
 });
@@ -6989,7 +6666,7 @@ app.get('/api/public/project-info/:slug', apiLimiter, async (req, res) => {
   try {
     const slug = req.params.slug;
     const project = await getDeploymentProject(slug);
-    if (!project || project.data?.status === 'Archived') {
+    if (!project || /^(archived|closed|inactive)$/i.test(project.data?.status || '')) {
       return res.status(404).json({ error: 'Deployment project not found or inactive.' });
     }
 
@@ -7007,7 +6684,7 @@ app.get('/api/public/project-info/:slug', apiLimiter, async (req, res) => {
       targetGuards: Number(project.data?.targetGuards) || 0
     });
   } catch (err) {
-    console.error('Error fetching public project info:', err);
+    console.error('Error fetching public project info:', diagnostic(err));
     return res.status(500).json({ error: 'Error loading project info.' });
   }
 });
@@ -7075,7 +6752,7 @@ app.get('/api/deployment-projects', authenticateToken, security.requirePermissio
           };
         });
       } catch (err) {
-        console.warn('⚠️ /api/deployment-projects postgres query failed, falling back:', err.message);
+        console.warn('⚠️ /api/deployment-projects postgres query failed, falling back:', diagnostic(err));
       }
     }
 
@@ -7126,7 +6803,7 @@ app.get('/api/deployment-projects', authenticateToken, security.requirePermissio
 
     return res.json(projects);
   } catch (err) {
-    console.error('Error fetching deployment projects:', err);
+    console.error('Error fetching deployment projects:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to fetch deployment projects.' });
   }
 });
@@ -7223,7 +6900,7 @@ app.post('/api/deployment-projects', authenticateToken, security.requirePermissi
       }
     });
   } catch (err) {
-    console.error('Error creating deployment project:', err);
+    console.error('Error creating deployment project:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to create deployment project.' });
   }
 });
@@ -7279,7 +6956,7 @@ app.get('/api/deployment-projects/:id', authenticateToken, security.requirePermi
       employees: processedEmployees
     });
   } catch (err) {
-    console.error('Error fetching deployment project details:', err);
+    console.error('Error fetching deployment project details:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to fetch deployment project details.' });
   }
 });
@@ -7359,7 +7036,7 @@ app.put('/api/deployment-projects/:id', authenticateToken, security.requirePermi
       }
     });
   } catch (err) {
-    console.error('Error updating deployment project:', err);
+    console.error('Error updating deployment project:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to update deployment project.' });
   }
 });
@@ -7428,7 +7105,7 @@ app.delete('/api/deployment-projects/:id', authenticateToken, security.requirePe
 
     return res.json({ success: true, deleted: true, message: 'Deployment project deleted successfully.' });
   } catch (err) {
-    console.error('Error deleting deployment project:', err);
+    console.error('Error deleting deployment project:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to delete deployment project.' });
   }
 });
@@ -7441,103 +7118,24 @@ app.post('/api/deployment-projects/:id/bulk-approve', authenticateToken, securit
       return res.status(404).json({ error: 'Deployment project not found.' });
     }
 
-    const { employeeIds } = req.body || {};
-    const specificIds = Array.isArray(employeeIds) && employeeIds.length > 0 ? employeeIds : null;
-
-    let approvedCount = 0;
-    const approvedIds = [];
-
-    const empCtx = { usePostgres, pool, readLocalDb, writeLocalDb };
-    const actorEmail = req.user?.email || 'system';
-    const actorRole = req.user?.canonicalRole || 'ADMIN';
-
-    if (usePostgres && pool) {
-      let query = `
-        SELECT id, data FROM employees 
-        WHERE (data->>'deployment_project_id') = $1 
-          AND (data->>'status') = 'Pending'
-      `;
-      const params = [project.id];
-      if (specificIds) {
-        query += ` AND id = ANY($2::text[])`;
-        params.push(specificIds);
-      }
-
-      const pendingRes = await pool.query(query, params);
-      for (const row of pendingRes.rows) {
-        const prevData = typeof row.data === 'string' ? JSON.parse(row.data) : row.data;
-        const empData = employeesLib.normalizeEmployeePayload({
-          status: 'Active',
-          verificationStatus: 'VERIFIED',
-          isArchived: false,
-          approvedAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
-        }, prevData);
-
-        await pool.query('UPDATE employees SET data = $1, updated_at = NOW() WHERE id = $2', [JSON.stringify(empData), row.id]);
-        await employeesLib.persistEmployeeNormalizedData(empCtx, empData, {
-          previousEmp: prevData,
-          action: 'UPDATE',
-          actorEmail,
-          actorRole,
-          sourceEndpoint: 'POST /api/deployment-projects/:id/bulk-approve',
-          reason: 'DEPLOYMENT_BULK_APPROVED'
-        });
-        await cardsLib.activatePendingCardsForEmployees(empCtx, row.id);
-        approvedCount++;
-        approvedIds.push(row.id);
-
-        await recordNotification('EMPLOYEE_APPROVED', row.id, empData.name, empData.department, `Deployment guard ${empData.name} (${row.id}) approved for project ${project.name}.`);
-      }
-    } else {
-      const db = readLocalDb();
-      const emps = db.employees || [];
-      const approvedTransitions = [];
-      emps.forEach((emp, idx) => {
-        const isProjectMatch = emp.deployment_project_id === project.id || (emp.data && emp.data.deployment_project_id === project.id);
-        if (isProjectMatch && emp.status === 'Pending') {
-          if (!specificIds || specificIds.includes(emp.id)) {
-            const prevEmp = { ...emp };
-            const updated = employeesLib.normalizeEmployeePayload({
-              status: 'Active',
-              verificationStatus: 'VERIFIED',
-              isArchived: false,
-              approvedAt: new Date().toISOString(),
-              updatedAt: new Date().toISOString()
-            }, prevEmp);
-            emps[idx] = updated;
-            approvedTransitions.push({ prevEmp, updated });
-            approvedCount++;
-            approvedIds.push(updated.id);
-          }
-        }
-      });
-      if (approvedIds.length > 0) {
-        await cardsLib.activatePendingCardsForEmployees(empCtx, approvedIds, { dbRef: db });
-      }
-      writeLocalDb(db);
-      for (const item of approvedTransitions) {
-        await employeesLib.persistEmployeeNormalizedData(empCtx, item.updated, {
-          previousEmp: item.prevEmp,
-          action: 'UPDATE',
-          actorEmail,
-          actorRole,
-          sourceEndpoint: 'POST /api/deployment-projects/:id/bulk-approve',
-          reason: 'DEPLOYMENT_BULK_APPROVED'
-        });
-      }
+    if (!req.hasJsonBody || !isPlainObject(req.body) || Object.keys(req.body).some(key => key !== 'employeeIds')) {
+      return res.status(400).json({ error: 'Expected an employee selection or an empty project approval object.' });
     }
-
-    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
-      actorEmail: req.user?.email || 'system',
-      actorRole: req.user?.canonicalRole || 'ADMIN',
-      action: 'DEPLOYMENT_BULK_APPROVED',
-      targetType: 'deployment_project',
-      targetId: project.id,
-      details: `Bulk approved ${approvedCount} guard(s) for deployment project '${project.name}'.`,
-      metadata: { approvedCount, approvedIds: approvedIds.slice(0, 50) },
-      req
-    });
+    let employeeIds = null;
+    if (Object.hasOwn(req.body, 'employeeIds')) {
+      const selection = validateStringIdArray(req.body.employeeIds);
+      if (!selection.valid) return res.status(400).json({ error: selection.error });
+      employeeIds = selection.ids;
+    }
+    const { ids: approvedIds, notices } = await changeEmployeeStatus({
+      usePostgres, pool, readLocalDb, writeLocalDb
+    }, { employeeIds, projectId: project.id, projectName: project.name, status: 'Active', req });
+    const approvedCount = approvedIds.length;
+    // External delivery only after the database commit succeeds.
+    for (const args of notices) {
+      sendAdminTelegramAlert(...args).catch(() => console.warn('Telegram approval alert failed'));
+      sendAdminWhatsAppAlert(...args).catch(() => console.warn('WhatsApp approval alert failed'));
+    }
 
     return res.json({
       success: true,
@@ -7547,7 +7145,7 @@ app.post('/api/deployment-projects/:id/bulk-approve', authenticateToken, securit
       message: `Successfully approved ${approvedCount} guard${approvedCount === 1 ? '' : 's'} for ${project.name}.`
     });
   } catch (err) {
-    console.error('Error in bulk approval:', err);
+    console.error('Error in bulk approval:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to bulk-approve employees.' });
   }
 });
@@ -7634,7 +7232,7 @@ app.get('/api/deployment-projects/:id/export', authenticateToken, security.requi
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     return res.status(200).send(csvContent);
   } catch (err) {
-    console.error('Error exporting deployment project roster:', err);
+    console.error('Error exporting deployment project roster:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to export candidate roster.' });
   }
 });
@@ -7662,7 +7260,7 @@ async function ensureAllEmployeesHaveTokens() {
         if (empData && !empData.secureToken) {
           empData.secureToken = crypto.randomBytes(16).toString('hex');
           await pool.query('UPDATE employees SET data = $1 WHERE id = $2', [JSON.stringify(empData), row.id]);
-          console.log(`Generated secureToken for employee ${row.id} in PostgreSQL`);
+          console.log('Employee token generated.');
         }
       }
       const warmRes = await pool.query(
@@ -7679,7 +7277,7 @@ async function ensureAllEmployeesHaveTokens() {
         if (!emp.secureToken) {
           emp.secureToken = crypto.randomBytes(16).toString('hex');
           changed = true;
-          console.log(`Generated secureToken for employee ${emp.id} in Local DB`);
+          console.log('Employee token generated.');
         }
         if (emp && emp.secureToken && employeeTokenMemoryCache.size < TOKEN_CACHE_MAX_ITEMS) {
           employeeTokenMemoryCache.set(emp.id, emp.secureToken);
@@ -7690,7 +7288,7 @@ async function ensureAllEmployeesHaveTokens() {
       }
     }
   } catch (err) {
-    console.error('Error generating secure tokens:', err.message);
+    console.error('Error generating secure tokens:', diagnostic(err));
   }
 }
 
@@ -7751,7 +7349,7 @@ async function warmEmployeeMediaCache() {
       }
     }
   } catch (err) {
-    console.warn('⚠️ Could not pre-warm employee media cache (will load on demand):', err.message);
+    console.warn('⚠️ Could not pre-warm employee media cache (will load on demand):', diagnostic(err));
   }
 }
 
@@ -7763,12 +7361,12 @@ app.use(async (err, req, res, next) => {
   if (err && (err.type === 'entity.too.large' || err.status === 413)) {
     return res.status(413).json({ error: 'Request payload exceeds allowed size limit.' });
   }
-  console.error('Captured Route Error:', err);
+  console.error('Captured Route Error:', diagnostic(err));
   if (usePostgres && pool) {
     try {
-      await pool.query('INSERT INTO server_errors (message, stack) VALUES ($1, $2)', [err.message || 'Route Error', err.stack || '']);
+      await pool.query('INSERT INTO server_errors (message, stack) VALUES ($1, $2)', ['Route error: ' + diagnostic(err), '']);
     } catch (dbErr) {
-      console.error('Failed to log route error to database:', dbErr);
+      console.error('Failed to log route error to database:', diagnostic(dbErr));
     }
   }
   return res.status(500).json({ error: 'Internal Server Error' });
@@ -7776,10 +7374,10 @@ app.use(async (err, req, res, next) => {
 
 // Capture and log process uncaught exceptions to PostgreSQL, then exit safely
 process.on('uncaughtException', async (err) => {
-  console.error('💥 Uncaught Exception — forcing clean exit:', err);
+  console.error('💥 Uncaught Exception — forcing clean exit:', diagnostic(err));
   if (usePostgres && pool) {
     try {
-      await pool.query('INSERT INTO server_errors (message, stack) VALUES ($1, $2)', ['Uncaught Exception: ' + err.message, err.stack || '']);
+      await pool.query('INSERT INTO server_errors (message, stack) VALUES ($1, $2)', ['Uncaught exception: ' + diagnostic(err), '']);
     } catch (e) {}
   }
   // REQUIRED: Node.js process is in an undefined state after uncaughtException.
@@ -7788,25 +7386,52 @@ process.on('uncaughtException', async (err) => {
 });
 
 // Capture and log process unhandled rejections to PostgreSQL
-process.on('unhandledRejection', async (reason, promise) => {
-  console.error('Unhandled Rejection at:', promise, 'reason:', reason);
+process.on('unhandledRejection', async reason => {
+  console.error('Unhandled rejection:', diagnostic(reason));
   if (usePostgres && pool) {
     try {
-      const msg = reason instanceof Error ? reason.message : String(reason);
-      const stack = reason instanceof Error ? reason.stack : '';
-      await pool.query('INSERT INTO server_errors (message, stack) VALUES ($1, $2)', ['Unhandled Rejection: ' + msg, stack]);
+      const msg = 'Unhandled rejection: ' + diagnostic(reason);
+      await pool.query('INSERT INTO server_errors (message, stack) VALUES ($1, $2)', [msg, '']);
     } catch (e) {}
   }
 });
 
-// Background Reconnect Service to wake up and restore Postgres connection if it was suspended
+// Finish accepted requests before draining queued work that still needs the database.
+function installShutdown(server) {
+  let stopping = false;
+  async function shutdown() {
+    if (stopping) return;
+    stopping = true;
+    const deadline = setTimeout(() => {
+      console.error('Shutdown deadline exceeded. Review unfinished export jobs.');
+      process.exit(1);
+    }, 30000);
+    try {
+      await new Promise((resolve, reject) => {
+        server.close(error => error ? reject(error) : resolve());
+      });
+      await bulkJobs.drainJobs();
+      if (pool) await pool.end();
+      process.exitCode = 0;
+    } catch {
+      console.error('Shutdown failed while draining requests or export jobs.');
+      process.exitCode = 1;
+    } finally {
+      deadline.unref();
+    }
+  }
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
+}
+
 async function start() {
   await initDatabase();
   await loadSiteEnabledFromDb();
   const host = isolated ? '127.0.0.1' : (process.env.HOST || (production ? '0.0.0.0' : '127.0.0.1'));
-  app.listen(PORT,host,()=> console.log('Valley Security ready on port',PORT));
+  const server = app.listen(PORT,host,()=> console.log('Valley Security ready on port',PORT));
+  installShutdown(server);
 }
 start().catch(err => {
-  console.error('Startup failed. Check configuration and migration status.', isolated ? err.message : (err.code || ''));
+  console.error('Startup failed. Check configuration and migration status.', diagnostic(err));
   process.exit(1);
 });

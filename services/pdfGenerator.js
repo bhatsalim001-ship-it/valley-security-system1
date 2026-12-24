@@ -45,25 +45,28 @@ function validateEmployeeForBatchPdf(emp, { requirePhoto = false, allowInactive 
   return { valid: reasons.length === 0, reasons };
 }
 
+function sheetError(message) {
+  return Object.assign(new RangeError(message), { code: 'INVALID_SHEET_LAYOUT' });
+}
+
+// Reserve 16pt for the edge crosshairs and 9pt for crop strokes between cards.
+// Keep physical card size unchanged, even when the caller requests too many slots.
+function fitAxis(page, size, count) {
+  const free = page - size * count;
+  if (!Number.isFinite(size) || size <= 0 || free < 32 + (count - 1) * 9) {
+    throw sheetError('Cards do not fit this A4 layout. Choose fewer cards or change orientation.');
+  }
+  const gap = count === 1 ? 0 : Math.min(18, free / (count + 1), (free - 32) / (count - 1));
+  return { gap, margin: (free - gap * (count - 1)) / 2 };
+}
+
 function computeA4SheetGeometry(layoutType = '8up', cardDims = { widthPt: 242.65, heightPt: 153.01 }) {
-  const layout = String(layoutType || '8up').toLowerCase();
-  let cols = 2;
-  let rows = 4;
-  if (layout === '10up') { cols = 2; rows = 5; }
-  else if (layout === '9up') { cols = 3; rows = 3; }
-  else if (layout === '4up') { cols = 2; rows = 2; }
-  else if (layout === '1up') { cols = 1; rows = 1; }
-
-  const slotW = cardDims.widthPt;
-  const slotH = cardDims.heightPt;
-  const colGapPt = cols > 1 ? Math.max(6, Math.min(18, (A4_WIDTH_PT - cols * slotW) / (cols + 1))) : 0;
-  const rowGapPt = rows > 1 ? Math.max(6, Math.min(18, (A4_HEIGHT_PT - rows * slotH) / (rows + 1))) : 0;
-
-  const gridW = cols * slotW + Math.max(0, cols - 1) * colGapPt;
-  const gridH = rows * slotH + Math.max(0, rows - 1) * rowGapPt;
-
-  const marginLeftPt = Math.max(10, (A4_WIDTH_PT - gridW) / 2);
-  const marginTopPt = Math.max(12, (A4_HEIGHT_PT - gridH) / 2);
+  const layout = String(layoutType).toLowerCase();
+  const grids = { '1up': [1, 1], '4up': [2, 2], '8up': [2, 4], '9up': [3, 3], '10up': [2, 5] };
+  if (!Object.hasOwn(grids, layout)) throw sheetError('Unsupported A4 layout.');
+  const [cols, rows] = grids[layout];
+  const { gap: colGapPt, margin: marginLeftPt } = fitAxis(A4_WIDTH_PT, cardDims.widthPt, cols);
+  const { gap: rowGapPt, margin: marginTopPt } = fitAxis(A4_HEIGHT_PT, cardDims.heightPt, rows);
 
   return {
     layoutType: layout,
@@ -148,13 +151,17 @@ async function generateBulkCardsPdf({
   outputPath = null,
   onProgress = null
 } = {}) {
+  if (outputMode === 'a4-sheet' && orientation != null && !['horizontal', 'vertical'].includes(orientation)) {
+    throw sheetError('Unsupported A4 orientation.');
+  }
   const tpl = templatesLib.normalizeUnifiedTemplate(template);
-  const resolvedLayout = layoutType || ((orientation || tpl.layout) === 'vertical' ? '9up' : '8up');
+  const resolvedLayout = layoutType ? String(layoutType).toLowerCase() : ((orientation || tpl.layout) === 'vertical' ? '9up' : '8up');
   const inferredSheetOrientation = resolvedLayout === '9up'
     ? 'vertical'
     : (resolvedLayout === '8up' || resolvedLayout === '10up' ? 'horizontal' : tpl.layout);
   const resolvedOrientation = orientation || (outputMode === 'a4-sheet' ? inferredSheetOrientation : tpl.layout);
   const dims = templatesLib.resolveTemplateDimensions(tpl, resolvedOrientation);
+  const geom = outputMode === 'a4-sheet' ? computeA4SheetGeometry(resolvedLayout, dims) : null;
   const layoutObj = (tpl.layouts && tpl.layouts[dims.orientation]) || templatesLib.buildDefaultUnifiedLayouts(tpl)[dims.orientation];
   const bleedPt = (outputMode === 'cr80-single' && includeBleed) ? templatesLib.mmToPt(3) : 0;
   const cardValidity = validityYears || tpl.defaultValidityYears || 3;
@@ -225,7 +232,6 @@ async function generateBulkCardsPdf({
         }
       }
     } else {
-      const geom = computeA4SheetGeometry(resolvedLayout, dims);
       let renderedCards = 0;
 
       for (let startIdx = 0; startIdx < employees.length; startIdx += geom.capacity) {

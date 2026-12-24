@@ -1,0 +1,48 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const { startIsolatedServer } = require('./lib/testEnv');
+
+async function run() {
+  assert.equal(process.env.VSA_TEST_MODE, '1');
+  assert.ok(!process.env.DATABASE_URL && !process.env.TEST_DATABASE_URL);
+  const f = await startIsolatedServer({ port: 4470 });
+  let browser;
+  try {
+    browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+    const page = await browser.newPage({ reducedMotion: 'reduce', serviceWorkers: 'block' });
+    const failures = [];
+    page.on('pageerror', error => failures.push(error.name));
+    const response = await page.goto(f.baseUrl + '/');
+    assert.equal(response.status(), 200);
+    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(require('axe-core').source);
+    for (const width of [320, 360, 375, 390, 430, 480, 768, 1024, 1280, 1440, 1920, 2560]) {
+      await page.setViewportSize({ width, height: 900 });
+      const issues = await page.evaluate(async () => {
+        const problems = [];
+        const logo = document.querySelector('.brand-text strong').getBoundingClientRect();
+        const nav = document.querySelector('.nav').getBoundingClientRect();
+        if (logo.right > nav.left && logo.bottom > nav.top && logo.top < nav.bottom) problems.push('navigation overlap');
+        if (document.documentElement.scrollWidth > innerWidth) problems.push('page overflow');
+        if ([...document.images].some(img => !img.naturalWidth)) problems.push('broken image');
+        if ([320, 390, 1440].includes(innerWidth)) {
+          const report = await window.axe.run({ runOnly: { type: 'tag', values: ['wcag2a','wcag2aa','wcag21a','wcag21aa'] } });
+          for (const item of report.violations) problems.push([item.id, item.nodes.map(n => n.target)]);
+        }
+        return problems;
+      });
+      if (issues.length) failures.push({ width, issues });
+    }
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute('href')), '#main');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.activeElement.id === 'main');
+    assert.deepEqual(failures, []);
+    console.log('PASS public home, 12 widths, Chromium layout and three axe scans');
+  } finally {
+    await browser?.close();
+    await f.stop();
+  }
+}
+run().catch(error => { console.error(error); process.exitCode = 1; });

@@ -2618,7 +2618,7 @@
                 const project = await response.json();
                 if (!project || !project.id) return;
 
-                activeDeploymentProject = project;
+
 
                 const card = document.getElementById('deployment-project-card');
                 const nameEl = document.getElementById('deployment-project-name');
@@ -2676,6 +2676,7 @@
 
                 // Restrict/pre-set designations when project specifies allowedDesignations or default designation
                 applyProjectDesignations(project);
+                activeDeploymentProject = project;
             } catch (err) {
                 console.warn('Could not load deployment project info:', err);
             }
@@ -2815,6 +2816,12 @@
         async function handleRegistrationSubmit(event) {
             event.preventDefault();
             if (isRegistrationSubmitInFlight) return;
+            await registrationContext;
+            if (isRegistrationSubmitInFlight) return;
+            if (new URLSearchParams(location.search).has('project') && !activeDeploymentProject) {
+                alert('This project could not be loaded. Please reload the invitation or contact the office.');
+                return;
+            }
 
             const priorReceipt = getStoredApplicationReceipt();
             if (priorReceipt) {
@@ -3040,7 +3047,7 @@
         }
         
         // Initialize classifications and deployment project context concurrently
-        Promise.allSettled([fetchClassifications(), loadDeploymentProjectContext()]);
+        const registrationContext = Promise.allSettled([fetchClassifications(), loadDeploymentProjectContext()]);
 
         // Lock repeat applications immediately if this browser already submitted
         const existingReceiptLock = getStoredApplicationReceipt();

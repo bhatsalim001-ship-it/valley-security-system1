@@ -1,0 +1,18 @@
+# Execution paths
+
+Node 24 runs server.js. Express serves public pages and package assets mapped by
+lib/browserAssets.js. The authenticated shell in public/index.html loads public/app.js.
+Server routes apply authentication and lib/security.js permissions independently of
+client visibility. See ROUTE_INVENTORY.md and SECURITY_REVIEW.md.
+
+Employee reads use lib/employees.js and lib/analytics.js. Status operations go through
+lib/statusChanges.js. Registration also uses lib/localIntake.js for JSON. Template
+normalization lives in lib/templates.js. lib/cards.js owns issued cards and tokens.
+services/pdfGenerator.js lays out sheets and services/cardPdfRenderer.js draws faces.
+Browser printing is a separate path in public/app.js and public/styles.css.
+
+services/bulkJobs.js schedules work with setImmediate inside the web process.
+A restart can interrupt a job. Check persisted status and artifacts before retry.
+No separate cron worker was found in the web entry point. Browser offline behavior
+uses public/sw.js. Gemini processing, Google sign-in, Telegram and CallMeBot delivery
+need separate provider validation. Never send synthetic checks to live recipients.
