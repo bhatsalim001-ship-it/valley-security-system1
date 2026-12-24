@@ -49,3 +49,13 @@ a fresh disposable PostgreSQL 17.12 loopback cluster with the fixture schema.
 The first new selection assertion in tests/omega-status.js failed on both
 stores. A supplied empty selection returned 200 where a refusal was expected.
 The subsequent transaction checks require the implementation.
+
+## OMEGA-005 from d5c34ec
+Node 24.22.3. Reproduced 200 instead of 400 on JSON and PostgreSQL 17.12.
+After repair tests/omega-status.js passed on both via safe_test_runner and direct
+empty loopback fixture respectively. Includes absent body, invalid selections,
+concurrent approvals, scoped rejection, one notice, archive and injected write
+failure. Release build, lint, security (84), audit JSON (40), phase 3 (52),
+npm test (24), deployment projects and card approval sync (5) passed.
+The bulk speed test initially looked for removed inline assignments. Updated
+its route assertion for delegation and reran (19 passed). No live providers.

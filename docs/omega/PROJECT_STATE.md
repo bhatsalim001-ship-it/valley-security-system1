@@ -1,10 +1,7 @@
-# Recovery at 81258d9
+# Recovery from d5c34ec
 
-The requested branch was clean and identical to the remote. The owner's attachment
-matches MASTER_PROMPT.md byte for byte. OMEGA-001 through 004 are saved. Build,
-lint and both audit fixtures passed again. See TEST_RESULTS for the limits.
-
-OMEGA-005 is in progress. The new focused test reproduces the selection failure
-before the fix on both stores. See NEXT_STEPS for the implementation order.
-OMEGA-006 through 009 are separate work streams. No new migration required.
-Use only disposable fixtures. Hold production, real providers and physical sign-off.
+OMEGA-001 through 005 verified within the scope of TEST_RESULTS.md. The JSON-LD
+build fix is already on this branch. Main also contains an icon change 2c2d1a9
+outside this branch. Preserve the branch history and review that delta during PWA work.
+Phase 04 continues with 006. Inventory remains partial. No production changes,
+provider delivery or physical print validation. Follow NEXT_STEPS.md.

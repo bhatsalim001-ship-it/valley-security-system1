@@ -1,6 +1,3 @@
-Continue OMEGA-005 in server.js, lib/employees.js and lib/statusChanges.js.
-Run node scripts/safe_test_runner.js tests/omega-status.js and repeat directly
-on a new empty loopback fixture following README. At this test-first checkpoint
-the selection assertion intentionally fails and the JSON transaction helper
-has yet to be implemented. Preserve explicit {} whole-project approval.
-Then verify OMEGA-006 through 009 and keep the tracker current.
+Continue OMEGA-006. Compare pending employees and expiring cards in lib/analytics.js,
+lib/employees.js, server.js and public/app.js. Test issued vs legacy card dates on both stores.
+Then handle registration (007), inventory (008) and print geometry (009). Follow MASTER_PLAN.md.

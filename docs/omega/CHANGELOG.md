@@ -3,3 +3,4 @@
 - OMEGA-003 · Repair build, clean-install test folder, verification font and session-dependent homepage response policy.
 - OMEGA-004 · Reconciled the saved state with 3792907. Repeated the baseline and documented 105 routes and the role matrix.
 - OMEGA-005 · Test-first checkpoint. Reproduced a candidate selection error on both stores. Repair pending.
+- OMEGA-005 · Reject ambiguous approval selections. Commit status, history, card activation, notifications and audit together.
