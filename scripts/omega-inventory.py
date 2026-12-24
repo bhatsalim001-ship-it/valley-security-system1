@@ -51,7 +51,7 @@ class Inventory(HTMLParser):
 for path in sorted((root / 'public').glob('*.html')):
     Inventory(path)
 lines += ['', '## Source locations', '', '```text', *controls, '```']
-sources = [root / 'server.js', root / 'formProcessor.js']
+sources = [root / 'server.js', root / 'formProcessor.js', root / 'tests/lib/fixtureBase.js']
 for directory in ('lib', 'services', 'scripts'):
     sources.extend(sorted((root / directory).glob('*.js')))
 lines += ['', '## Process variable references', '']

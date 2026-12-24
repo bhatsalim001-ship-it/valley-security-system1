@@ -713,6 +713,7 @@ upload-photo.html:343 button uploadBtn
 
 - `server.js` reads ADMIN_WHATSAPP_PHONE, ALLOWED_ORIGINS, ALLOW_LOCAL_RESTORE, BCRYPT_COST, CALLMEBOT_API_KEY, GEMINI_API_KEY, GEMINI_MODEL, GOOGLE_CLIENT_ID, HOST, JWT_EXPIRES_IN, JWT_SECRET, KILL_SWITCH_KEY, MEDIA_CACHE_MAX_BYTES, MEDIA_CACHE_MAX_ITEMS, MEDIA_WARM_LIMIT, NODE_ENV, PG_MAX_POOL, PORT, PUBLIC_ORIGIN, RENDER, RENDER_EXTERNAL_HOSTNAME, RENDER_EXTERNAL_URL, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TOKEN_CACHE_MAX_ITEMS, TRUST_PROXY_HOPS, VSA_EMPTY_FIXTURE, VSA_TEST_DB_PATH, VSA_TEST_MODE, VSA_TEST_PHOTOS_PATH, VSA_VERIFY_RATE_LIMIT
 - `formProcessor.js` reads GEMINI_MODEL
+- `tests/lib/fixtureBase.js` reads DATABASE_URL, VSA_EMPTY_FIXTURE, VSA_TEST_MODE
 - `lib/cards.js` reads VSA_CREATOR_EMPLOYEE_ID
 - `lib/security.js` reads DATABASE_URL, NODE_ENV, TEST_DATABASE_URL, VSA_TEST_MODE
 - `services/bulkJobs.js` reads VSA_BULK_ARTIFACTS_DIR, VSA_TEST_MODE
@@ -721,7 +722,8 @@ upload-photo.html:343 button uploadBtn
 
 ## SQL declarations and references
 
-- `server.js` declares activity_notifications, card_renewals, clients, deployment_projects, employee_photos, employees, server_errors, settings, templates, users
+- `server.js` declares employee_photos
+- `tests/lib/fixtureBase.js` declares activity_notifications, card_renewals, clients, deployment_projects, employee_photos, employees, server_errors, settings, templates, users
 - `lib/migrator.js` declares schema_migrations
 - `lib/security.js` declares audit_logs, permissions, role_permissions, roles
 - `lib/security.js` references permissions(name) ON DELETE CASCADE, roles(name) ON DELETE CASCADE
