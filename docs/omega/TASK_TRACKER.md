@@ -14,4 +14,5 @@ OMEGA-010 | P1 | VERIFIED | Database parity in tests/lib/fixtureSchema.js, migra
 OMEGA-011 | P2 | VERIFIED | PostgreSQL expiry metrics in lib/analytics.js | Measure and remove redundant latest-card reads | Synthetic comparison only | 6a1df53
 OMEGA-012 | P1 | VERIFIED | Local intake recovery, lib/localIntake.js and server.js | Recover photo/store interruption without losing linked data | Simulated interruption pending | 3ccf999
 OMEGA-013 | P1 | VERIFIED | Employee profile edits in server.js | Reject stale writes and roll back profile, duplicate flags, media and journal when persistence fails | See TEST_RESULTS for rollback and concurrency | d958119
-OMEGA-014 | P1 | IN_PROGRESS | Directory request validation in server.js | Validate pagination and filter inputs, preserve legacy calls and return consistent results across stores | Compare JSON and PostgreSQL | pending
+OMEGA-014 | P1 | VERIFIED | Directory request validation in server.js | Validate pagination and filter inputs, preserve legacy calls and return consistent results across stores | Compare JSON and PostgreSQL | 925bbd3
+OMEGA-015 | P1 | IN_PROGRESS | Graceful shutdown in server.js and services/bulkJobs.js | Drain active requests and jobs before closing PostgreSQL with a bounded shutdown | Test with isolated processes | pending

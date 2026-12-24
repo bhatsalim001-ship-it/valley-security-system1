@@ -1,1 +1,1 @@
-Continue OMEGA-014. Check page and cursor boundaries, filter inputs and pending status parity on GET /api/employees with existing directory tests.
+Continue OMEGA-015 graceful shutdown. Review the web server listener and queued PDF work, then test termination in disposable child processes.

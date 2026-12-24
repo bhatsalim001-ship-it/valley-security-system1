@@ -3,9 +3,9 @@
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
   "current_phase": "06",
-  "current_task": "OMEGA-014",
-  "last_verified_commit": "d95811987d9929b70467afa1f6fa23e72869d237",
-  "last_updated_utc": "2026-12-24T09:04:00.783Z",
+  "current_task": "OMEGA-015",
+  "last_verified_commit": "925bbd3174d3f7ec41bc4a9f34d167b78c907df2",
+  "last_updated_utc": "2026-12-24T09:06:22.291Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -19,10 +19,11 @@
     "OMEGA-010",
     "OMEGA-011",
     "OMEGA-012",
-    "OMEGA-013"
+    "OMEGA-013",
+    "OMEGA-014"
   ],
   "in_progress_tasks": [
-    "OMEGA-014"
+    "OMEGA-015"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -65,7 +66,8 @@
     "OMEGA-010 Validate ordered migration history and protect rollback",
     "OMEGA-011 Avoid repeated PostgreSQL card expiry scans",
     "OMEGA-012 Reconcile interrupted local intake photo writes",
-    "OMEGA-013 Reject stale profile writes and stage audit and duplicate flags"
+    "OMEGA-013 Reject stale profile writes and stage audit and duplicate flags",
+    "OMEGA-014 Validate directory filters and cursor boundaries"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -77,5 +79,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Continue OMEGA-014. Check page and cursor boundaries, filter inputs and pending status parity on GET /api/employees with existing directory tests."
+  "next_action": "Continue OMEGA-015 graceful shutdown. Review the web server listener and queued PDF work, then test termination in disposable child processes."
 }
