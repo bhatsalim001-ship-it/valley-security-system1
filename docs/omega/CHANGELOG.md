@@ -8,3 +8,4 @@
 - OMEGA-007 · Preserve registration project context and stage intake writes
 - OMEGA-008 · Map static controls and operational dependencies
 - OMEGA-009 · Reject overflowing A4 layouts before rendering
+- OMEGA-010 · Validate ordered migration history and protect rollback

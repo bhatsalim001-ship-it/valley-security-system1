@@ -10,4 +10,5 @@ OMEGA-006 | P1 | VERIFIED | Directory and analytics in server.js, lib | Match ac
 OMEGA-007 | P1 | VERIFIED | Registration in server.js and public/register.html | Preserve selected project and avoid duplicate or partial intake | Isolated intake tests in TEST_RESULTS | 4aa377a
 OMEGA-008 | P2 | VERIFIED | Screen, data and operational inventory in docs/omega | Map actual controls, stores, configuration and recovery | Inspect sources and reproduce counts | bc62247
 OMEGA-009 | P1 | VERIFIED | A4 geometry in services/pdfGenerator.js | Emit only fitting layouts, preserve side order | Seven fitting geometry and PDF checks in TEST_RESULTS | f8d5eb6
-OMEGA-010 | P1 | IN_PROGRESS | Database parity in tests/lib/fixtureSchema.js, migrations and lib/migrator.js | Compare fixture against historical SQL, verify clean and repeatable install path | Isolated PostgreSQL only | pending
+OMEGA-010 | P1 | VERIFIED | Database parity in tests/lib/fixtureSchema.js, migrations and lib/migrator.js | Compare fixture against historical SQL, verify clean and repeatable install path | See TEST_RESULTS, isolated PostgreSQL | 6c9878d
+OMEGA-011 | P2 | IN_PROGRESS | PostgreSQL expiry metrics in lib/analytics.js | Measure and remove redundant latest-card reads | Synthetic comparison only | pending

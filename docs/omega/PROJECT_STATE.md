@@ -5,3 +5,4 @@ Phase 05 starts at OMEGA-010. Static inventory excludes runtime-generated contro
 Phase 04 follow-up remains possible in regression review. No deployment or migration
 of live systems. Main includes 2c2d1a9 icon changes outside this branch. Reconcile at PWA review.
 OMEGA-009 verified as described in TEST_RESULTS. Continue OMEGA-010.
+OMEGA-010 verified as described in TEST_RESULTS. Continue OMEGA-011.

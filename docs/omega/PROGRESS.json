@@ -3,9 +3,9 @@
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
   "current_phase": "05",
-  "current_task": "OMEGA-010",
-  "last_verified_commit": "f8d5eb61574ea7f0038999a71d6bb82d19a3915d",
-  "last_updated_utc": "2026-12-24T08:56:39.733Z",
+  "current_task": "OMEGA-011",
+  "last_verified_commit": "6c9878de6401391d4ce9b4e6978ea1b49058037b",
+  "last_updated_utc": "2026-12-24T08:59:00.854Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -15,10 +15,11 @@
     "OMEGA-006",
     "OMEGA-007",
     "OMEGA-008",
-    "OMEGA-009"
+    "OMEGA-009",
+    "OMEGA-010"
   ],
   "in_progress_tasks": [
-    "OMEGA-010"
+    "OMEGA-011"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -57,7 +58,8 @@
     "OMEGA-006 Match inbox and active expiry counts to actionable records",
     "OMEGA-007 Preserve registration project context and stage intake writes",
     "OMEGA-008 Map static controls and operational dependencies",
-    "OMEGA-009 Reject overflowing A4 layouts before rendering"
+    "OMEGA-009 Reject overflowing A4 layouts before rendering",
+    "OMEGA-010 Validate ordered migration history and protect rollback"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -69,5 +71,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Start OMEGA-010 by comparing tests/lib/fixtureSchema.js with the immutable migration chain. Use new loopback databases only."
+  "next_action": "Continue OMEGA-011 using a synthetic PostgreSQL dataset to compare duplicate latest-card reads in lib/analytics.js."
 }

@@ -71,3 +71,6 @@ Ran scripts/omega-inventory.py then --check. Reproduced 682 controls across eigh
 
 ## OMEGA-009
 tests/omega-sheet.js parsed 28 A4 pages across seven layout and orientation pairs. Checked centered bounds and mirrored partial rows. test:print passed side order and invalid-layout HTTP 400 cases. Phase 6 passed 29 including 500-card jobs. Phase 7 documents passed 30. Build and lint passed. Physical calibration still requires printer testing.
+
+## OMEGA-010
+PostgreSQL 17.12 fresh and --legacy rehearsal passed using original migration SQL 001 through 005, read-only status, two simultaneous installers, repeat skip, rejection of non-latest rollback and synthetic checksum mismatch. Verified linked and orphan media, employee status and sequence floor. Post-extraction omega-status passed on PostgreSQL. Build and lint passed. Historical SQL unchanged.

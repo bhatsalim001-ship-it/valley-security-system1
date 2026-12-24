@@ -18,3 +18,18 @@ PostgreSQL staging requires a consistent database backup plus corresponding exte
 document and job artifact volumes. Check schema_migrations against the original
 001–005 files using lib/migrator.js. The fixture bootstrap is test-only. A successful
 fixture is not evidence that a historical production ledger is compatible.
+
+## Isolated migration rehearsal
+Use the README isolated PostgreSQL settings with a unique empty vsa_test_ database
+for each command. Run `node tests/omega-migrations.js`, then on a different empty
+database run `node tests/omega-migrations.js --legacy`. Never target a retained
+database. The test mutates synthetic ledger entries to exercise rejection.
+The scripts require the base web tables, created only by tests/lib/fixtureBase.js
+in this rehearsal. The ordinary test server instead runs fixtureSchema.js after
+the same base, excluding index removal and orphan cleanup, without a real ledger.
+Production needs an independently reviewed base schema before 001.
+
+Check migration status and backups offline before a change. Stop on any missing,
+unknown or mismatched version. Only the latest matching migration is eligible
+for rollback. Down scripts can drop data. Prefer restoration from the reviewed
+backup and verify sequence positions separately. No down script was run here.
