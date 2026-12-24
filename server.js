@@ -627,9 +627,14 @@ app.use(helmet({
   hsts: NODE_ENV === 'production' ? { maxAge: 31536000, includeSubDomains: true, preload: true } : false
 }));
 
-// SECURITY: Permissions-Policy header
+// The homepage varies by session. Parse cookies before deciding its indexing policy.
+app.use(cookieParser());
 app.use((req, res, next) => {
   if (/^\/(api\/|kill-switch)/i.test(req.path) || /\.(csv|vcf)$/i.test(req.path)) res.set('Cache-Control','private, no-store');
+  if (req.path === '/') {
+    res.vary('Cookie');
+    if (req.cookies.auth_token || req.originalUrl.includes('?')) res.set('Cache-Control', 'private, no-store');
+  }
   const isPublicIndexable =
     (req.path === '/' && !req.cookies?.auth_token && !req.originalUrl.includes('?')) ||
     (req.path === '/verification.html' && !req.originalUrl.includes('?')) ||
@@ -673,7 +678,6 @@ app.use(compression({ threshold: 1024, level: 6 }));
 // SECURITY: 10mb limit prevents DoS via huge payloads (photos go through dedicated endpoints)
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
-app.use(cookieParser());
 
 const DANGEROUS_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 

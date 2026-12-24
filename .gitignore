@@ -14,7 +14,8 @@ build/
 db.json
 db.json.backup
 photos.json
-employee_images/
+/employee_images/*
+!/employee_images/.gitkeep
 public/IUST_Contacts.vcf
 public/IUST_Employees.csv
 scratch/
