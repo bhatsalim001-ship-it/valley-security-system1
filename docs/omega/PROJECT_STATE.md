@@ -6,3 +6,4 @@ Phase 04 follow-up remains possible in regression review. No deployment or migra
 of live systems. Main includes 2c2d1a9 icon changes outside this branch. Reconcile at PWA review.
 OMEGA-009 verified as described in TEST_RESULTS. Continue OMEGA-010.
 OMEGA-010 verified as described in TEST_RESULTS. Continue OMEGA-011.
+OMEGA-011 verified as described in TEST_RESULTS. Continue OMEGA-012.
