@@ -2,10 +2,10 @@
   "project": "Valley Security System",
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
-  "current_phase": "06",
-  "current_task": "OMEGA-015",
-  "last_verified_commit": "925bbd3174d3f7ec41bc4a9f34d167b78c907df2",
-  "last_updated_utc": "2026-12-24T09:06:22.291Z",
+  "current_phase": "07",
+  "current_task": "OMEGA-016",
+  "last_verified_commit": "3a9804f56c934c0845eea3cdca7bfc57ae728949",
+  "last_updated_utc": "2026-12-24T09:08:00.912Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -20,10 +20,11 @@
     "OMEGA-011",
     "OMEGA-012",
     "OMEGA-013",
-    "OMEGA-014"
+    "OMEGA-014",
+    "OMEGA-015"
   ],
   "in_progress_tasks": [
-    "OMEGA-015"
+    "OMEGA-016"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -67,7 +68,8 @@
     "OMEGA-011 Avoid repeated PostgreSQL card expiry scans",
     "OMEGA-012 Reconcile interrupted local intake photo writes",
     "OMEGA-013 Reject stale profile writes and stage audit and duplicate flags",
-    "OMEGA-014 Validate directory filters and cursor boundaries"
+    "OMEGA-014 Validate directory filters and cursor boundaries",
+    "OMEGA-015 Drain accepted exports and close database connections on shutdown"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -79,5 +81,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Continue OMEGA-015 graceful shutdown. Review the web server listener and queued PDF work, then test termination in disposable child processes."
+  "next_action": "Continue OMEGA-016 server diagnostics privacy. Inspect raw alert and error logs and add isolated synthetic sentinel tests. Preserve operational categories."
 }

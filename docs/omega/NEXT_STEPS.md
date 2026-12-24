@@ -1,1 +1,1 @@
-Continue OMEGA-015 graceful shutdown. Review the web server listener and queued PDF work, then test termination in disposable child processes.
+Continue OMEGA-016 server diagnostics privacy. Inspect raw alert and error logs and add isolated synthetic sentinel tests. Preserve operational categories.

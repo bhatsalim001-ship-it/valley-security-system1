@@ -13,3 +13,4 @@
 - OMEGA-012 · Reconcile interrupted local intake photo writes
 - OMEGA-013 · Reject stale profile writes and stage audit and duplicate flags
 - OMEGA-014 · Validate directory filters and cursor boundaries
+- OMEGA-015 · Drain accepted exports and close database connections on shutdown

@@ -86,3 +86,6 @@ omega-profile passed injected refusal with photo, duplicate flag, status and car
 
 ## OMEGA-014
 tests/omega-directory.js passed on JSON and PostgreSQL including literal wildcard searches, invalid filter refusal, separate pending states, legacy arrays and cursor traversal. Browser inbox and expiration navigation passed. Directory pool 32, phase 3 52, phase 9 26, security 84, lint and build passed.
+
+## OMEGA-015
+omega-shutdown.js reproduced immediate SIGTERM exit before the change. After repair the same signal during an 80-employee export produced 10 parseable PDF pages, persisted 80 successes and exited with code zero on JSON and isolated PostgreSQL. Lint, build, phase 6 (29), phase 11 (73) and print checks passed.
