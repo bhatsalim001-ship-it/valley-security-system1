@@ -65,6 +65,8 @@ async function run() {
       assert.equal(matches.length, 0);
     }
     assert.equal((await get('employees?fields=summary&q=_')).length, 1);
+    const repeated = await get('employees?fields=summary&search=Renewed&search=Waiting');
+    assert.deepEqual(repeated.map(e => e.id), [waiting]);
     const pending = await get('employees?status=Pending&fields=summary');
     assert.deepEqual(pending.map(row => row.id), [waiting]);
     const verification = await get('employees?status=Pending%20Verification&fields=summary');

@@ -744,7 +744,7 @@ app.use((req, res, next) => {
         continue;
       }
       if (Array.isArray(req.query[key])) {
-        req.hasRepeatedQueryParam = true;
+        if (['limit', 'page', 'cursor', 'afterId'].includes(key)) req.repeatedPagination = true;
         req.query[key] = req.query[key][req.query[key].length - 1];
       }
     }
@@ -3947,7 +3947,7 @@ app.get('/api/health', async (req, res) => {
 
 // 4. Employee GET Directory List (Supports server-side FTS search, multi-filters, summary projection, offset & keyset pagination)
 app.get('/api/employees', authenticateToken, security.requirePermission('employees:read'), async (req, res) => {
-  if (req.hasRepeatedQueryParam) return res.status(400).json({ error: 'Repeated directory filter.' });
+  if (req.repeatedPagination) return res.status(400).json({ error: 'Repeated pagination parameter.' });
   const queryStartMs = Date.now();
   try {
     const {
