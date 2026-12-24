@@ -6,3 +6,8 @@ Local profile edits compensate ordinary media write errors. Only new public inta
 CSV generation reads the complete filtered set into memory. Check resource
 use with representative large datasets before rollout. Preview pages are
 independent snapshots and can change if another operator modifies records.
+
+A lost mutation reply can leave an unconfirmed selection for a record that
+has since disappeared. Review the refreshed list and use Clear before
+starting a new selection. Local JSON deletions and separate photo writes
+still need interruption and multi-writer follow-up.

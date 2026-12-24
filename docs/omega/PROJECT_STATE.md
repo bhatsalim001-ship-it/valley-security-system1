@@ -5,11 +5,11 @@ other account’s inbox, document version, print, session, icon, worker
 and portrait changes. Preserve that history and the earlier Omega4 reports.
 No code from the older unfinished inbox prototype is needed.
 
-Latest verified implementation 6d94677 · OMEGA-028 · Recover failed directory pages without showing stale staff.
+Latest verified implementation 8b1f21c · OMEGA-029 · Confirm directory changes before acknowledging them.
 PROGRESS.json names the implementation commit. Check the subsequent
 documentation commit against GitHub before continuing.
 
-Next is OMEGA-029. Repair directory status and deletion feedback. Verify server confirmation, failure, partial success, cancellations and selection handling without real records.
+Next is OMEGA-030. Verify the shared employee selector under incomplete pagination, a delayed response after mutation and removals. Prevent stale or partial results in search, ID cards, records and templates.
 
 The work ledger records scoped checks. Phases 05–30 still require remaining
 reviews and final validation. Production is on hold. No merge, deployment,

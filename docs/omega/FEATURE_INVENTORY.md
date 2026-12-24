@@ -13,7 +13,7 @@ created controls. They measure declarations, not usability or test coverage.
 | Register, upload-photo | Invitation, camera, crop, receipt, staff-issued photo link | omega-registration, onboarding portal, smart capture |
 | Verification | QR verdict, card state and public profile | phase 5 and creator checks |
 | Dashboard and shared inbox | Metrics, drill-down, submission preview, review, notices | omega-dashboard, omega-directory, omega-inbox and phase 8 |
-| Employees | Filters, pages, selection, archive, status, profile tabs, document review | omega-status, omega-directory-recovery and phase 3 |
+| Employees | Filters, pages, selection, archive, status, profile tabs, document review | omega-status, omega-directory-recovery, omega-directory-writes and phase 3 |
 | Deployments | Project editor, invitations, candidates, approval | deployment projects, deployment UI |
 | Employee registration | Profile fields, documents, duplicate checks, portrait editor | phase 3 and phase 9 |
 | ID cards and templates | Selection, layouts, design versions, export, renew, print | phase 4, phase 6, print-sides |

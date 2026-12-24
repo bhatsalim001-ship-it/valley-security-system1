@@ -1,6 +1,6 @@
-# OMEGA-029 · Phase 19
+# OMEGA-030 · Phase 19
 
-Repair directory status and deletion feedback. Verify server confirmation, failure, partial success, cancellations and selection handling without real records.
+Verify the shared employee selector under incomplete pagination, a delayed response after mutation and removals. Prevent stale or partial results in search, ID cards, records and templates.
 
 Compare the working tree and remote SHA using RECOVERY.md. Follow the
 remaining passes in MASTER_PLAN.md and the priority list in MASTER_PROMPT.md.

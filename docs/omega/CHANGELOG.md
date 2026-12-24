@@ -38,3 +38,5 @@
 - OMEGA-027 · Generate permission-checked employee reports from current data.
 
 - OMEGA-028 · Recover failed directory pages without showing stale staff.
+
+- OMEGA-029 · Confirm directory changes before acknowledging them.

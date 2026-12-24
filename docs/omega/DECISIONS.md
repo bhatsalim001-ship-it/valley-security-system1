@@ -32,3 +32,13 @@ A fresh page summary determines the visible status even if full details were
 cached. Page failures leave filters and selected IDs intact. Bulk controls
 hide while results are unavailable. A note identifies selections outside the
 visible page. The 5000 option is a page size, never a promise of all records.
+
+## OMEGA-029 · Mutations
+
+Directory status controls use the existing transactional status endpoint
+for individual and multi-row changes. Bulk actions specify the actual
+target, including suspension. Pending-only decisions retain separate
+scoping in the inbox. A successful status or removal acknowledgement
+returns only the IDs actually affected from the submitted set. Keep
+unconfirmed selections for review, reload current records after a lost
+reply and never issue a second write automatically.

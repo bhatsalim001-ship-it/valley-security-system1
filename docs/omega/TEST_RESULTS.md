@@ -266,3 +266,18 @@ tests/omega-directory.js passed on isolated JSON and PostgreSQL with browser
 checks. Build, lint, phase 3, phase 8, pagination/pool, bulk actions,
 interactions, dashboard, role actions, inbox, session and browser print passed.
 Static inventory now has 689 controls.
+
+## OMEGA-029 · Directory write confirmation
+
+tests/omega-directory-writes.js passed using isolated JSON and PostgreSQL
+17.12. Simulated a delayed 503 with a duplicate submission, then verified
+the successful retry from the employee API. Cancelled bulk status and
+single delete operations sent no request. A concurrent removal yielded a
+partial confirmation. Only the unconfirmed selection remained. An unrelated
+ID in a deletion acknowledgement did not produce success. After a real
+fixture deletion with a lost response, a fresh read showed an empty directory
+and no second delete request. The bulk action regression had previously
+matched an unrelated directory animation class when checking candidate
+deletion. It now checks candidate confirmation and the scoped request.
+The complete 43-command standard regression run passed again after these
+changes, including phase 11 (73 checks). Inventory verification passed.

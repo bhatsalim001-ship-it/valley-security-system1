@@ -3,9 +3,9 @@
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
   "current_phase": "19",
-  "current_task": "OMEGA-029",
-  "last_verified_commit": "6d94677c64d177a6ceafa33fde6c4b61726c385b",
-  "last_updated_utc": "2026-12-24T18:06:42Z",
+  "current_task": "OMEGA-030",
+  "last_verified_commit": "8b1f21c8afaee72fefaaeff9b4c8f03ded5fe28a",
+  "last_updated_utc": "2026-12-24T18:10:37Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -34,10 +34,11 @@
     "OMEGA-025",
     "OMEGA-026",
     "OMEGA-027",
-    "OMEGA-028"
+    "OMEGA-028",
+    "OMEGA-029"
   ],
   "in_progress_tasks": [
-    "OMEGA-029"
+    "OMEGA-030"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -95,7 +96,8 @@
     "OMEGA-025 Recover dashboard metrics and open matching directory results",
     "OMEGA-026 Match staff actions and pending review to eligible records",
     "OMEGA-027 Generate permission-checked employee reports from current data",
-    "OMEGA-028 Recover failed directory pages without showing stale staff"
+    "OMEGA-028 Recover failed directory pages without showing stale staff",
+    "OMEGA-029 Confirm directory changes before acknowledging them"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -107,5 +109,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Repair directory status and deletion feedback. Verify server confirmation, failure, partial success, cancellations and selection handling without real records."
+  "next_action": "Verify the shared employee selector under incomplete pagination, a delayed response after mutation and removals. Prevent stale or partial results in search, ID cards, records and templates."
 }
