@@ -1382,6 +1382,7 @@ function renderDashboard() {
     const setText = (id, value) => { document.getElementById(id).textContent = value; };
     const rate = totalEmployees ? activeRate + '%' : '—';
     document.getElementById('pending-approval-alert').classList.toggle('hidden', !pendingEmployees);
+    setText('review-submissions', window.hasClientPerm('employees:status') ? 'Review submissions' : 'View submissions');
     setText('pending-approval-alert-text', pendingEmployees
         ? `${pendingEmployees} pending employee registration${pendingEmployees > 1 ? 's' : ''} awaiting review.`
         : '');
@@ -1619,6 +1620,23 @@ function renderDistributionChart() {
     }
 }
 
+function canGenerateEmployeeCard(emp) {
+    return window.hasClientPerm('cards:generate') && emp?.status === 'Active' && !emp.isArchived &&
+        (!emp.canonicalStatus || emp.canonicalStatus === 'ACTIVE');
+}
+
+function dashboardAlertAction(label) {
+    const required = label === 'Renew ID' ? 'cards:renew' : 'employees:update';
+    return window.hasClientPerm(required) ? label : 'View profile';
+}
+
+function openDashboardAlert(empId, label) {
+    const action = dashboardAlertAction(label);
+    if (action === 'View profile') return openEmployeeProfile(empId);
+    if (action === 'Renew ID') return openCardRenewalModal(empId);
+    window.location.hash = `emp-registration?mode=edit&id=${encodeURIComponent(empId)}`;
+}
+
 function renderDashboardAlerts() {
     const container = document.getElementById('dashboard-alerts');
     if (!container) return;
@@ -1663,7 +1681,7 @@ function renderDashboardAlerts() {
             </div>
             ${alert.empId ? `
             <button class="alert-action-btn" data-id="${escapeHtml(alert.empId)}">
-                ${escapeHtml(alert.actionLabel)}
+                ${escapeHtml(dashboardAlertAction(alert.actionLabel))}
             </button>
             ` : ''}
         `;
@@ -1675,11 +1693,7 @@ function renderDashboardAlerts() {
             e.stopPropagation();
             const empId = this.getAttribute('data-id');
             const label = this.textContent.trim();
-            if (label === 'Renew ID') {
-                openCardRenewalModal(empId);
-            } else {
-                window.location.hash = `emp-registration?mode=edit&id=${empId}`;
-            }
+            openDashboardAlert(empId, label);
         });
     });
 
@@ -1697,7 +1711,7 @@ function renderRecentEmployeesTable() {
     }
 
     if (recent.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" class="text-center">No records yet. Use Quick Actions to register an employee.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center">No records yet.</td></tr>';
         return;
     }
 
@@ -1725,8 +1739,8 @@ function renderRecentEmployeesTable() {
                     <span class="badge ${emp.status === 'Active' ? 'badge-active' : (emp.status === 'Pending' ? 'badge-pending' : 'badge-suspended')}">${escapeHtml(emp.status)}</span>
                     <div style="display: flex; gap: 6px;">
                         <button class="btn-recent-profile" data-id="${escapeHtml(emp.id)}" title="View Full Profile"><i data-lucide="user-check" style="width: 13px; height: 13px;"></i></button>
-                        <button class="btn-recent-edit" data-id="${escapeHtml(emp.id)}" title="Edit details"><i data-lucide="edit-3" style="width: 13px; height: 13px;"></i></button>
-                        <button class="btn-recent-card" data-id="${escapeHtml(emp.id)}" title="Download ID"><i data-lucide="credit-card" style="width: 13px; height: 13px;"></i></button>
+                        ${window.hasClientPerm('employees:update') ? `<button class="btn-recent-edit" data-id="${escapeHtml(emp.id)}" title="Edit details"><i data-lucide="edit-3" style="width: 13px; height: 13px;"></i></button>` : ''}
+                        ${canGenerateEmployeeCard(emp) ? `<button class="btn-recent-card" data-id="${escapeHtml(emp.id)}" title="Download ID"><i data-lucide="credit-card" style="width: 13px; height: 13px;"></i></button>` : ''}
                     </div>
                 </div>
             </td>
@@ -1910,7 +1924,7 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
         }
 
         const isExpired = emp.cardStatus === 'EXPIRED' || emp.cardStatus === 'EXPIRING_SOON' || (!emp.cardStatus && getCardExpirationDate(emp) <= new Date(Date.now() + 30 * 86400 * 1000));
-        const renewBtnHtml = isExpired ? `<button class="btn btn-xs btn-outline btn-renew-card-img" data-id="${escapeHtml(emp.id)}">Renew ID</button>` : '';
+        const renewBtnHtml = isExpired && window.hasClientPerm('cards:renew') ? `<button class="btn btn-xs btn-outline btn-renew-card-img" data-id="${escapeHtml(emp.id)}">Renew ID</button>` : '';
         const dupBadgeHtml = emp.duplicateFlag ? `<span class="badge badge-pending" style="font-size: 10px; margin-left: 4px;" title="Duplicate review flag open">DUP</span>` : '';
         const archBadgeHtml = emp.isArchived ? `<span class="badge badge-suspended" style="font-size: 10px; margin-left: 4px;" title="Archived record">ARCHIVED</span>` : '';
 
@@ -1949,9 +1963,9 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
                     <div class="directory-card-actions">
                         <button class="btn btn-xs btn-outline btn-profile-emp" data-id="${escapeHtml(emp.id)}" title="Open Full Employee Profile">Profile</button>
                         ${renewBtnHtml}
-                        <button class="btn btn-xs btn-outline btn-generate-card-img" data-id="${escapeHtml(emp.id)}">ID Card</button>
-                        <button class="btn btn-xs btn-outline btn-edit-emp" data-id="${escapeHtml(emp.id)}">Edit</button>
-                        <button class="btn btn-xs btn-outline btn-delete-emp" data-id="${escapeHtml(emp.id)}">Delete</button>
+                        ${canGenerateEmployeeCard(emp) ? `<button class="btn btn-xs btn-outline btn-generate-card-img" data-id="${escapeHtml(emp.id)}">ID Card</button>` : ''}
+                        ${window.hasClientPerm('employees:update') ? `<button class="btn btn-xs btn-outline btn-edit-emp" data-id="${escapeHtml(emp.id)}">Edit</button>` : ''}
+                        ${window.hasClientPerm('employees:delete') ? `<button class="btn btn-xs btn-outline btn-delete-emp" data-id="${escapeHtml(emp.id)}">Delete</button>` : ''}
                     </div>
                 </div>
             `;
@@ -1988,9 +2002,9 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
                     <div class="d-flex gap-2">
                         <button class="btn btn-xs btn-outline btn-profile-emp" data-id="${escapeHtml(emp.id)}">Profile</button>
                         ${renewBtnHtml}
-                        <button class="btn btn-xs btn-outline btn-generate-card-img" data-id="${escapeHtml(emp.id)}">ID Card</button>
-                        <button class="btn btn-xs btn-outline btn-edit-emp" data-id="${escapeHtml(emp.id)}">Edit</button>
-                        <button class="btn btn-xs btn-outline btn-delete-emp" data-id="${escapeHtml(emp.id)}">Delete</button>
+                        ${canGenerateEmployeeCard(emp) ? `<button class="btn btn-xs btn-outline btn-generate-card-img" data-id="${escapeHtml(emp.id)}">ID Card</button>` : ''}
+                        ${window.hasClientPerm('employees:update') ? `<button class="btn btn-xs btn-outline btn-edit-emp" data-id="${escapeHtml(emp.id)}">Edit</button>` : ''}
+                        ${window.hasClientPerm('employees:delete') ? `<button class="btn btn-xs btn-outline btn-delete-emp" data-id="${escapeHtml(emp.id)}">Delete</button>` : ''}
                     </div>
                 </td>
             `;
@@ -7019,6 +7033,7 @@ function compileOperationalReport(e) {
 }
 
 function exportReportToCSV() {
+    if (!window.hasClientPerm('employees:export')) return;
     const table = document.getElementById('report-result-table');
     const rows = table.querySelectorAll('tr');
     
@@ -8793,11 +8808,22 @@ async function downloadIdCardImage() {
 }
 
 async function downloadIndividualCardImage(empId, sideOpt = null) {
-    let emp = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
-    if (!emp || !emp._isFullRecord) {
-        emp = await ensureEmployeeLoaded(empId);
+    if (!window.hasClientPerm('cards:generate')) return;
+    let emp;
+    try {
+        // A previous directory snapshot may predate suspension or archival.
+        const response = await fetch('/api/employees/' + encodeURIComponent(empId), { cache: 'no-store' });
+        if (!response.ok) throw new Error('Card data unavailable');
+        emp = await response.json();
+        if (emp?.id !== empId || !canGenerateEmployeeCard(emp)) {
+            showToast('This employee is no longer eligible. Refresh the directory.');
+            return;
+        }
+        await ensureHeavyLibs(['html2canvas', 'jsbarcode']);
+    } catch {
+        if (!leavingStaffPage) showToast('Could not load the current record. Try again.');
+        return;
     }
-    if (!emp) return;
 
     if (typeof ensureSignatureAssetsReady === 'function') {
         await ensureSignatureAssetsReady();
@@ -21901,8 +21927,7 @@ function refreshNotificationsPopover() {
             title: 'Pending Onboarding Submissions',
             desc: `${pendingCount} guard profile${pendingCount > 1 ? 's' : ''} awaiting review.`,
             action: () => {
-                const inboxBtn = document.getElementById('btn-header-inbox');
-                if (inboxBtn) inboxBtn.click();
+                document.getElementById('review-submissions').click();
             }
         });
     }
@@ -21922,10 +21947,8 @@ function refreshNotificationsPopover() {
             title: al.title || 'System Alert',
             desc: al.desc || '',
             action: () => {
-                if (al.empId && al.actionLabel === 'Renew ID' && typeof openCardRenewalModal === 'function') {
-                    openCardRenewalModal(al.empId);
-                } else if (al.empId) {
-                    window.location.hash = `emp-registration?mode=edit&id=${encodeURIComponent(al.empId)}`;
+                if (al.empId) {
+                    openDashboardAlert(al.empId, al.actionLabel);
                 } else {
                     window.location.hash = 'dashboard';
                     if (typeof switchToView === 'function') switchToView('dashboard');
@@ -22153,7 +22176,8 @@ async function renderInbox() {
                 if (!res.ok) throw Error('Inbox unavailable');
                 const result = await res.json();
                 if (request !== inboxRequest) return [];
-                rows.push(...result.employees.filter(emp => emp.status === status && !emp.isArchived));
+                rows.push(...result.employees.filter(emp => emp.status === status && !emp.isArchived &&
+                    (!emp.canonicalStatus || emp.canonicalStatus === status.toUpperCase())));
                 if (!result.hasMore) return rows;
                 cursor = result.nextCursor;
                 if (!cursor || seen.has(cursor)) throw Error('Invalid inbox cursor');
@@ -23929,6 +23953,10 @@ async function deleteOrArchiveProject(projectId) {
             if (el) el.classList.toggle('hidden', !hasClientPerm(perm));
         };
         toggleElPerm('btn-add-employee', 'employees:create');
+        toggleElPerm('qa-register-new', 'employees:create');
+        toggleElPerm('qa-export-csv', 'employees:export');
+        toggleElPerm('btn-export-csv', 'employees:export');
+        toggleElPerm('btn-uice-new-template', 'templates:write');
         toggleElPerm('btn-bulk-approve', 'employees:status');
         toggleElPerm('btn-bulk-reject', 'employees:status');
         toggleElPerm('btn-save-deployment-project', 'deployments:write');
