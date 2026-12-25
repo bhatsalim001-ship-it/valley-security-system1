@@ -448,3 +448,7 @@ The synthetic two-person duplex test reproduced the old name after a profile edi
 ## OMEGA-041 · Reject ineligible PDF rows and verify saved artifacts
 
 Both stores rejected unscoped, unauthorized or malformed batches. One active employee rendered, with five excluded including a transfer. A changed byte caused HTTP 409. Status HTTP 503 released the browser button without downloading. Phase 6 passed 29 checks, including 490 accepted of 500, 124 pages, independent checksum and successful fixture verification, and a 14-person filtered browser job. Print defaults, sides and layout bounds passed.
+
+## OMEGA-042 · Recover interrupted local employee and media updates
+
+Passed omega-local-pair on a fresh synthetic JSON store. Eight forced exits across four publication boundaries, three diverging copies and two refused writes exercised recovery. A stopped copy restarted with the original administrator, active card owner, exact portrait and audit. The opt-in local import rejected missing rows, duplicate IDs and unresolved media and preserved users. Intake, registration, profile, edit conflicts, inbox, status and document checks also passed.

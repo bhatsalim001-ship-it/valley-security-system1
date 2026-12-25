@@ -1,7 +1,7 @@
 # KNOWN_ISSUES
 
 Local intake recovery covers process interruption under a single writer. Disk failure and PostgreSQL registration across multiple worker processes still need staging validation.
-Local profile edits compensate ordinary media write errors. Only new public intake has process-interruption recovery. The staff registration editor checks the revision from opening the form. Older clients that omit If-Match still rely on the comparison during persistence.
+OMEGA-042 added paired local recovery. Keep one JSON writer and preserve all journals. The staff registration editor checks the revision from opening the form. Older clients that omit If-Match still rely on the comparison during persistence.
 
 CSV generation reads the complete filtered set into memory. Check resource
 use with representative large datasets before rollout. Preview pages are
@@ -9,8 +9,7 @@ independent snapshots and can change if another operator modifies records.
 
 A lost mutation reply can leave an unconfirmed selection for a record that
 has since disappeared. Review the refreshed list and use Clear before
-starting a new selection. Local JSON deletions and separate photo writes
-still need interruption and multi-writer follow-up.
+starting a new selection. Paired local deletions now have process interruption coverage.
 
 OMEGA-033 closed the stale rejection in the staff editor. The existing
 Reject & Delete action removes a pending registration, while the inbox

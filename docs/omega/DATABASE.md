@@ -37,3 +37,18 @@ Check migration status and backups offline before a change. Stop on any missing,
 unknown or mismatched version. Only the latest matching migration is eligible
 for rollback. Down scripts can drop data. Prefer restoration from the reviewed
 backup and verify sequence positions separately. No down script was run here.
+
+## OMEGA-042 · Single-writer files
+
+Stop the writer. Preserve exact bytes and restrictive access on db.json,
+photos.json and any db.json.intake, db.json.pair and photos.json.pending.
+Copy the private document and job volumes at the same point. Restore to a
+new private location and verify checksums before starting. The web export
+does not replace a full backup. Keep local import disabled for normal use.
+
+The pair journal tracks old and new hashes for changes involving both files.
+The employee database rename is the commit point. Recovery discards an
+exact precommit media stage or publishes the matching committed stage.
+On disagreement, preserve all files, stop writes and compare a matched copy
+offline. Never delete a journal to unblock startup. New public intake still
+recognizes its own journal. Codes linked to retained records remain reserved.

@@ -66,3 +66,5 @@
 - OMEGA-040 · Validate the designer ZIP against current employee data.
 
 - OMEGA-041 · Reject ineligible PDF rows and verify saved artifacts.
+
+- OMEGA-042 · Recover interrupted local employee and media updates.
