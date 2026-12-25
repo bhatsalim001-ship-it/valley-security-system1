@@ -824,7 +824,19 @@ async function logoutUser() {
 /* ==========================================================================
    2. SPA ROUTER & API SYNCING
    ========================================================================== */
+let requestedCardEmployee = '';
+function openEmployeeCard(empId) {
+    requestedCardEmployee = empId;
+    document.getElementById('id-search-employee').value = '';
+    for (const select of document.querySelectorAll('#view-id-cards select[id^="id-filter-"]')) select.value = '';
+    document.getElementById('id-select-employee').value = '';
+    loadIdCardDetails('');
+    if (location.hash === '#id-cards') switchToView('id-cards');
+    else location.hash = 'id-cards';
+}
+
 function switchToView(targetView) {
+    if (targetView !== 'id-cards') requestedCardEmployee = '';
     if (targetView !== 'emp-registration' && registrationEditor) resetRegistrationForm();
     const navItems = document.querySelectorAll('.nav-item');
     const views = document.querySelectorAll('.app-view');
@@ -888,8 +900,19 @@ function switchToView(targetView) {
                     populateIdEmployeeSelect(document.getElementById('id-search-employee')?.value || '');
                 }
                 const idSel = document.getElementById('id-select-employee');
-                if (idSel && !idSel.value && pool.length > 0 && typeof loadIdCardDetails === 'function') {
-                    idSel.value = pool[0].id;
+                if (requestedCardEmployee) {
+                    idSel.value = requestedCardEmployee;
+                    requestedCardEmployee = '';
+                    if (!idSel.value) {
+                        loadIdCardDetails('');
+                        document.getElementById('id-preview-status').textContent = 'Employee unavailable. Choose another employee.';
+                        return;
+                    }
+                    populateIdEmployeeChecklist();
+                    loadIdCardDetails(idSel.value);
+                } else if (!idSel.value && idSel.options.length > 1) {
+                    idSel.selectedIndex = 1;
+                    populateIdEmployeeChecklist();
                     loadIdCardDetails(idSel.value);
                 }
             } else if (targetView === 'emp-record') {
@@ -6090,12 +6113,13 @@ async function updateEmployeeStatus(empId, status) {
     return saveDirectoryChange([empId], { status });
 }
 
-async function archiveEmployeeRecordUi(empId, reason = 'Archived via Profile Manager') {
+async function archiveEmployeeRecordUi(empId, reason = 'Archived via Profile Manager', stillCurrent = null) {
     if (!empId) return false;
     if (!(await vsaConfirm(`Archive employee ${empId}? Their profile, documents, card history, and audit trail will remain safely preserved.`, { title: 'Archive Employee', confirmText: 'Archive' }))) {
         await renderEmployeeDirectory();
         return false;
     }
+    if (stillCurrent && !stillCurrent()) return false;
     try {
         const response = await fetch(`/api/employees/${encodeURIComponent(empId)}/archive`, {
             method: 'POST',
@@ -6135,6 +6159,7 @@ function formatProfileDateTime(val) {
 }
 
 function setProfileTabActive(tabName) {
+    if (!VSA_STATE.activeProfileState) return;
     if (VSA_STATE.activeProfileState) {
         VSA_STATE.activeProfileState.activeTab = tabName;
     }
@@ -6146,24 +6171,51 @@ function setProfileTabActive(tabName) {
     renderProfileTabContent(tabName);
 }
 
+let profileRequest = 0;
+function clearProfileDialog() {
+    profileRequest++;
+    VSA_STATE.activeProfileState = null;
+    const modal = document.getElementById('emp-profile-modal');
+    const banner = document.getElementById('emp-profile-banner');
+    banner.classList.add('hidden');
+    modal.querySelector('[role="tablist"]').classList.add('hidden');
+    for (const action of banner.querySelectorAll('button')) {
+        action.onclick = null;
+        action.disabled = false;
+    }
+    document.getElementById('emp-profile-header-title').textContent = 'Employee Profile';
+    for (const field of ['name','subtitle','status-badge','card-expiry']) {
+        document.getElementById('emp-profile-' + field).textContent = '';
+    }
+    document.getElementById('emp-profile-dup-badge').textContent = 'Duplicate Flag';
+    const photo = document.getElementById('emp-profile-photo');
+    photo.onerror = null;
+    photo.removeAttribute('src');
+    document.getElementById('emp-profile-tab-content').replaceChildren();
+}
+
+function closeEmployeeProfile() {
+    const modal = document.getElementById('emp-profile-modal');
+    modal.classList.add('hidden');
+    clearProfileDialog();
+}
+
 async function openEmployeeProfile(empId, initialTab = 'overview') {
     const modal = document.getElementById('emp-profile-modal');
     const contentEl = document.getElementById('emp-profile-tab-content');
     if (!modal || !empId) return;
-
+    clearProfileDialog();
+    const request = profileRequest;
+    const current = () => request === profileRequest && !leavingStaffPage && !modal.classList.contains('hidden');
     modal.classList.remove('hidden');
-    if (contentEl) {
-        contentEl.innerHTML = `<p class="text-muted" style="padding: 18px;">Loading profile for ${escapeHtml(empId)}...</p>`;
-    }
+    contentEl.innerHTML = '<p role="status" class="text-muted">Loading employee profile…</p>';
 
     try {
-        const res = await fetch(`/api/employees/${encodeURIComponent(empId)}/profile`);
-        if (res.status === 401) {
-            return;
-        }
+        const res = await fetch(`/api/employees/${encodeURIComponent(empId)}/profile`, {cache:'no-store'});
         const profile = await res.json();
-        if (!res.ok || !profile.employee) {
-            throw new Error(profile.error || 'Failed to load employee profile.');
+        if (!current()) return;
+        if (!res.ok || profile?.success !== true || profile.employee?.id !== empId) {
+            throw new Error('Profile unavailable');
         }
 
         const emp = profile.employee;
@@ -6223,39 +6275,37 @@ async function openEmployeeProfile(empId, initialTab = 'overview') {
                 try {
                     const response = await fetch('/api/employees/' + encodeURIComponent(emp.id) + '/photo-invitation',{method:'POST'});
                     const body = await response.json();
+                    if (!current()) return;
                     if (!response.ok || !body.url) throw new Error(body.error || 'No invitation was issued.');
                     try {
                         await navigator.clipboard.writeText(body.url);
-                        showToast('Photo link copied. Share privately. It expires in 24 hours.');
+                        if (current()) showToast('Photo link copied. Share privately. It expires in 24 hours.');
                     } catch {
+                        if (!current()) return;
                         await vsaPrompt('Copy the private photo link. It expires in 24 hours.',body.url,{title:'Private photo link', confirmText:'Done'});
                     }
-                } catch(error) { showToast(error.message,'error'); }
-                finally { invite.disabled = false; }
+                } catch(error) { if (current()) showToast(error.message,'error'); }
+                finally { if (current()) invite.disabled = false; }
             };
         }
         const btnEdit = document.getElementById('btn-profile-edit');
         if (btnEdit) {
             btnEdit.onclick = () => {
-                modal.classList.add('hidden');
+                closeEmployeeProfile();
                 window.location.hash = `emp-registration?mode=edit&id=${encodeURIComponent(emp.id)}`;
             };
         }
         const btnCard = document.getElementById('btn-profile-idcard');
         if (btnCard) {
-            btnCard.onclick = async () => {
-                modal.classList.add('hidden');
-                if (typeof ensureSummarySelectorPool === 'function') await ensureSummarySelectorPool();
-                const sel = document.getElementById('id-select-employee');
-                if (sel) sel.value = emp.id;
-                window.location.hash = 'id-cards';
-                await loadIdCardDetails(emp.id);
+            btnCard.onclick = () => {
+                closeEmployeeProfile();
+                openEmployeeCard(emp.id);
             };
         }
         const btnRenew = document.getElementById('btn-profile-renew');
         if (btnRenew) {
             btnRenew.onclick = () => {
-                modal.classList.add('hidden');
+                closeEmployeeProfile();
                 openCardRenewalModal(emp.id);
             };
         }
@@ -6271,15 +6321,19 @@ async function openEmployeeProfile(empId, initialTab = 'overview') {
         if (btnArchive) {
             btnArchive.disabled = Boolean(emp.isArchived);
             btnArchive.innerHTML = emp.isArchived ? '<i data-lucide="archive"></i> Archived' : '<i data-lucide="archive"></i> Archive';
-            btnArchive.onclick = () => archiveEmployeeRecordUi(emp.id, 'Archived via Employee Profile');
+            btnArchive.onclick = () => archiveEmployeeRecordUi(emp.id, 'Archived via Employee Profile', current);
         }
 
         setProfileTabActive(initialTab);
+        document.getElementById('emp-profile-banner').classList.remove('hidden');
+        modal.querySelector('[role="tablist"]').classList.remove('hidden');
         if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
-    } catch (err) {
-        if (contentEl) {
-            contentEl.innerHTML = `<div class="badge badge-suspended" style="padding: 12px 16px;">${escapeHtml(err.message || 'Failed to load profile.')}</div>`;
-        }
+    } catch {
+        if (!current()) return;
+        clearProfileDialog();
+        contentEl.innerHTML = '<p role="status">Could not load this employee profile.</p>' +
+            '<button type="button" class="btn btn-outline" id="profile-load-retry" style="min-height:44px">Retry profile</button>';
+        document.getElementById('profile-load-retry').onclick = () => openEmployeeProfile(empId, initialTab);
     }
 }
 
@@ -6349,7 +6403,7 @@ async function submitCardActionModal() {
         modal?.classList.add('hidden');
         showToast(data.message || 'Card status updated.');
         await fetchData();
-        if (!document.getElementById('emp-profile-modal')?.classList.contains('hidden')) {
+        if (VSA_STATE.activeProfileState?.employee?.id === empId && !document.getElementById('emp-profile-modal')?.classList.contains('hidden')) {
             await openEmployeeProfile(empId, 'history');
         }
     } catch (err) {
@@ -6782,7 +6836,7 @@ async function resolveDuplicateFlagUi(flagId, resolution = 'RESOLVED', opts = {}
         if (opts.refreshQueue !== false && !document.getElementById('dup-queue-modal')?.classList.contains('hidden')) {
             await loadDuplicateReviewQueue();
         }
-        if (opts.refreshProfileEmpId && !document.getElementById('emp-profile-modal')?.classList.contains('hidden')) {
+        if (opts.refreshProfileEmpId && VSA_STATE.activeProfileState?.employee?.id === opts.refreshProfileEmpId && !document.getElementById('emp-profile-modal')?.classList.contains('hidden')) {
             await openEmployeeProfile(opts.refreshProfileEmpId, 'audit');
         }
     } catch (err) {
@@ -7639,7 +7693,7 @@ function setupEventHandlers() {
     const btnCloseProfile = document.getElementById('btn-close-emp-profile');
     if (btnCloseProfile) {
         btnCloseProfile.addEventListener('click', () => {
-            document.getElementById('emp-profile-modal')?.classList.add('hidden');
+            closeEmployeeProfile();
         });
     }
 
@@ -7651,7 +7705,7 @@ function setupEventHandlers() {
 
     document.addEventListener('keydown', (evt) => {
         if (evt.key === 'Escape') {
-            document.getElementById('emp-profile-modal')?.classList.add('hidden');
+            closeEmployeeProfile();
             document.getElementById('dup-queue-modal')?.classList.add('hidden');
         }
     });
@@ -8518,17 +8572,8 @@ async function saveEmployeeFromRegistration(e) {
         alert(`Employee ${isEdit ? 'updated' : 'registered'} successfully!`);
 
         if (!isEdit) {
-            await ensureSummarySelectorPool();
-            if (!registrationCurrent(editor)) return;
             resetRegistrationForm();
-            const selectEl = document.getElementById('id-select-employee');
-            if (selectEl && effectiveId) {
-                selectEl.value = effectiveId;
-            }
-            window.location.hash = 'id-cards';
-            if (effectiveId && typeof loadIdCardDetails === 'function') {
-                await loadIdCardDetails(effectiveId);
-            }
+            openEmployeeCard(effectiveId);
         } else {
             window.location.hash = 'employees';
         }
