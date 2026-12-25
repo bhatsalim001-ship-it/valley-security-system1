@@ -3330,7 +3330,6 @@ function staffReport(download) {
       if (!report) return res.status(409).json({ error: 'Results changed. Compile the report again.' });
       if (!download) return res.json(report);
       if (!report.total) return res.status(204).end();
-      const csv = employeeReports.reportCsv(report);
       const audit = () => security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb, strictAudit: true }, {
         actorEmail: req.user.email, actorRole: req.user.canonicalRole,
         action: 'EMPLOYEE_REPORT_EXPORTED', targetType: 'employee_report', targetId: filters.type,
@@ -3340,7 +3339,7 @@ function staffReport(download) {
       else await serializeLocalWrite(audit);
       const date = new Date().toISOString().slice(0, 10);
       res.attachment(`VSA_Operational_Report_${date}.csv`);
-      return res.type('text/csv').send(csv);
+      return res.type('text/csv; charset=utf-8').send(report.csv);
     } catch (err) {
       console.error('Employee report failed:', diagnostic(err));
       return res.status(503).json({ error: 'Report temporarily unavailable.' });

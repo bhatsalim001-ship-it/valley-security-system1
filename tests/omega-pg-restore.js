@@ -48,8 +48,8 @@ async function run() {
     const client = new Pool({connectionString, max:2});
     try { return await work(client); } finally { await client.end(); }
   }
-  async function withApp(work) {
-    const fixture = await startIsolatedServer({port:4548,extraEnv:{
+  async function withApp(work,port=4548) {
+    const fixture = await startIsolatedServer({port,extraEnv:{
       ...dirs, TEST_DATABASE_URL:testUrl, VSA_EMPTY_FIXTURE:'0'
     }});
     try {
@@ -59,7 +59,7 @@ async function run() {
         const res = await fetch(baseUrl + route, {method:body ? 'POST' : 'GET', headers, body:JSON.stringify(body)});
         assert.equal(res.status,expected,route.split('?')[0]);
         return res.headers.get('content-type')?.includes('application/json') ? res.json() : Buffer.from(await res.arrayBuffer());
-      });
+      },baseUrl);
     } finally {
       const exit = once(fixture.serverProc, 'exit');
       fixture.serverProc.kill('SIGTERM');
@@ -129,6 +129,25 @@ async function run() {
       const next=await request('/api/employees',{name:'Sequence Example',status:'Active',designation:'Guard'},201);
       assert.notEqual(next.id,id);
     });
+    await withApp(async (request, first) => {
+      const {project} = await request('/api/deployment-projects',
+        {name:'Restored project',location:'Test',department:'Test'},201);
+      await withApp(async (_, second) => {
+        const submit = url => fetch(url+'/api/public/register', {
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({name:'Concurrent Example',mobile:'9000000001',
+            deploymentProjectId:project.id,deploymentProjectSlug:project.slug})
+        });
+        const replies = await Promise.all([submit(first),submit(second)]);
+        assert.deepEqual(replies.map(r=>r.status).sort(),[200,409]);
+        await withDatabase(testUrl,async db=>{
+          const rows = await db.query("SELECT id FROM employees WHERE data->>'mobile'='9000000001'");
+          assert.equal(rows.rowCount,1);
+          assert.equal((await db.query('SELECT id FROM id_cards WHERE employee_id=$1',[rows.rows[0].id])).rowCount,1);
+        });
+      },4549);
+    });
+    console.log('PASS simultaneous registration on two restored application workers created one employee and one card');
     console.log('PASS PostgreSQL cold restore,',original.length,'file hashes, schema, audit count, administrator login, card ownership, media, document, PDF and next employee ID');
   } finally {
     if (running) stop();

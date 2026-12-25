@@ -6,11 +6,25 @@ const { Client } = require('pg');
 const { chromium } = require('playwright');
 const { startIsolatedServer, loginApi } = require('./lib/testEnv');
 const { resolveDatabaseUrlForRuntime } = require('../lib/security');
-const { reportCsv } = require('../lib/employeeReports');
+const { reportCsv, employeeReport } = require('../lib/employeeReports');
 
 async function run() {
   assert.equal(process.env.VSA_TEST_MODE,'1');
   assert.ok(!process.env.DATABASE_URL);
+  for (const rollbackFails of [true,false]) {
+    const events=[];
+    const client = {
+      async query(sql) {
+        events.push(sql.split(' ')[0]);
+        if (sql.startsWith('FETCH')) throw new Error('Interrupted read');
+        if (rollbackFails && sql==='ROLLBACK') throw new Error('Connection lost');
+      },
+      release(discard) { events.push(discard ? 'discard' : 'release'); }
+    };
+    const ctx = {usePostgres:true,pool:{connect:async()=>client}};
+    await assert.rejects(employeeReport(ctx,{type:'master',department:'',page:1},true,false),/Interrupted read/);
+    assert.deepEqual(events,['BEGIN','DECLARE','FETCH','ROLLBACK',rollbackFails?'discard':'release']);
+  }
   const { url } = resolveDatabaseUrlForRuntime();
   if (url) assert.equal(process.env.VSA_EMPTY_FIXTURE,'1');
   const pg = url ? new Client(url) : null;
