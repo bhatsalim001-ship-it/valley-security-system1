@@ -367,3 +367,19 @@ OMEGA_BROWSER=1 selects the optional browser in some tests but is not a
 valid engine name for omega4-interactions. Its corrected Chromium run
 passed. A separate deleted-employee probe for OMEGA-035 returned 200 and
 application/pdf on both stores when the browser supplied an old copy.
+
+## OMEGA-035 · Single-card employee identity
+
+tests/omega-card-export.js reproduced a PDF for a previously deleted row on
+both JSON and PostgreSQL. Both stores now return 404 and reject mismatched,
+missing, pending, suspended, archived and unauthorized requests. PDF text
+contained the stored name instead of the old client copy. Browser selection
+changes cancelled a delayed PDF. A fresh download sent an ID and succeeded.
+All 16 in-memory QR and barcode checks in omega4-scan passed after installing
+the missing optional zxing-cpp 3.2.2 decoder outside the repository.
+
+The standard run passed 42 of 43 commands on the first attempt. The portrait
+upload success message timed out once. Three isolated portrait reruns each
+passed 25 checks without code changes. Preview, profile dialog, editor,
+role actions, record PDF, browser sheets, print geometry, workflows and
+inventory passed. Physical output remains unverified.

@@ -3,9 +3,9 @@
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
   "current_phase": "12",
-  "current_task": "OMEGA-035",
-  "last_verified_commit": "a8e3fd7d54e165079bfebd2510721de5bddc72a0",
-  "last_updated_utc": "2026-12-25T06:32:56Z",
+  "current_task": "OMEGA-036",
+  "last_verified_commit": "0e33f03c04b719467a1e25a4f3490ba792c9d11d",
+  "last_updated_utc": "2026-12-25T06:36:12Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -40,10 +40,11 @@
     "OMEGA-031",
     "OMEGA-032",
     "OMEGA-033",
-    "OMEGA-034"
+    "OMEGA-034",
+    "OMEGA-035"
   ],
   "in_progress_tasks": [
-    "OMEGA-035"
+    "OMEGA-036"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -107,7 +108,8 @@
     "OMEGA-031 Bind record printing and card exports to the selected employee",
     "OMEGA-032 Isolate each staff registration edit and its uploads",
     "OMEGA-033 Reject stale staff edits and competing registration decisions",
-    "OMEGA-034 Isolate profile actions and preserve explicit card targets"
+    "OMEGA-034 Isolate profile actions and preserve explicit card targets",
+    "OMEGA-035 Require a current stored employee for single-card PDF export"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -119,5 +121,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Remove the client record fallback from single-card PDF export. A deleted synthetic employee still produced a PDF on both stores. Verify current records, inactive and absent employees and a late download after a selection change."
+  "next_action": "Make browser card ZIPs complete and selection-specific. A second detail failure currently downloads a partial ZIP. Check fresh eligibility, mismatches, rendering errors, duplex output, cancellation and resource cleanup."
 }

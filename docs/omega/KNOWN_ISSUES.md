@@ -18,5 +18,8 @@ uses a rejection status and history. Keep these distinct workflows visible
 to operators. Conditional writes cover the employee row. Separately stored
 documents and images have their own update paths.
 
-Single-card PDF export can still use a cached employee after deletion.
-Hold release for OMEGA-035 and remaining export path review.
+Single-card PDF export now uses the stored employee. Browser ZIP download
+still packaged a subset when one selected employee was unavailable in an
+isolated test. Check OMEGA-036, other browser paths and bulk jobs before
+rollout. One portrait upload test timed out during the OMEGA-035 combined
+run. Three isolated reruns passed. The cause remains unconfirmed.

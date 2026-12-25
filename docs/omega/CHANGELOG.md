@@ -50,3 +50,5 @@
 - OMEGA-033 · Reject stale staff edits and competing registration decisions.
 
 - OMEGA-034 · Isolate profile actions and preserve explicit card targets.
+
+- OMEGA-035 · Require a current stored employee for single-card PDF export.

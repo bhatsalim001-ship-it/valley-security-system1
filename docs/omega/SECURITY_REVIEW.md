@@ -69,3 +69,12 @@ photos and documents. CSV cells are quoted and spreadsheet formula prefixes
 are neutralized. Audit metadata contains the report type, filter presence
 and row count, without cell contents. Repeated, unknown or invalid filters
 are rejected. The endpoints inherit private, no-store response headers.
+
+## OMEGA-035 · Single-card vector output
+
+The PDF endpoint requires cards:print, a matching stored employee ID, Active
+status and no archival or conflicting canonical status. Both designer and
+card preview send the ID without the employee payload. Older callers may
+still provide employee.id as the reference. A preview-only placeholder or
+deleted profile cannot issue a PDF through this route. The existing
+template and print settings remain separate from identity selection.
