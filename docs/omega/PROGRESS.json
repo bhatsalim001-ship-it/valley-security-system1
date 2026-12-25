@@ -2,10 +2,10 @@
   "project": "Valley Security System",
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
-  "current_phase": "29",
-  "current_task": "OMEGA-048",
-  "last_verified_commit": "8391ef58af4caa17e8be6e599dad0bddf7136919",
-  "last_updated_utc": "2026-12-25T23:49:43Z",
+  "current_phase": "30",
+  "current_task": "OMEGA-049",
+  "last_verified_commit": "8259934c3fb7d5bdaa2c8c696e8a4963389ecf77",
+  "last_updated_utc": "2026-12-25T23:55:07Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -53,10 +53,11 @@
     "OMEGA-044",
     "OMEGA-045",
     "OMEGA-046",
-    "OMEGA-047"
+    "OMEGA-047",
+    "OMEGA-048"
   ],
   "in_progress_tasks": [
-    "OMEGA-048"
+    "OMEGA-049"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -133,7 +134,8 @@
     "OMEGA-044 Enable public offline support and improve accessible navigation",
     "OMEGA-045 Use the selected design version and reconcile card eligibility",
     "OMEGA-046 Rehearse a cold PostgreSQL restore",
-    "OMEGA-047 Read PostgreSQL reports in batches and exercise concurrent intake"
+    "OMEGA-047 Read PostgreSQL reports in batches and exercise concurrent intake",
+    "OMEGA-048 Keep the batch design and orientation tied to the current view"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -145,5 +147,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Revalidate the integrated release in a clean checkout. Publish the handover and list external acceptance gates."
+  "next_action": "Deliver final review and save outstanding release checks against the verified GitHub source revision."
 }

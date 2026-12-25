@@ -78,3 +78,5 @@
 - OMEGA-046 · Rehearse a cold PostgreSQL restore.
 
 - OMEGA-047 · Read PostgreSQL reports in batches and exercise concurrent intake.
+
+- OMEGA-048 · Keep the batch design and orientation tied to the current view.

@@ -17,3 +17,8 @@ plain text. Horizontal scrolling stays local to the recent records table.
 Test both themes and empty, loading, populated and failure states. See
 TEST_RESULTS for exact automated coverage. Manual screen-reader, real device
 and printer checks remain open.
+
+In Templates the orientation control can grow up to 232px inside the wrapping
+command group. The layout check measures each label with the current font and
+allows for padding and the native dropdown indicator. Check both themes after a
+font change. Native control rendering may differ across platforms.

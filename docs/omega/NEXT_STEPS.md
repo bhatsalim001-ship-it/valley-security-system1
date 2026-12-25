@@ -1,6 +1,6 @@
-# OMEGA-048 · Phase 29
+# OMEGA-049 · Phase 30
 
-Revalidate the integrated release in a clean checkout. Publish the handover and list external acceptance gates.
+Deliver final review and save outstanding release checks against the verified GitHub source revision.
 
 Compare the working tree and remote SHA using RECOVERY.md. Follow the
 remaining passes in MASTER_PLAN.md and the priority list in MASTER_PROMPT.md.

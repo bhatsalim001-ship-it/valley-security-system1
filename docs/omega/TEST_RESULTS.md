@@ -472,3 +472,7 @@ Passed a stopped-cluster restore on PostgreSQL 17.12. The disposable fixture fir
 ## OMEGA-047 · Read PostgreSQL reports in batches and exercise concurrent intake
 
 The 50,000-row benchmark produced matching file bytes with one connection. See PERFORMANCE.md. JSON and PostgreSQL report workflows passed. Forced cursor failure confirmed rollback and client release, including disposal when rollback fails. After cold recovery, two simultaneous submissions of the same application to different web processes returned 200 and 409. Exactly one employee and card were retained.
+
+## OMEGA-048 · Keep the batch design and orientation tied to the current view
+
+A clean install at e1f8333 passed 43 standard commands. Visual review at 390px found a clipped orientation label despite zero page overflow. The selector now fits all labels and the revised layout harness measures actual option text. The 345 cases including 46 WCAG tag scans passed again. A static comparison to 3b88b9f flagged fewer selector references in the offline status and batch template code. Restored immediate feedback during reconnect, ensured active card view selection and cancellation of stale sheets, then confirmed the original six-page comparison unchanged. Chromium exercised cross-view selection, a mid-load design edit, actual duplex ZIPs, reconnection and worker upgrade. All 16 independent raster and code checks for final browser and vector output passed.
