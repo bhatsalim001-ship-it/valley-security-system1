@@ -52,3 +52,26 @@ exact precommit media stage or publishes the matching committed stage.
 On disagreement, preserve all files, stop writes and compare a matched copy
 offline. Never delete a journal to unblock startup. New public intake still
 recognizes its own journal. Codes linked to retained records remain reserved.
+
+## OMEGA-046 · Disposable PostgreSQL recovery
+
+With a non-root account, a private temporary directory and compatible
+PostgreSQL binaries, set OMEGA_PG_BIN to the absolute directory containing
+initdb, pg_ctl and postgres. Run
+`node scripts/safe_test_runner.js tests/omega-pg-restore.js`.
+Use free loopback ports 55451 and 4548. The harness creates a separate
+password-protected cluster. It does not accept a connection to a preexisting
+cluster. It uses a stopped copy and remounts it under the original paths,
+including the documents and bulk volumes. The temporary user and records
+are synthetic. The temporary tree is removed at exit.
+
+For hosted recovery use a separate staging target and the provider's supported
+snapshot or point-in-time restore. Record the cutoff, storage snapshots,
+checksums, database engine and release commit. Disable writes and outbound
+providers. Restore encrypted private volumes to the same paths and confirm
+permissions. Check ledger versions and checksums, row counts, sequences,
+employee and card ownership, audit continuity and document and job hashes
+before administrator login. Exercise a synthetic employee and its signed
+document and job downloads. Record downtime and the recovery point against
+the owner's objectives. Retain the original service and a rollback plan until
+the owner authorizes cutover. Never copy a running PostgreSQL data directory.

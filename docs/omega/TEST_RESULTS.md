@@ -464,3 +464,7 @@ Chromium 156 inspected 345 page, width and theme combinations with no measured e
 ## OMEGA-045 · Use the selected design version and reconcile card eligibility
 
 Independent review found mismatched indexed status, a stale photo reference, the wrong template dropdown and unchecked migration history. The release guard was corrected in OMEGA-043. Browser and API tests now cover the three remaining findings. On PostgreSQL, changing only the status column, canonical status or archive flag blocked both vector routes and marked staff detail ineligible for browser actions. A missing design version was refused. Designer batches use the active saved version and reject layout edits until saved. The required photo check rejects an API URL without embedded media. Phases 6 and 11 passed 29 and 73 checks respectively.
+
+## OMEGA-046 · Rehearse a cold PostgreSQL restore
+
+Passed a stopped-cluster restore on PostgreSQL 17.12. The disposable fixture first installed migrations 001–005 through the actual migrator. The server started twice through the read-only ledger guard. The matched snapshot and restored tree each matched all 1,458 original file hashes. Verified audit count, administrator access, ID ownership, exact photo, document and job PDF bytes and a distinct next ID. The original directory stayed separate. This is a local physical copy using the same database binaries, not a managed database or production recovery drill.
