@@ -72,3 +72,5 @@
 - OMEGA-043 · Validate production settings and require matching migration history.
 
 - OMEGA-044 · Enable public offline support and improve accessible navigation.
+
+- OMEGA-045 · Use the selected design version and reconcile card eligibility.

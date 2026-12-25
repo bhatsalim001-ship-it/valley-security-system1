@@ -1,6 +1,6 @@
-# OMEGA-045 · Phase 14
+# OMEGA-046 · Phase 05
 
-Revalidate server template selection, required portrait resolution and consistency between stored employee representations.
+Rehearse a stopped PostgreSQL restore with matched document and artifact volumes.
 
 Compare the working tree and remote SHA using RECOVERY.md. Follow the
 remaining passes in MASTER_PLAN.md and the priority list in MASTER_PROMPT.md.
