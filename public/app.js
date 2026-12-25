@@ -1026,10 +1026,11 @@ function updateHeaderTitles(view) {
 }
 
 // On-demand single full-employee loader so edits/renewals/ID cards work for any record across all pages
-async function ensureEmployeeLoaded(empId, editor = null) {
+const employeeRevisions = new WeakMap();
+async function ensureEmployeeLoaded(empId, editor = null, requireRevision = false) {
     if (!empId) return null;
     const cachedFull = VSA_STATE.employeesById.get(empId);
-    if (!editor && cachedFull && cachedFull._isFullRecord) {
+    if (!editor && cachedFull?._isFullRecord && (!requireRevision || employeeRevisions.has(cachedFull))) {
         return cachedFull;
     }
     const version = selectorVersion;
@@ -1038,11 +1039,10 @@ async function ensureEmployeeLoaded(empId, editor = null) {
         if (!res.ok) return null;
         const fullEmp = await res.json();
         if (leavingStaffPage || version !== selectorVersion || fullEmp?.id !== empId) return null;
-        if (editor) {
-            const tag = res.headers.get('ETag');
-            if (!/^"employee-[a-f0-9]{64}"$/.test(tag || '')) return null;
-            editor.tag = tag;
-        }
+        const tag = res.headers.get('ETag');
+        if (/^"employee-[a-f0-9]{64}"$/.test(tag || '')) employeeRevisions.set(fullEmp, tag);
+        if ((editor || requireRevision) && !employeeRevisions.has(fullEmp)) return null;
+        if (editor) editor.tag = tag;
         fullEmp._isFullRecord = true;
         VSA_STATE.employeesById.set(empId, fullEmp);
         [VSA_STATE.allEmployeesPool, VSA_STATE.employees, VSA_STATE.directoryEmployees].forEach(arr => {
@@ -2568,16 +2568,15 @@ async function launchBrowserSheet(bulkContainer, job) {
 }
 
 async function loadPrintEmployees(selected, template, job) {
+    if (!window.hasClientPerm('cards:print')) return;
     try {
         const resolved = [];
         // Fetch only the named records and preserve input order. A missing row
         // cancels the whole job rather than silently producing a partial sheet.
         for (let start = 0; start < selected.length; start += 6) {
             const batch = await Promise.all(selected.slice(start, start + 6).map(async id => {
-                const res = await fetch('/api/employees/' + encodeURIComponent(id));
-                if (!res.ok) throw Error('Record unavailable');
-                const employee = await res.json();
-                if (employee.id !== id) throw Error('Selection changed');
+                const employee = await readCurrentCardEmployee(id);
+                if (!employee) throw Error('Selection changed or ineligible');
                 return employee;
             }));
             if (job !== browserPrintJob) return;
@@ -2645,12 +2644,13 @@ async function triggerIdBulkPrint() {
         document.getElementById('id-validity-years').value || 3);
 }
 
-async function readCurrentCardEmployee(id) {
+async function readCurrentCardEmployee(id, expectedRevision = null) {
     // A cached preview may predate suspension, archival or removal.
     const response = await fetch('/api/employees/' + encodeURIComponent(id), {
         cache: 'no-store', signal: AbortSignal.timeout(15000)
     });
     if (!response.ok) throw new Error('Card data unavailable');
+    if (expectedRevision && response.headers.get('ETag') !== expectedRevision) return null;
     const employee = await response.json();
     return employee?.id === id && canGenerateEmployeeCard(employee) ? employee : null;
 }
@@ -6905,6 +6905,7 @@ function previewStatus(kind, state = '') {
 }
 
 let cardPreviewRequest = 0;
+let cardPreviewRevision = null;
 function cardPreviewMatches(container, empId) {
     return !!empId && container?.dataset.printEmployee === empId &&
         document.getElementById('id-select-employee').value === empId;
@@ -6912,6 +6913,7 @@ function cardPreviewMatches(container, empId) {
 
 async function loadIdCardDetails(empId) {
     const request = ++cardPreviewRequest;
+    cardPreviewRevision = null;
     const container = document.getElementById('printable-id-single');
     if (!container) return;
 
@@ -6925,11 +6927,18 @@ async function loadIdCardDetails(empId) {
         return;
     }
 
+    if (!window.hasClientPerm('cards:generate')) {
+        previewStatus('id');
+        container.textContent = 'Your role cannot generate ID cards.';
+        return;
+    }
     previewStatus('id', 'loading');
-    const emp = await ensureEmployeeLoaded(empId);
+    const emp = await ensureEmployeeLoaded(empId, null, true);
     if (!isCurrent()) return;
-    if (emp?.id !== empId) {
+    if (emp?.id !== empId || !canGenerateEmployeeCard(emp)) {
+        VSA_STATE.employeesById.delete(empId);
         previewStatus('id', 'error');
+        if (emp) document.getElementById('id-preview-status').textContent = 'Choose an active employee to generate a card.';
         return;
     }
 
@@ -6955,6 +6964,7 @@ async function loadIdCardDetails(empId) {
     if (!isCurrent()) return;
     container.innerHTML = generateIdCardHtml(emp, template, validityYears, issueDateVal, activeSurface);
     renderQrsInContainer(container);
+    cardPreviewRevision = employeeRevisions.get(emp);
     container.dataset.printEmployee = empId;
     previewStatus('id');
 }
@@ -6966,19 +6976,39 @@ function formatDateDDMMYYYY(date) {
     return `${d}-${m}-${y}`;
 }
 
-// Print Handler
-function triggerIDCardPrint() {
+// Browser print and PNG use already rendered pixels. Verify the same row is still current.
+async function verifyCardPreview(container, selectedId) {
+    if (!cardPreviewMatches(container, selectedId) || !cardPreviewRevision) {
+        showToast('Wait for the selected card preview to finish loading.');
+        return false;
+    }
+    const request = cardPreviewRequest;
+    let employee = null;
+    try {
+        employee = await readCurrentCardEmployee(selectedId, cardPreviewRevision);
+    } catch {
+        // An unavailable record cannot authorize output of an old preview.
+    }
+    if (leavingStaffPage || request !== cardPreviewRequest || !cardPreviewMatches(container, selectedId)) return false;
+    if (employee) return true;
+    VSA_STATE.employeesById.delete(selectedId);
+    loadIdCardDetails('');
+    previewStatus('id', 'error');
+    document.getElementById('id-preview-status').textContent = 'Employee changed or unavailable. Reload the preview before continuing.';
+    return false;
+}
+
+async function triggerIDCardPrint() {
+    if (!window.hasClientPerm('cards:print')) return;
     const selectedId = document.getElementById('id-select-employee').value;
     if (!selectedId) {
         alert("Please select a security guard profile first.");
         return;
     }
-    if (!cardPreviewMatches(document.getElementById('printable-id-single'), selectedId)) {
-        showToast('Wait for the selected card preview to finish loading.');
-        return;
-    }
     clearBrowserPrint();
-    window.print();
+    const job = browserPrintJob;
+    if (!await verifyCardPreview(document.getElementById('printable-id-single'), selectedId)) return;
+    if (job === browserPrintJob) window.print();
 }
 
 /* ==========================================================================
@@ -8578,6 +8608,7 @@ function generateEmployeeId() {
 // Phase 4: Duplicate formatDateDDMMYYYY & triggerIDCardPrint removed (canonical definitions at line ~4856)
 
 async function downloadSingleCardPdf(empIdOpt, sideOpt) {
+    if (!window.hasClientPerm('cards:print')) return;
     const selectedId = empIdOpt || (document.getElementById('id-select-employee') && document.getElementById('id-select-employee').value);
     if (!selectedId) {
         alert('Please select an employee first');
@@ -8917,6 +8948,7 @@ async function captureCardContainerAsPng(containerEl, empId, surfaceOpt = null) 
 }
 
 async function downloadIdCardImage() {
+    if (!window.hasClientPerm('cards:generate')) return;
     const selectedId = document.getElementById('id-select-employee')?.value;
     if (!selectedId) {
         alert('Please select an employee first');
@@ -8924,10 +8956,7 @@ async function downloadIdCardImage() {
     }
 
     const container = document.getElementById('printable-id-single');
-    if (!cardPreviewMatches(container, selectedId)) {
-        showToast('Wait for the selected card preview to finish loading.');
-        return;
-    }
+    if (!await verifyCardPreview(container, selectedId)) return;
 
     try {
         const activeSurface = typeof getSelectedCardSurface === 'function'
@@ -18642,6 +18671,7 @@ async function exportUiceSheetVectorPdf() {
 }
 
 function triggerIdBulkVectorPdfModal() {
+    if (!window.hasClientPerm('cards:print')) return;
     if (typeof openUiceBatchModal === 'function') openUiceBatchModal();
     const checkedCount = (typeof document !== 'undefined')
         ? document.querySelectorAll('.id-checklist-item-checkbox:checked').length
@@ -24142,6 +24172,10 @@ async function deleteOrArchiveProject(projectId) {
         toggleElPerm('btn-uice-delete-template', 'templates:write');
         toggleElPerm('btn-bulk-download', 'cards:generate');
         toggleElPerm('btn-id-bulk-download', 'cards:generate');
+        toggleElPerm('btn-download-id-card', 'cards:generate');
+        for (const id of ['btn-print-id-card','btn-download-id-pdf','btn-id-bulk-print','btn-id-bulk-pdf']) {
+            toggleElPerm(id, 'cards:print');
+        }
         toggleElPerm('btn-bulk-print', 'cards:print');
 
         if (roleBadge && user.canonicalRole) {

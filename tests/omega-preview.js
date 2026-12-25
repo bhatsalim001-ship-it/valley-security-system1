@@ -77,6 +77,7 @@ async function exercise(browser, fixture, kind) {
     await page.click(retry);
     await ready(b);
     await page.click(print);
+    await page.waitForFunction(()=>window.exportsSeen.includes('print'));
     assert.deepEqual(await page.evaluate(() => window.exportsSeen),['print']);
     await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
 
@@ -84,7 +85,7 @@ async function exercise(browser, fixture, kind) {
     const started = page.waitForRequest('**/api/employees/'+c.id);
     await page.route('**/api/employees/'+c.id, async route => {
       await held.promise;
-      await route.fulfill({json:c});
+      await route.continue();
     });
     await choose(c);
     await started;

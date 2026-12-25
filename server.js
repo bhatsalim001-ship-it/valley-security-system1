@@ -3938,7 +3938,7 @@ app.get('/api/employees/:id', async (req, res) => {
         status:'Active', canonicalStatus:'ACTIVE', photo, documents:{photo}});
     }
     const maskedOrFull = security.maskEmployeeRecord(responseData, req.user.canonicalRole, { includeFullSensitive: true });
-    if (security.hasPermission(req.user.canonicalRole, 'employees:update')) {
+    if (security.hasPermission(req.user.canonicalRole, ['employees:update', 'cards:generate'])) {
       res.setHeader('ETag', employeeEditTag(empData, req.user.canonicalRole));
     }
     return res.json(maskedOrFull);
