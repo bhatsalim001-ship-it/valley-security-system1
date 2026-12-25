@@ -396,3 +396,17 @@ URL. The temporary capture node was removed and its object URL revoked.
 Build, lint, phases 4, 6 and 8, actions, profile dialog, preview, server
 PDF, browser print, print geometry, record printing, interactions and
 inventory passed. This checkpoint covers the local browser ZIP action.
+
+## OMEGA-037 · Browser card output
+
+A Viewer saw five card output controls before repair. On Chromium the
+Viewer and HR roles now see none in ID Cards and cannot invoke browser
+card output from those handlers. ID Card Operator sees six. Test
+omega-card-permissions passed current print and PNG, a changed name,
+reload, suspension after preview, pending or suspended selection and
+mixed-status sheet cancellation. All 43 standard commands passed including
+portrait upload. Thirteen additional checks passed for preview, profile
+dialog, checklist ZIP, browser print, record PDF, independent scans,
+print geometry, selectors, role actions, interactions, editor, conflicts
+and single-card PDF. Inventory verified. Directory ZIP remains separate
+at this checkpoint. Its second-record failure produced one partial ZIP.

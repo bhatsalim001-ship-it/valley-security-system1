@@ -78,3 +78,12 @@ card preview send the ID without the employee payload. Older callers may
 still provide employee.id as the reference. A preview-only placeholder or
 deleted profile cannot issue a PDF through this route. The existing
 template and print settings remain separate from identity selection.
+
+## OMEGA-037 · Browser card actions
+
+ID Cards checks the staff permissions on preview, print, PNG and PDF
+actions. The browser compares the preview revision to a fresh detail
+response before print and PNG. A changed or unavailable employee requires
+a reload. This protects the application actions and is not a device policy
+for screenshots or operating system printing. Review designer exports and
+server-side batch handling separately.

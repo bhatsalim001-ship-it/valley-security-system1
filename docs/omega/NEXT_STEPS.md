@@ -1,6 +1,6 @@
-# OMEGA-037 · Phase 12
+# OMEGA-038 · Phase 12
 
-Test browser card preview output with viewer, HR and card operator roles. Check stale preview print and PNG after suspension or profile edits and mixed-status bulk printing. Preserve authorized current output.
+Consolidate the directory and checklist ZIP actions. The separate directory handler still downloaded a partial archive when the second selected employee failed. Recheck dismissal, selection changes, filenames and duplex captures in both views.
 
 Compare the working tree and remote SHA using RECOVERY.md. Follow the
 remaining passes in MASTER_PLAN.md and the priority list in MASTER_PROMPT.md.

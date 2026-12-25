@@ -54,3 +54,5 @@
 - OMEGA-035 · Require a current stored employee for single-card PDF export.
 
 - OMEGA-036 · Cancel stale or partial browser ZIP downloads.
+
+- OMEGA-037 · Revalidate browser card permissions and employee revisions.

@@ -3,9 +3,9 @@
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
   "current_phase": "12",
-  "current_task": "OMEGA-037",
-  "last_verified_commit": "8f6762bcc893fd8777566c00bc6f61008b0b8fa8",
-  "last_updated_utc": "2026-12-25T06:38:36Z",
+  "current_task": "OMEGA-038",
+  "last_verified_commit": "9eed708913c7debd9af5393aa6599cd766cf4c64",
+  "last_updated_utc": "2026-12-25T06:42:14Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -42,10 +42,11 @@
     "OMEGA-033",
     "OMEGA-034",
     "OMEGA-035",
-    "OMEGA-036"
+    "OMEGA-036",
+    "OMEGA-037"
   ],
   "in_progress_tasks": [
-    "OMEGA-037"
+    "OMEGA-038"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -111,7 +112,8 @@
     "OMEGA-033 Reject stale staff edits and competing registration decisions",
     "OMEGA-034 Isolate profile actions and preserve explicit card targets",
     "OMEGA-035 Require a current stored employee for single-card PDF export",
-    "OMEGA-036 Cancel stale or partial browser ZIP downloads"
+    "OMEGA-036 Cancel stale or partial browser ZIP downloads",
+    "OMEGA-037 Revalidate browser card permissions and employee revisions"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -123,5 +125,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Test browser card preview output with viewer, HR and card operator roles. Check stale preview print and PNG after suspension or profile edits and mixed-status bulk printing. Preserve authorized current output."
+  "next_action": "Consolidate the directory and checklist ZIP actions. The separate directory handler still downloaded a partial archive when the second selected employee failed. Recheck dismissal, selection changes, filenames and duplex captures in both views."
 }
