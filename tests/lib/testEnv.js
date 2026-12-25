@@ -150,6 +150,7 @@ async function loginApi(baseUrl, email, password) {
 }
 
 module.exports = {
+  createSeedUsers,
   TINY_PNG_B64,
   TINY_PNG_BUF,
   TINY_PNG_DATA_URI,
