@@ -309,7 +309,10 @@
         }
 
         // The browser can report online slightly before the worker regains network access.
-        window.addEventListener('online', () => setTimeout(retryConnection, 800));
+        window.addEventListener('online', () => {
+            document.getElementById('connection-status-msg').textContent = 'Network detected. Checking the server…';
+            setTimeout(retryConnection, 800);
+        });
     </script>
 </body>
 </html>

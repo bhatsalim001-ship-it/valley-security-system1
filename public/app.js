@@ -17834,7 +17834,8 @@ async function printUiceSheet(options = {}) {
         showToast('No matching employees. Check the selected roster and try again.');
         return;
     }
-    const tpl = UICE_STATE.template || VSA_STATE.templates.find(t => t.id === document.getElementById('id-select-template')?.value);
+    const tpl = currentBatchTemplate();
+    const design = JSON.stringify(tpl);
     const orientation = layoutType === '9up' ? 'vertical' :
         ['8up','10up'].includes(layoutType) ? 'horizontal' : UICE_STATE.orientation || tpl?.layout || 'horizontal';
     const cardLayout = tpl?.layouts?.[orientation];
@@ -17845,6 +17846,10 @@ async function printUiceSheet(options = {}) {
     const job = browserPrintJob;
     const guards = await loadPrintEmployees(roster.map(emp => emp.id), tpl, job);
     if (!guards || job !== browserPrintJob) return;
+    if (design !== JSON.stringify(currentBatchTemplate())) {
+        showToast('Template changed. Review the new design before printing.');
+        return;
+    }
     // A row may have moved out of a project or filter since the list loaded.
     if (!explicit || options.source) {
         const current = resolveBatchTargetGuards(source, guards);
@@ -17990,9 +17995,8 @@ function refreshUiceBatchPreflight() {
     const targetSel = document.getElementById('uice-batch-target')?.value || 'project';
     const targetGuards = resolveBatchTargetGuards(targetSel);
 
-    const layout = UICE_STATE.template && UICE_STATE.template.layouts
-        ? UICE_STATE.template.layouts[UICE_STATE.orientation]
-        : null;
+    const template = currentBatchTemplate();
+    const layout = template?.layouts?.[batchOrientation(template)];
 
     const report = runUicePreFlightValidation(layout, targetGuards);
 
@@ -18070,7 +18074,7 @@ async function startUiceBatchExport(options = {}) {
 
     // Format: A4 Sheet (respect active vertical vs horizontal orientation and selected side)
     if (format === 'a4-sheet') {
-        const activeOrient = (typeof UICE_STATE !== 'undefined' && (UICE_STATE.orientation || UICE_STATE.template?.layout)) || 'horizontal';
+        const activeOrient = batchOrientation(currentBatchTemplate());
         closeUiceBatchModal();
         return printUiceSheet({
             layoutType: activeOrient === 'vertical' ? '9up' : '8up',
@@ -18082,7 +18086,7 @@ async function startUiceBatchExport(options = {}) {
 
     // Format: Server Print-Ready Vector PDF (Async Bulk Queue)
     if (format === 'server-a4-pdf' || format === 'server-cr80-pdf') {
-        const activeOrient = (typeof UICE_STATE !== 'undefined' && (UICE_STATE.orientation || UICE_STATE.template?.layout)) || 'horizontal';
+        const activeOrient = batchOrientation(currentBatchTemplate());
         return startServerBulkPdfJob({
             candidates: targetGuards,
             outputMode: format === 'server-cr80-pdf' ? 'cr80-single' : 'a4-sheet',
@@ -18108,18 +18112,18 @@ async function startUiceBatchExport(options = {}) {
     const version = selectorVersion;
     const controls = () => JSON.stringify([
         location.hash, VSA_STATE.activeDeploymentProjectId, getIdCardUiFilterPayload(),
+        document.getElementById('id-select-template')?.value,
         ...['target','format','side'].map(key => document.getElementById('uice-batch-' + key)?.value),
         document.getElementById('uice-batch-modal')?.classList.contains('hidden'),
         UICE_STATE.orientation
     ]);
     const settings = controls();
-    const selectedTemplate = () => UICE_STATE.template || VSA_STATE.templates?.find(t => t.isDefault) || VSA_STATE.templates?.[0];
-    const activeTpl = selectedTemplate();
+    const activeTpl = currentBatchTemplate();
     const design = JSON.stringify(activeTpl);
     function checkBatch() {
         const current = resolveBatchTargetGuards(target);
         if (version !== selectorVersion || leavingStaffPage || !window.hasClientPerm('cards:generate') ||
-            settings !== controls() || design !== JSON.stringify(selectedTemplate()) ||
+            settings !== controls() || design !== JSON.stringify(currentBatchTemplate()) ||
             ids.length !== current.length || current.some((emp, i) => emp.id !== ids[i])) {
             throw new Error('Batch changed');
         }
@@ -18127,7 +18131,7 @@ async function startUiceBatchExport(options = {}) {
     const dpi = format === 'zip-300dpi' ? '300dpi' : '2x';
     const total = targetGuards.length;
     const layout = activeTpl?.layouts
-        ? activeTpl.layouts[(typeof UICE_STATE !== 'undefined' && UICE_STATE.orientation) || activeTpl.layout || 'horizontal']
+        ? activeTpl.layouts[batchOrientation(activeTpl)]
         : { width: 500, height: 320 };
 
     const baseW = (layout && layout.width) || 500;
@@ -18442,13 +18446,25 @@ function resolveBatchTargetGuards(targetKey = 'project', freshRows = null) {
     return (Array.isArray(active) ? active : allEmps).filter(belongs);
 }
 
-// Server batches render a saved design version. Never take the template
-// from a different view, or substitute the default for an unsaved design.
-function batchPdfDesign() {
-    const inDesigner = !document.getElementById('view-templates')?.classList.contains('hidden');
+function currentBatchTemplate() {
+    if (!document.getElementById('view-templates').classList.contains('hidden')) return UICE_STATE.template;
     const selected = document.getElementById('id-select-template')?.value;
-    const template = inDesigner ? UICE_STATE.template :
-        VSA_STATE.templates?.find(t => selected ? t.id === selected : t.isDefault);
+    return VSA_STATE.templates?.find(t => selected ? t.id === selected : t.isDefault);
+}
+
+function batchOrientation(template) {
+    // The ID Cards modal may have been opened after editing another design.
+    if (!document.getElementById('view-id-cards').classList.contains('hidden') &&
+        !document.getElementById('uice-batch-modal').classList.contains('hidden')) {
+        return template?.layout || 'horizontal';
+    }
+    return UICE_STATE.orientation || template?.layout || 'horizontal';
+}
+
+// Server batches render a saved design version.
+function batchPdfDesign() {
+    const template = currentBatchTemplate();
+    const inDesigner = !document.getElementById('view-templates').classList.contains('hidden');
     const edited = inDesigner && JSON.stringify(template?.layouts) !== JSON.stringify(UICE_STATE.initialSnapshots);
     if (!template?.id || edited || template.isArchived) {
         throw new Error('Save or select a current template before generating the batch PDF.');
@@ -18674,6 +18690,11 @@ async function exportUiceSheetVectorPdf() {
 
 function triggerIdBulkVectorPdfModal() {
     if (!window.hasClientPerm('cards:print')) return;
+    const templateId = document.getElementById('id-select-template')?.value;
+    if (!templateId || !VSA_STATE.templates.some(t => t.id === templateId && !t.isArchived)) {
+        showToast('Select an available template before starting a batch.', 'error');
+        return;
+    }
     if (typeof openUiceBatchModal === 'function') openUiceBatchModal();
     const checkedCount = (typeof document !== 'undefined')
         ? document.querySelectorAll('.id-checklist-item-checkbox:checked').length

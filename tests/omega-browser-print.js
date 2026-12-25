@@ -56,6 +56,19 @@ async function run() {
       UICE_STATE.orientation = 'horizontal';
       UICE_STATE.previewEmp = getEmployeePool()[0];
     });
+    await page.evaluate(() => {
+      const saved = UICE_STATE.template;
+      UICE_STATE.template = {id:'other-design',layout:'vertical'};
+      openUiceBatchModal();
+      try {
+        if (currentBatchTemplate() !== saved || batchPdfDesign().templateId !== saved.id ||
+            batchOrientation(currentBatchTemplate()) !== saved.layout) throw Error('Wrong checklist template');
+      } finally {
+        UICE_STATE.template = saved;
+        closeUiceBatchModal();
+      }
+    });
+    console.log('PASS checklist batch uses its own template and orientation after a different designer selection');
     assert.deepEqual(await page.evaluate(() => resolveBatchTargetGuards('selected').map(e => e.id)), []);
     await page.evaluate(() => {
       VSA_STATE.activeDeploymentProjectId = 'new-site';
@@ -104,6 +117,17 @@ async function run() {
     await inspectPdf(page, [['VSA-9910'], ['VSA-9910']]);
     console.log('PASS directory duplex prints only the directory employee on opposite columns');
 
+    await page.evaluate(async () => {
+      const selected=currentBatchTemplate();
+      const old=selected.name;
+      const pending=printUiceSheet({source:'selected'});
+      try {
+        selected.name='Changed while loading';
+        await pending;
+      } finally { selected.name=old; }
+    });
+    assert.equal(await page.evaluate(() => window.printRequested), false);
+    console.log('PASS changed design cancels a pending browser sheet');
     await page.route('**/api/employees/VSA-9901', route => route.fulfill({ json: employees[10] }));
     await page.evaluate(async () => {
       await triggerIdBulkPrint();

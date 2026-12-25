@@ -57,6 +57,15 @@ async function review() {
           const key = el=>el.id||el.className?.toString().slice(0,44)||el.tagName;
           const bad = [...document.querySelectorAll('.main-header,.main-content,.app-view,.view-viewport,.dashboard-card,.form-container,main,body,.modal-content')].filter(visible)
             .filter(el=>el.scrollWidth > el.clientWidth+2).map(el=>[key(el),el.scrollWidth-el.clientWidth]);
+          const orientation=document.getElementById('uice-orientation-sel');
+          if (orientation && visible(orientation)) {
+            const style=getComputedStyle(orientation);
+            const ctx=document.createElement('canvas').getContext('2d');
+            ctx.font=style.fontWeight+' '+style.fontSize+' '+style.fontFamily;
+            const textWidth=Math.max(...Array.from(orientation.options,o=>ctx.measureText(o.text).width));
+            const available=orientation.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-18;
+            if (textWidth>available) bad.push([orientation.id,Math.ceil(textWidth-available)]);
+          }
           return {outer:document.documentElement.scrollWidth-innerWidth, bad,
             broken:[...document.images].filter(e=>e.getAttribute('src')&&visible(e)&&e.complete&&!e.naturalWidth).length,
             paint:window.lastPaint,shift:window.layoutShift,heap:performance.memory?.usedJSHeapSize};
@@ -113,7 +122,7 @@ async function review() {
       }
     }
     fs.writeFileSync(path.join(output,'measurements.json'), JSON.stringify({version:browser.version(),errors,results},null,2));
-    assert.equal(results.filter(r=>r.outer>0||r.broken).length,0,'Check measurements for overflow or broken images');
+    assert.equal(results.filter(r=>r.outer>0||r.broken||r.bad.length).length,0,'Check measurements for overflow or broken images');
     assert.equal(results.filter(r=>r.issues?.length).length,0,'Check measurements for axe findings');
     assert.equal(errors.length,0,'Check captured console and page errors');
   } finally {
