@@ -1,6 +1,6 @@
-# OMEGA-038 · Phase 12
+# OMEGA-039 · Phase 13
 
-Consolidate the directory and checklist ZIP actions. The separate directory handler still downloaded a partial archive when the second selected employee failed. Recheck dismissal, selection changes, filenames and duplex captures in both views.
+Check designer card output roles and stale preview data. A viewer still had three designer output actions. Exercise employee changes during capture and after a profile edit, then review designer ZIP and server batch handling.
 
 Compare the working tree and remote SHA using RECOVERY.md. Follow the
 remaining passes in MASTER_PLAN.md and the priority list in MASTER_PROMPT.md.

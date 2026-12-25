@@ -410,3 +410,15 @@ dialog, checklist ZIP, browser print, record PDF, independent scans,
 print geometry, selectors, role actions, interactions, editor, conflicts
 and single-card PDF. Inventory verified. Directory ZIP remains separate
 at this checkpoint. Its second-record failure produced one partial ZIP.
+
+## OMEGA-038 · Directory card ZIP
+
+Directory download still produced a partial archive on the second record
+failure. Both sources now run the same capture checks in omega-card-zip.
+Failed lookups, a wrong ID, suspension, failed rendering, a changed selection
+and navigation away cancelled output. Both duplex captures preserved their
+original archive names and contained exactly two decodable PNGs. The
+directory run used the real checkbox, side selector and download button.
+Build, lint, inventory, phases 3, 4, 6, 8, directory recovery and writes,
+role actions, card permissions, preview and browser print passed.
+The next designer probe found three output actions without a role guard.

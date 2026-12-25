@@ -56,3 +56,5 @@
 - OMEGA-036 · Cancel stale or partial browser ZIP downloads.
 
 - OMEGA-037 · Revalidate browser card permissions and employee revisions.
+
+- OMEGA-038 · Share guarded browser ZIP generation with the employee directory.
