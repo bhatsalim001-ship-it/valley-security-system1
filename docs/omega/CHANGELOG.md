@@ -70,3 +70,5 @@
 - OMEGA-042 · Recover interrupted local employee and media updates.
 
 - OMEGA-043 · Validate production settings and require matching migration history.
+
+- OMEGA-044 · Enable public offline support and improve accessible navigation.
