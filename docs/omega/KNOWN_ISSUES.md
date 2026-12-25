@@ -11,3 +11,7 @@ A lost mutation reply can leave an unconfirmed selection for a record that
 has since disappeared. Review the refreshed list and use Clear before
 starting a new selection. Local JSON deletions and separate photo writes
 still need interruption and multi-writer follow-up.
+
+A staff registration opened before another reviewer approves it can still
+submit a stale deletion. This reproduced with synthetic employees on both
+stores. Block rollout pending OMEGA-033.

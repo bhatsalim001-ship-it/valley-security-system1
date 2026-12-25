@@ -1,6 +1,6 @@
-# OMEGA-032 · Phase 10
+# OMEGA-033 · Phase 10
 
-Check the staff registration editor on failed or delayed employee loads. Verify a previous form, approval or upload cannot affect a different employee and no save occurs before the selected record is ready.
+Guard saves, pending approvals and pending deletions against changes by another reviewer. A stale rejection after approval returned 200 on both isolated stores. Reproduce using synthetic records and verify across JSON and PostgreSQL.
 
 Compare the working tree and remote SHA using RECOVERY.md. Follow the
 remaining passes in MASTER_PLAN.md and the priority list in MASTER_PROMPT.md.

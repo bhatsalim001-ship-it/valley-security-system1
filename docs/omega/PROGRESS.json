@@ -3,9 +3,9 @@
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
   "current_phase": "10",
-  "current_task": "OMEGA-032",
-  "last_verified_commit": "190721446bcf51a8725b49bc8015c66219937a04",
-  "last_updated_utc": "2026-12-25T06:18:25Z",
+  "current_task": "OMEGA-033",
+  "last_verified_commit": "01b34356d09fa43a7aadba8f8bea47a528a27d7f",
+  "last_updated_utc": "2026-12-25T06:24:34Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -37,10 +37,11 @@
     "OMEGA-028",
     "OMEGA-029",
     "OMEGA-030",
-    "OMEGA-031"
+    "OMEGA-031",
+    "OMEGA-032"
   ],
   "in_progress_tasks": [
-    "OMEGA-032"
+    "OMEGA-033"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -101,7 +102,8 @@
     "OMEGA-028 Recover failed directory pages without showing stale staff",
     "OMEGA-029 Confirm directory changes before acknowledging them",
     "OMEGA-030 Replace incomplete or stale shared employee lists",
-    "OMEGA-031 Bind record printing and card exports to the selected employee"
+    "OMEGA-031 Bind record printing and card exports to the selected employee",
+    "OMEGA-032 Isolate each staff registration edit and its uploads"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -113,5 +115,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Check the staff registration editor on failed or delayed employee loads. Verify a previous form, approval or upload cannot affect a different employee and no save occurs before the selected record is ready."
+  "next_action": "Guard saves, pending approvals and pending deletions against changes by another reviewer. A stale rejection after approval returned 200 on both isolated stores. Reproduce using synthetic records and verify across JSON and PostgreSQL."
 }

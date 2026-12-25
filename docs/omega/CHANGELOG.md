@@ -44,3 +44,5 @@
 - OMEGA-030 · Replace incomplete or stale shared employee lists.
 
 - OMEGA-031 · Bind record printing and card exports to the selected employee.
+
+- OMEGA-032 · Isolate each staff registration edit and its uploads.

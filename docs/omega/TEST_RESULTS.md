@@ -312,3 +312,22 @@ broken images or reported axe issues. All 43 standard commands passed.
 Repeated build, lint, preview checks and phase 4 (34 passed) after the
 last PDF guard and retry styling. Inventory verified with 692 controls.
 No production data or physical printer used.
+
+## OMEGA-032 · Staff editor and uploads
+
+Opening an unavailable employee after a pending applicant retained the old
+ID and Reject & Delete action. A delayed scan also replaced the next name.
+Chromium now clears the previous ID, actions and photo on failure and
+ignores mismatched and late data. tests/omega-editor.js passed retries,
+late confirmations, invalid approvals, duplicate submissions, navigation
+during a write, missing edit IDs, interrupted signature reads, late scan
+data and delayed background removal after a real crop. Scan and background
+responses were simulated. No provider received an image.
+
+All 43 standard commands passed. Registration, inbox, selection, preview,
+role actions, session, directory writes, record PDF, navigation, interactions
+and workflows passed. The 345-case layout run reported no overflow, broken
+images, errors or recorded axe findings. Inventory verified with 693 controls.
+These checks cover browser state. A separate two-reviewer probe confirmed
+that an approval followed by a stale pending deletion still returned 200 on
+both JSON and PostgreSQL. See OMEGA-033 before rollout.
