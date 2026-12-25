@@ -17,3 +17,6 @@ Reject & Delete action removes a pending registration, while the inbox
 uses a rejection status and history. Keep these distinct workflows visible
 to operators. Conditional writes cover the employee row. Separately stored
 documents and images have their own update paths.
+
+Single-card PDF export can still use a cached employee after deletion.
+Hold release for OMEGA-035 and remaining export path review.

@@ -2,10 +2,10 @@
   "project": "Valley Security System",
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
-  "current_phase": "08",
-  "current_task": "OMEGA-034",
-  "last_verified_commit": "eac52419c431ef715ecc4fdcf3b9a37c7acf774b",
-  "last_updated_utc": "2026-12-25T06:28:09Z",
+  "current_phase": "12",
+  "current_task": "OMEGA-035",
+  "last_verified_commit": "a8e3fd7d54e165079bfebd2510721de5bddc72a0",
+  "last_updated_utc": "2026-12-25T06:32:56Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -39,10 +39,11 @@
     "OMEGA-030",
     "OMEGA-031",
     "OMEGA-032",
-    "OMEGA-033"
+    "OMEGA-033",
+    "OMEGA-034"
   ],
   "in_progress_tasks": [
-    "OMEGA-034"
+    "OMEGA-035"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -105,7 +106,8 @@
     "OMEGA-030 Replace incomplete or stale shared employee lists",
     "OMEGA-031 Bind record printing and card exports to the selected employee",
     "OMEGA-032 Isolate each staff registration edit and its uploads",
-    "OMEGA-033 Reject stale staff edits and competing registration decisions"
+    "OMEGA-033 Reject stale staff edits and competing registration decisions",
+    "OMEGA-034 Isolate profile actions and preserve explicit card targets"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -117,5 +119,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Check profile dialogs during failed and overlapping lookups. Prevent actions, tabs or a delayed result from targeting the previously viewed employee. Check opening a card from a profile while an old search is active."
+  "next_action": "Remove the client record fallback from single-card PDF export. A deleted synthetic employee still produced a PDF on both stores. Verify current records, inactive and absent employees and a late download after a selection change."
 }

@@ -48,3 +48,5 @@
 - OMEGA-032 · Isolate each staff registration edit and its uploads.
 
 - OMEGA-033 · Reject stale staff edits and competing registration decisions.
+
+- OMEGA-034 · Isolate profile actions and preserve explicit card targets.

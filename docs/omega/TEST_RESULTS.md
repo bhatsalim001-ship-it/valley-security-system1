@@ -349,3 +349,21 @@ All 43 standard commands passed along with editor, profile, status,
 preview, session, directory writes, inbox, selectors, actions, documents,
 registration and inventory checks. Database runs used empty loopback
 fixtures. No schema or live data changes.
+
+## OMEGA-034 · Profile actions and explicit card targets
+
+Before repair an unavailable profile still displayed the previous name and
+Revoke Card action. tests/omega-profile-dialog.js now passes failures,
+mismatched responses, retry, late arrivals, dismissal, opening the correct
+editor, old card filters and an unavailable target. No write occurred.
+Document replacement and review including stale Chromium refresh
+(OMEGA_DOC_BROWSER=1) passed on both stores. The PostgreSQL uncertain
+commit fixture retained its bytes.
+
+All 43 standard commands, profile dialog, selectors, editor, conflicts,
+inbox, five-role actions, directory writes, preview, record and browser
+printing, workflows, navigation, inventory and 345 layout cases passed.
+OMEGA_BROWSER=1 selects the optional browser in some tests but is not a
+valid engine name for omega4-interactions. Its corrected Chromium run
+passed. A separate deleted-employee probe for OMEGA-035 returned 200 and
+application/pdf on both stores when the browser supplied an old copy.
