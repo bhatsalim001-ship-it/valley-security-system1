@@ -108,6 +108,56 @@ async function run() {
         assert.equal(result.success,true);
         assert.equal((await files()).length,3);
         console.log('PASS real 300 DPI PNG dimensions, server PDF and cancellation on second side');
+        await page.evaluate(([a,b])=>{
+          VSA_STATE.idSelectedEmployeeIds=[a.id,b.id];
+          const objectURL=URL.createObjectURL;
+          URL.createObjectURL=blob=>{
+            if (blob.type==='application/zip') window.archive=blob;
+            return objectURL.call(URL,blob);
+          };
+        },[a,b]);
+        const batch=()=>page.evaluate(()=>startUiceBatchExport({target:'selected',format:'zip-300dpi',side:'duplex'}));
+        const resultZip=await batch();
+        assert.equal(resultZip.filesCount,4,JSON.stringify(resultZip));
+        const entries=await page.evaluate(async()=>{
+          const zip=await JSZip.loadAsync(window.archive);
+          return Promise.all(Object.values(zip.files).map(async file=>{
+            const bitmap=await createImageBitmap(await file.async('blob'));
+            return [file.name,[bitmap.width,bitmap.height].sort((x,y)=>x-y)];
+          }));
+        });
+        assert.equal(entries.length,4);
+        for (const side of ['Front','Back']) {
+          for (const [id,name] of [[a.id,'Jordan'],[b.id,'Updated']]) {
+            assert.deepEqual(entries.find(([n])=>n===id+'_'+name+'_Example_'+side+'_CR80_300dpi.png')?.[1],[638,1011]);
+          }
+        }
+        const checkStopped=async outcome=>{
+          assert.equal(outcome.success,false);
+          assert.equal((await files()).length,4);
+          assert.equal(await page.isDisabled('#btn-start-uice-batch'),false);
+          assert.notEqual(await page.textContent('#uice-batch-progress-percent'),'100%');
+          assert.equal(await page.locator('[data-card-capture="designer"]').count(),0);
+        };
+        await page.evaluate(()=>{
+          window.html2canvas=async()=>{
+            VSA_STATE.idSelectedEmployeeIds.reverse();
+            return document.createElement('canvas');
+          };
+        });
+        await checkStopped(await batch());
+        await page.evaluate(()=>{
+          window.html2canvas=async()=>document.createElement('canvas');
+          window.originalZip=window.JSZip;
+          window.JSZip=undefined;
+        });
+        await checkStopped(await batch());
+        await page.evaluate(()=>{window.JSZip=window.originalZip;});
+        const suspend=await fetch(baseUrl+'/api/employees/'+b.id,{method:'PUT',headers:admin.headers,body:JSON.stringify({status:'Suspended'})});
+        assert.equal(suspend.status,200);
+        await checkStopped(await batch());
+        console.log('PASS current duplex ZIP pixels and filenames, changed selection, missing library, stale eligibility and cleanup');
+
       }
       assert.deepEqual(errors,[]);
       await page.close();

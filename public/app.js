@@ -1630,7 +1630,7 @@ function renderDistributionChart() {
         if (canFilter) {
             bar.type = 'button';
             bar.dataset.value = name;
-            bar.setAttribute('aria-label', name + ', ' + count + ' records. Open in directory');
+            bar.setAttribute('aria-description', 'Open matching records in the directory');
             bar.addEventListener('click', () => {
                 resetDirectoryFilters();
                 const filter = document.getElementById('emp-filter-' + dim);
@@ -18091,34 +18091,41 @@ async function startUiceBatchExport(options = {}) {
         });
     }
 
-    // Progress bar setup
     const progressContainer = document.getElementById('uice-batch-progress-container');
     const progressBar = document.getElementById('uice-batch-progress-bar');
     const progressPercent = document.getElementById('uice-batch-progress-percent');
     const progressEmp = document.getElementById('uice-batch-current-emp');
     const startBtn = document.getElementById('btn-start-uice-batch');
+    if (startBtn?.disabled) return {success:false, error:'A batch is already running'};
+    const progress = (pct, message) => {
+        if (progressBar) progressBar.style.width = pct + '%';
+        if (progressPercent) progressPercent.textContent = pct + '%';
+        if (progressEmp) progressEmp.textContent = message;
+    };
 
-    if (progressContainer) progressContainer.classList.remove('hidden');
-    if (startBtn) startBtn.disabled = true;
-
-    if (typeof VSA_LOAD_LIB === 'function') {
-        await Promise.all([VSA_LOAD_LIB('jszip'), VSA_LOAD_LIB('html2canvas')]);
+    const ids = targetGuards.map(row => row.id);
+    const version = selectorVersion;
+    const controls = () => JSON.stringify([
+        location.hash, VSA_STATE.activeDeploymentProjectId, getIdCardUiFilterPayload(),
+        ...['target','format','side'].map(key => document.getElementById('uice-batch-' + key)?.value),
+        document.getElementById('uice-batch-modal')?.classList.contains('hidden'),
+        UICE_STATE.orientation
+    ]);
+    const settings = controls();
+    const selectedTemplate = () => UICE_STATE.template || VSA_STATE.templates.find(t => t.isDefault) || VSA_STATE.templates[0];
+    const activeTpl = selectedTemplate();
+    const design = JSON.stringify(activeTpl);
+    function checkBatch() {
+        const current = resolveBatchTargetGuards(target);
+        if (version !== selectorVersion || leavingStaffPage || !window.hasClientPerm('cards:generate') ||
+            settings !== controls() || design !== JSON.stringify(selectedTemplate()) ||
+            ids.length !== current.length || current.some((emp, i) => emp.id !== ids[i])) {
+            throw new Error('Batch changed');
+        }
     }
-    if (typeof ensureSignatureAssetsReady === 'function') {
-        await ensureSignatureAssetsReady();
-    }
-    try {
-        if (document.fonts && document.fonts.ready) await document.fonts.ready;
-    } catch (_) {}
-
-    const zip = (typeof JSZip !== 'undefined') ? new JSZip() : null;
     const dpi = format === 'zip-300dpi' ? '300dpi' : '2x';
     const total = targetGuards.length;
-    const activeTpl = (typeof UICE_STATE !== 'undefined' && UICE_STATE.template)
-        || (VSA_STATE.templates || []).find(t => t.isDefault)
-        || (VSA_STATE.templates || [])[0]
-        || {};
-    const layout = activeTpl && activeTpl.layouts
+    const layout = activeTpl?.layouts
         ? activeTpl.layouts[(typeof UICE_STATE !== 'undefined' && UICE_STATE.orientation) || activeTpl.layout || 'horizontal']
         : { width: 500, height: 320 };
 
@@ -18136,30 +18143,39 @@ async function startUiceBatchExport(options = {}) {
     offscreen.style.top = '-9999px';
     offscreen.style.width = baseW + 'px';
     offscreen.style.height = baseH + 'px';
+    offscreen.dataset.cardCapture = 'designer';
+    offscreen.setAttribute('aria-hidden', 'true');
     document.body.appendChild(offscreen);
-
+    progressContainer?.classList.remove('hidden');
+    if (startBtn) startBtn.disabled = true;
+    progress(0, 'Checking card data…');
     try {
+        if (!activeTpl || !layout || ids.some(id => !id) || new Set(ids).size !== total ||
+            !['zip-300dpi','zip-2x'].includes(format)) throw new Error('Invalid batch');
+        await Promise.all(['jszip', 'html2canvas', 'jsbarcode'].map(lib => VSA_LOAD_LIB(lib)));
+        await ensureSignatureAssetsReady(activeTpl.signatureDataUrl ? [activeTpl.signatureDataUrl] : []);
+        const zip = new JSZip();
+        checkBatch();
         let renderedFiles = 0;
-        for (let i = 0; i < total; i++) {
-            const emp = targetGuards[i];
-            const pct = Math.round(((i + 1) / total) * 100);
-
-            if (progressBar) progressBar.style.width = pct + '%';
-            if (progressPercent) progressPercent.textContent = pct + '%';
-            if (progressEmp) progressEmp.textContent = `Rendering card ${i + 1} of ${total}: ${emp.name || emp.id}...`;
-
+        for (const [i, id] of ids.entries()) {
+            if (leavingStaffPage || version !== selectorVersion || settings !== controls()) throw new Error('Batch changed');
+            const emp = await readCurrentCardEmployee(id);
+            if (!emp || (target !== 'selected' && resolveBatchTargetGuards(target, [emp]).length !== 1)) {
+                throw new Error('Employee no longer matches');
+            }
+            progress(Math.floor(i * 95 / total), 'Rendering card ' + (i + 1) + ' of ' + total + '…');
             for (const batchSide of sidesToExport) {
-                offscreen.innerHTML = useClassicEngine && typeof generateIdCardHtml === 'function'
+                offscreen.innerHTML = useClassicEngine
                     ? generateIdCardHtml(emp, activeTpl, emp.cardValidity || 3, null, batchSide)
                     : generateUiceCardHtml(emp, layout, activeTpl, emp.cardValidity || 3, null, batchSide);
-                const cardEl = offscreen.querySelector('.visual-id-card-render') || offscreen;
-
-                if (typeof renderQrsInContainer === 'function') {
-                    renderQrsInContainer(offscreen);
+                const cardEl = offscreen.querySelector('.visual-id-card-render');
+                if (!cardEl) throw new Error('Missing card surface');
+                renderQrsInContainer(offscreen);
+                await Promise.all([document.fonts.ready, ...Array.from(offscreen.querySelectorAll('img[src]'), image => image.decode())]);
+                if (offscreen.querySelector('.barcode-canvas-rendered, .qr-canvas-rendered, [data-print-error]')) {
+                    throw new Error('Card codes unavailable');
                 }
-                if (typeof waitForCardImages === 'function') {
-                    await waitForCardImages(offscreen);
-                }
+                adjustCardTextSizes(offscreen);
 
                 // High-DPI canvas capture
                 const canvas = await html2canvas(cardEl, {
@@ -18171,6 +18187,10 @@ async function startUiceBatchExport(options = {}) {
                     letterRendering: true
                 });
 
+                if (target === 'selected' && VSA_STATE.idSelectedEmployeeIds[i] !== id) {
+                    throw new Error('Selection changed');
+                }
+                if (!canvas.width || !canvas.height) throw new Error('Empty capture');
                 // Standardize exact CR80 size if 300dpi
                 let outCanvas = canvas;
                 if (dpi === '300dpi') {
@@ -18186,54 +18206,44 @@ async function startUiceBatchExport(options = {}) {
                     outCanvas = resampled;
                 }
 
-                const dataUrl = outCanvas.toDataURL('image/png');
+                const png = await new Promise(resolve => outCanvas.toBlob(resolve, 'image/png'));
+                if (!png?.size) throw new Error('Empty card');
                 const cleanEmpName = (emp.name || 'Guard').replace(/[^a-zA-Z0-9_-]/g, '_');
-                const empId = emp.id || emp.employeeId || `VSA-${i + 1}`;
+                const empId = id.replace(/[^a-zA-Z0-9_-]/g, '_');
                 const sideTag = normalizedSide === 'duplex'
                     ? (batchSide === 'front' ? '_Front' : '_Back')
                     : (normalizedSide === 'back' ? '_Back' : '');
                 const filename = `${empId}_${cleanEmpName}${sideTag}_CR80_${dpi}.png`;
 
-                if (zip) {
-                    const base64Data = dataUrl.replace(/^data:image\/png;base64,/, '');
-                    zip.file(filename, base64Data, { base64: true });
-                } else {
-                    const link = document.createElement('a');
-                    link.download = filename;
-                    link.href = dataUrl;
-                    link.click();
-                }
+                if (zip.file(filename)) throw new Error('Duplicate filename');
+                zip.file(filename, png);
                 renderedFiles++;
             }
-
-            // Non-blocking async yield to release browser thread & garbage collect canvas
-            await new Promise(resolve => setTimeout(resolve, 25));
         }
 
-        // Generate and download ZIP archive
-        if (zip) {
-            if (progressEmp) progressEmp.textContent = "Compressing ZIP archive package...";
-            const zipBlob = await zip.generateAsync({ type: "blob" });
-            const zipUrl = URL.createObjectURL(zipBlob);
-            const downloadLink = document.createElement('a');
+        checkBatch();
+        progress(95, 'Preparing ZIP archive…');
+        const zipBlob = await zip.generateAsync({ type: 'blob' });
+        checkBatch();
+        const zipUrl = URL.createObjectURL(zipBlob);
+        try {
+            const link = document.createElement('a');
             const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-            downloadLink.download = `VSA_ID_Cards_Batch_${dpi}_${timestamp}.zip`;
-            downloadLink.href = zipUrl;
-            downloadLink.click();
+            link.download = 'VSA_ID_Cards_Batch_' + dpi + '_' + timestamp + '.zip';
+            link.href = zipUrl;
+            link.click();
+        } finally {
             setTimeout(() => URL.revokeObjectURL(zipUrl), 10000);
         }
-
-        if (progressEmp) progressEmp.textContent = `✅ Batch generation complete! ${renderedFiles} card image(s) exported successfully.`;
-        alert(`Successfully generated batch package containing ${renderedFiles} high-DPI ID card(s)!`);
+        progress(100, 'ZIP ready with ' + renderedFiles + ' card images.');
         return { success: true, count: total, filesCount: renderedFiles, side: normalizedSide };
-    } catch (err) {
-        console.error("Batch card generation error:", err);
-        alert("Batch generation encountered an issue: " + err.message);
-        return { success: false, error: err.message };
+    } catch {
+        const message = 'No ZIP saved. Check the roster, active employees, design and card images, then retry.';
+        progress(0, message);
+        if (!leavingStaffPage) showToast(message, 'error');
+        return { success: false, error: message };
     } finally {
-        if (offscreen && offscreen.parentNode) {
-            offscreen.parentNode.removeChild(offscreen);
-        }
+        offscreen.remove();
         if (startBtn) startBtn.disabled = false;
     }
 }
