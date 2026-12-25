@@ -3,7 +3,17 @@
 const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
+const {createRequire}=require('node:module');
 const {assets}=require('../lib/browserAssets');
+if (process.argv.includes('--production')) {
+  try {
+    require('../lib/productionConfig').validateProductionConfig(process.env);
+    console.log('Production settings and directory checks passed. Verify persistence, TLS and database access separately.');
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
+}
 const sources=['server.js','formProcessor.js'];
 for (const folder of ['lib','services','public','scripts','tests','benchmarks']) {
   for(const f of fs.readdirSync(folder,{recursive:folder!=='public'})){
@@ -11,7 +21,17 @@ for (const folder of ['lib','services','public','scripts','tests','benchmarks'])
   }
 }
 for(const f of fs.readdirSync('.')) if(f.endsWith('.test.js')) sources.push(f);
-for (const file of sources) new vm.Script(fs.readFileSync(file,'utf8'),{filename:file});
+for (const file of sources) {
+  const source = fs.readFileSync(file,'utf8');
+  new vm.Script(source,{filename:file});
+  // Detect incomplete release bundles without executing the server or loading .env.
+  if (file === 'server.js' || file === 'formProcessor.js' || /^(lib|services)[/\\]/.test(file)) {
+    const local = createRequire(path.resolve(file));
+    for (const [,request] of source.matchAll(/\brequire\(\s*['"](\.\.?\/[^'"]+)['"]\s*\)/g)) {
+      local.resolve(request);
+    }
+  }
+}
 let inline=0, structured=0;
 for(const name of fs.readdirSync('public').filter(f=>f.endsWith('.html'))) {
   const html=fs.readFileSync(path.join('public',name),'utf8');

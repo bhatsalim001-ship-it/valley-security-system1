@@ -2,15 +2,28 @@ services:
   - type: web
     name: valley-security-system
     runtime: node
+    # Review template only. The free plan does not supply a persistent disk.
+    # Choose and mount approved storage before any production start.
     plan: free
-    buildCommand: npm install
+    autoDeployTrigger: "off"
+    buildCommand: npm ci --omit=dev && npm run build
     startCommand: node server.js
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
         value: production
+      - key: NODE_VERSION
+        value: "24"
       - key: PORT
-        value: 3000
+        value: "3000"
+      - key: PUBLIC_ORIGIN
+        sync: false
+      - key: TRUST_PROXY_HOPS
+        value: "0"
+      - key: VSA_DOCS_DIR
+        sync: false
+      - key: VSA_BULK_ARTIFACTS_DIR
+        sync: false
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET

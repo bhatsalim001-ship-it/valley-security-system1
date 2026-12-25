@@ -138,6 +138,10 @@ if (dbResolution.mode === 'isolated_test_fallback') {
 
 if (process.env.NODE_ENV==='production' && process.env.VSA_TEST_MODE==='1') throw Error('Invalid production environment.');
 const production = NODE_ENV === 'production';
+if (production) {
+  require('./lib/productionConfig').validateProductionConfig(process.env);
+  if (!dbUrl || JWT_SECRET === devEphemeralSecret) throw new Error('Production requires a database and a persistent session secret.');
+}
 const configuredOriginRaw = (process.env.PUBLIC_ORIGIN || process.env.RENDER_EXTERNAL_URL || '').trim();
 const publicOrigin = new URL(configuredOriginRaw || 'https://valleysecurityserviceagency.in');
 const trustedProdOrigins = new Set([publicOrigin.origin]);
@@ -155,24 +159,6 @@ if (!process.env.PUBLIC_ORIGIN && process.env.RENDER === 'true') {
 }
 if (publicOrigin.hostname === 'valleysecurityserviceagency.in') {
   trustedProdOrigins.add('https://www.valleysecurityserviceagency.in');
-}
-if (production) {
-  for (const key of ['VSA_DOCS_DIR','VSA_BULK_ARTIFACTS_DIR']) {
-    if (process.env[key]) {
-      const dir = fs.realpathSync(process.env[key]);
-      const root = fs.realpathSync(path.join(__dirname,'public'));
-      if (dir===root || dir.startsWith(root+path.sep)) throw Error('Private storage cannot reside in public.');
-      fs.accessSync(dir,fs.constants.R_OK | fs.constants.W_OK);
-    }
-  }
-  if (!dbUrl || JWT_SECRET === devEphemeralSecret || JWT_SECRET.trim().length < 32 ||
-      publicOrigin.protocol !== 'https:' || !configuredOriginRaw) {
-    throw new Error('Production requires DATABASE_URL, an HTTPS PUBLIC_ORIGIN and distinct secrets of at least 32 characters.');
-  }
-  if (process.env.KILL_SWITCH_KEY && process.env.KILL_SWITCH_KEY.trim() === JWT_SECRET) {
-    throw new Error('KILL_SWITCH_KEY must be distinct from JWT_SECRET.');
-  }
-  if (!Number.isInteger(BCRYPT_COST) || BCRYPT_COST < 10 || BCRYPT_COST > 15) throw new Error('Invalid password cost.');
 }
 function cardOrigin(req) {
   return production || process.env.PUBLIC_ORIGIN ? publicOrigin.origin : req.protocol + '://' + req.get('host');
@@ -1699,12 +1685,7 @@ async function initDatabase() {
   await pool.query('SELECT 1');
   // The web process never migrates or seeds a live database during startup.
   if (!isolated || process.env.VSA_EMPTY_FIXTURE !== '1') {
-    const rows = (await pool.query('SELECT version, checksum FROM schema_migrations')).rows;
-    for (const migration of migrator.discoverMigrations()) {
-      if (!rows.some(r => r.version === migration.version && r.checksum === migration.checksum)) {
-        throw new Error('Unapplied or changed migration ' + migration.version + '. Review schema offline.');
-      }
-    }
+    await migrator.verifyInstalledRelease(pool);
     await pool.query('SELECT email, is_active FROM users LIMIT 0');
     await pool.query('SELECT id, canonical_status FROM employees LIMIT 0');
     return;

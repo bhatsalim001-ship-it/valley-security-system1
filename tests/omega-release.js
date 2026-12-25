@@ -1,0 +1,96 @@
+'use strict';
+
+// Exercise production validation with an explicit synthetic environment only.
+// Neither the server nor a database client starts during this test.
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { validateProductionConfig } = require('../lib/productionConfig');
+
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'omega-release-'));
+try {
+  const docs = path.join(scratch, 'documents');
+  const bulk = path.join(scratch, 'exports');
+  const nested = path.join(docs, 'nested');
+  for (const dir of [docs, bulk, nested]) fs.mkdirSync(dir, { mode: 0o700 });
+  const good = {
+    NODE_ENV: 'production',
+    PUBLIC_ORIGIN: 'https://staff.example.invalid',
+    DATABASE_URL: 'postgresql://user@127.0.0.1:1/vsa_test_offline',
+    JWT_SECRET: crypto.randomBytes(32).toString('hex'),
+    KILL_SWITCH_KEY: crypto.randomBytes(32).toString('hex'),
+    TRUST_PROXY_HOPS: '0',
+    VSA_DOCS_DIR: docs,
+    VSA_BULK_ARTIFACTS_DIR: bulk
+  };
+  assert.doesNotThrow(() => validateProductionConfig(good));
+  assert.doesNotThrow(() => validateProductionConfig({
+    ...good, RENDER: 'true', RENDER_EXTERNAL_URL: 'https://render.example.invalid/',
+    TRUST_PROXY_HOPS: '1', KILL_SWITCH_KEY: '', ALLOWED_ORIGINS: 'https://a.example.invalid, https://b.example.invalid:443'
+  }));
+  let rejections = 0;
+  function reject(overrides, setting) {
+    assert.throws(() => validateProductionConfig({ ...good, ...overrides }), error => {
+      assert.match(error.message, new RegExp(setting));
+      for (const value of [scratch, good.JWT_SECRET, good.KILL_SWITCH_KEY, 'hidden-value']) {
+        assert.ok(!error.message.includes(value));
+      }
+      return true;
+    });
+    rejections++;
+  }
+  reject({ NODE_ENV: 'test' }, 'NODE_ENV');
+  reject({ VSA_TEST_MODE: '1' }, 'NODE_ENV');
+  reject({ VSA_EMPTY_FIXTURE: '1' }, 'NODE_ENV');
+  for (const value of ['', 'http://example.invalid', 'https://example.invalid/path',
+    'https://example.invalid?key=hidden-value', 'https://example.invalid#fragment',
+    'https://hidden-value@example.invalid', 'https://*.example.invalid', 'https://hidden-value:bad-port']) {
+    reject({ PUBLIC_ORIGIN: value }, 'PUBLIC_ORIGIN');
+  }
+  reject({ ALLOWED_ORIGINS: 'https://example.invalid,https://other.invalid/path' }, 'ALLOWED_ORIGINS');
+  reject({ RENDER_EXTERNAL_URL: 'http://example.invalid' }, 'RENDER_EXTERNAL_URL');
+  reject({ RENDER: 'true', TRUST_PROXY_HOPS: undefined }, 'TRUST_PROXY_HOPS');
+  reject({ TRUST_PROXY_HOPS: '2' }, 'TRUST_PROXY_HOPS');
+  reject({ JWT_SECRET: ' '.repeat(40) }, 'JWT_SECRET');
+  reject({ KILL_SWITCH_KEY: ' ' + good.JWT_SECRET + ' ' }, 'KILL_SWITCH_KEY');
+  reject({ KILL_SWITCH_KEY: 'short' }, 'KILL_SWITCH_KEY');
+  reject({ BCRYPT_COST: '10oops' }, 'password cost');
+  reject({ PG_MAX_POOL: '-1' }, 'PG_MAX_POOL');
+  for (const url of ['', 'hidden-value', 'https://example.invalid/db', 'postgres://example.invalid/',
+    good.DATABASE_URL + '?sslmode=disable', good.DATABASE_URL + '?host=other']) {
+    reject({ DATABASE_URL: url }, 'DATABASE_URL');
+  }
+  reject({ NODE_TLS_REJECT_UNAUTHORIZED: '0' }, 'TLS');
+  reject({ VSA_DOCS_DIR: '' }, 'VSA_DOCS_DIR');
+  reject({ VSA_BULK_ARTIFACTS_DIR: '' }, 'VSA_BULK_ARTIFACTS_DIR');
+  reject({ VSA_DOCS_DIR: 'relative' }, 'VSA_DOCS_DIR');
+  reject({ VSA_DOCS_DIR: path.join(scratch, 'missing') }, 'VSA_DOCS_DIR');
+  reject({ VSA_DOCS_DIR: __filename }, 'VSA_DOCS_DIR');
+  reject({ VSA_DOCS_DIR: path.resolve('public') }, 'VSA_DOCS_DIR');
+  reject({ VSA_BULK_ARTIFACTS_DIR: docs }, 'separate');
+  reject({ VSA_BULK_ARTIFACTS_DIR: nested }, 'separate');
+  if (process.platform !== 'win32') {
+    const alias = path.join(scratch, 'alias');
+    fs.symlinkSync(path.resolve('public'), alias, 'dir');
+    reject({ VSA_DOCS_DIR: alias }, 'public assets');
+    fs.chmodSync(nested, 0o755);
+    reject({ VSA_DOCS_DIR: nested }, 'private directory');
+  }
+  const preflight = env => spawnSync(process.execPath, ['scripts/check-release.js', '--production'],
+    { env, encoding: 'utf8', timeout: 30000 });
+  const success = preflight(good);
+  assert.equal(success.status, 0, success.stderr);
+  assert.match(success.stdout, /Production settings and directory checks passed/);
+  const failure = preflight({ ...good, DATABASE_URL: 'hidden-value' });
+  assert.equal(failure.status, 1);
+  assert.match(failure.stderr, /DATABASE_URL/);
+  assert.doesNotMatch(failure.stderr + failure.stdout, /hidden-value/);
+  assert.deepEqual(fs.readdirSync(bulk), []);
+  assert.deepEqual(fs.readdirSync(docs), ['nested']);
+  console.log('Production preflight passed. Rejected', rejections, 'unsafe configurations without disclosing values.');
+} finally {
+  fs.rmSync(scratch, { recursive: true, force: true });
+}

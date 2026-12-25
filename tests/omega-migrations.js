@@ -20,6 +20,7 @@ async function run() {
     assert.deepEqual(versions.slice(0, 5), ['001', '002', '003', '004', '005']);
     assert.ok(status.migrations.every(m => !m.applied && m.checksumMatches === null));
     assert.equal((await pool.query("SELECT to_regclass('schema_migrations') AS ledger")).rows[0].ledger, null);
+    await assert.rejects(migrator.verifyInstalledRelease(pool, __dirname), /Missing release migrations/);
     const legacy = process.argv.includes('--legacy');
     if (legacy) {
       await pool.query('INSERT INTO employees(id,data) VALUES ($1,$2)', ['VSA-2050', {
@@ -31,6 +32,10 @@ async function run() {
     assert.deepEqual(runs.flatMap(r => r.applied), versions);
     assert.deepEqual(runs.flatMap(r => r.skipped), versions);
     assert.deepEqual((await migrator.migrateUp(pool)).skipped, versions);
+    await migrator.verifyInstalledRelease(pool);
+    await pool.query("INSERT INTO schema_migrations(version,name,checksum) VALUES ('9999','synthetic','future')");
+    await assert.rejects(migrator.verifyInstalledRelease(pool), /Unknown migration/);
+    await pool.query("DELETE FROM schema_migrations WHERE version='9999'");
     const after = await migrator.getMigrationStatus(pool);
     assert.ok(after.migrations.every(m => m.applied && m.checksumMatches));
     assert.equal((await pool.query("SELECT to_regclass('idx_deployment_projects_slug') AS redundant")).rows[0].redundant, null);
@@ -40,6 +45,7 @@ async function run() {
     const checksum = migrator.discoverMigrations().at(-1).checksum;
     await pool.query("UPDATE schema_migrations SET checksum='fixture' WHERE version=$1", [last]);
     assert.equal((await migrator.getMigrationStatus(pool)).migrations.at(-1).checksumMatches, false);
+    await assert.rejects(migrator.verifyInstalledRelease(pool), /checksum mismatch/);
     await assert.rejects(migrator.migrateUp(pool), /checksum mismatch/);
     await assert.rejects(migrator.migrateDown(pool, last), /checksum mismatch/);
     await pool.query('UPDATE schema_migrations SET checksum=$1 WHERE version=$2', [checksum, last]);
