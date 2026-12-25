@@ -1003,10 +1003,10 @@ function updateHeaderTitles(view) {
 }
 
 // On-demand single full-employee loader so edits/renewals/ID cards work for any record across all pages
-async function ensureEmployeeLoaded(empId) {
+async function ensureEmployeeLoaded(empId, editor = null) {
     if (!empId) return null;
     const cachedFull = VSA_STATE.employeesById.get(empId);
-    if (cachedFull && cachedFull._isFullRecord) {
+    if (!editor && cachedFull && cachedFull._isFullRecord) {
         return cachedFull;
     }
     const version = selectorVersion;
@@ -1015,6 +1015,11 @@ async function ensureEmployeeLoaded(empId) {
         if (!res.ok) return null;
         const fullEmp = await res.json();
         if (leavingStaffPage || version !== selectorVersion || fullEmp?.id !== empId) return null;
+        if (editor) {
+            const tag = res.headers.get('ETag');
+            if (!/^"employee-[a-f0-9]{64}"$/.test(tag || '')) return null;
+            editor.tag = tag;
+        }
         fullEmp._isFullRecord = true;
         VSA_STATE.employeesById.set(empId, fullEmp);
         [VSA_STATE.allEmployeesPool, VSA_STATE.employees, VSA_STATE.directoryEmployees].forEach(arr => {
@@ -2941,14 +2946,16 @@ function handleImageCompression(fileInput, previewBoxId, callback) {
 }
 
 // Unified Employee Persistence Helper (Shared between #employee-modal and #view-emp-registration)
-async function submitEmployeePayload(empData, { isEdit = false, empId = null } = {}) {
+async function submitEmployeePayload(empData, { isEdit = false, empId = null, editor = null } = {}) {
     const endpoint = isEdit && empId ? `/api/employees/${encodeURIComponent(empId)}` : '/api/employees';
     const method = isEdit && empId ? 'PUT' : 'POST';
 
-    const response = await fetch(endpoint, {
+    const headers = { 'Content-Type': 'application/json' };
+    if (isEdit && editor) headers['If-Match'] = editor.tag;
+    const response = await fetch(endpoint + (editor?.pending ? '?pendingOnly=true' : ''), {
         method,
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(empData)
     });
 
@@ -2968,7 +2975,7 @@ async function submitEmployeePayload(empData, { isEdit = false, empId = null } =
         if (response.status === 401) {
             return { redirected: true, employee: null };
         }
-        throw new Error(errorMsg);
+        throw Object.assign(new Error(errorMsg), {status:response.status});
     }
 
     let savedEmp = null;
@@ -7434,7 +7441,10 @@ function setupEventHandlers() {
         if (!confirmed || !registrationReady(editor)) return;
         setRegistrationWriting(editor, true);
         try {
-            const response = await fetch(`/api/employees/${encodeURIComponent(editor.id)}`, { method: 'DELETE' });
+            const response = await fetch(`/api/employees/${encodeURIComponent(editor.id)}?pendingOnly=true`, {
+                method: 'DELETE', headers: { 'If-Match': editor.tag }
+            });
+            if (registrationConflict(editor, response.status)) return;
             const result = await response.json();
             if (!response.ok || result.success !== true || result.employeeId !== editor.id) {
                 throw new Error('Rejection could not be confirmed. Check the employee list.');
@@ -8123,6 +8133,22 @@ function clearRegistrationScans() {
     }
 }
 
+function registrationConflict(editor, status) {
+    if (!editor.id || ![404, 409, 412, 428].includes(status)) return false;
+    VSA_STATE.employeesById.delete(editor.id);
+    invalidateEmployeeSelectors();
+    if (registrationCurrent(editor)) {
+        editor.ready = false;
+        document.getElementById('reg-load-status').textContent =
+            'This record changed or is unavailable. Your changes were not saved. Reloading will discard this draft.';
+        const retry = document.getElementById('reg-load-retry');
+        retry.textContent = 'Reload employee';
+        retry.hidden = false;
+        retry.focus();
+    }
+    return true;
+}
+
 function setRegistrationWriting(editor, writing) {
     if (writing) {
         editor.tasks.clear();
@@ -8130,9 +8156,9 @@ function setRegistrationWriting(editor, writing) {
     }
     editor.writing = writing;
     const form = document.getElementById('employee-registration-form');
-    form.inert = writing;
+    form.inert = writing || !editor.ready;
     form.setAttribute('aria-busy', String(writing));
-    document.getElementById('reg-load-status').textContent = writing ? 'Saving changes…' : '';
+    if (editor.ready) document.getElementById('reg-load-status').textContent = writing ? 'Saving changes…' : '';
 }
 
 async function showRegistrationForm(mode = 'add', empId = null) {
@@ -8155,7 +8181,7 @@ async function showRegistrationForm(mode = 'add', empId = null) {
     }
     if (editing) {
         message.textContent = 'Loading employee…';
-        const emp = await ensureEmployeeLoaded(empId);
+        const emp = await ensureEmployeeLoaded(empId, editor);
         if (!registrationCurrent(editor)) return;
         if (emp?.id !== empId) {
             message.textContent = 'Could not load this employee. Try again or return to Employees.';
@@ -8177,6 +8203,7 @@ async function showRegistrationForm(mode = 'add', empId = null) {
 function resetRegistrationForm() {
     registrationEditor = null;
     document.getElementById('reg-load-retry').hidden = true;
+    document.getElementById('reg-load-retry').textContent = 'Retry employee';
     document.getElementById('reg-load-status').textContent = '';
     const form = document.getElementById('employee-registration-form');
     form.inert = false;
@@ -8484,7 +8511,7 @@ async function saveEmployeeFromRegistration(e) {
 
     setRegistrationWriting(editor, true);
     try {
-        const res = await submitEmployeePayload(empData, { isEdit, empId });
+        const res = await submitEmployeePayload(empData, { isEdit, empId, editor });
         if (res.redirected || !registrationCurrent(editor)) return;
         const effectiveId = res.employee.id;
 
@@ -8506,7 +8533,7 @@ async function saveEmployeeFromRegistration(e) {
             window.location.hash = 'employees';
         }
     } catch (err) {
-        if (registrationCurrent(editor)) alert('Error: ' + err.message);
+        if (!registrationConflict(editor, err.status) && registrationCurrent(editor)) alert('Error: ' + err.message);
     } finally {
         if (registrationCurrent(editor)) setRegistrationWriting(editor, false);
     }

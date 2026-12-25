@@ -3837,6 +3837,29 @@ app.post('/api/employees/duplicates/:flagId/resolve', authenticateToken, securit
 });
 
 // 3. Employee GET Details (Public for QR Code Verification with security token check)
+// Compare the persisted row, before display masking, status normalization or media URL decoration.
+// Some changes do not touch updatedAt, including changes made by older clients.
+function employeeEditTag(employee, role) {
+  const digest = crypto.createHash('sha256').update(JSON.stringify([role, employee])).digest('hex');
+  return '"employee-' + digest + '"';
+}
+
+function checkEmployeeVersion(req, employee) {
+  const tag = req.get('If-Match');
+  const review = Object.hasOwn(req.query, 'pendingOnly');
+  if (review && (req.query.pendingOnly !== 'true' || (req.method === 'PUT' && req.body.status !== 'Active'))) {
+    return {status:400, error:'Invalid pending registration decision.'};
+  }
+  if (review && !tag) return {status:428, error:'Reload the pending registration before reviewing it.'};
+  if (tag !== undefined && tag !== employeeEditTag(employee, req.user.canonicalRole)) {
+    return {status:412, error:'Another change was saved. Reload the employee and review it again.'};
+  }
+  if (review && !employeesLib.isPendingReview(employee)) {
+    return {status:409, error:'This employee is no longer pending review.'};
+  }
+  return null;
+}
+
 app.get('/api/employees/:id', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   const empId = req.params.id;
@@ -3915,6 +3938,9 @@ app.get('/api/employees/:id', async (req, res) => {
         status:'Active', canonicalStatus:'ACTIVE', photo, documents:{photo}});
     }
     const maskedOrFull = security.maskEmployeeRecord(responseData, req.user.canonicalRole, { includeFullSensitive: true });
+    if (security.hasPermission(req.user.canonicalRole, 'employees:update')) {
+      res.setHeader('ETag', employeeEditTag(empData, req.user.canonicalRole));
+    }
     return res.json(maskedOrFull);
   } catch (e) {
     console.error('Employee retrieval failed:', diagnostic(e));
@@ -5031,6 +5057,9 @@ app.put('/api/employees/:id', authenticateToken, security.requirePermission('emp
       return res.status(403).json({ success: false, error: 'Forbidden: Role lacks employees:status permission.' });
     }
 
+    const conflict = checkEmployeeVersion(req, existingEmp);
+    if (conflict) return res.status(conflict.status).json({error:conflict.error});
+
     // Preserve server-managed token & creation timestamp on profile edits, and deep-merge documents safely
     delete updateData.secureToken;
     const mergedEmp = employeesLib.normalizeEmployeePayload(updateData, existingEmp);
@@ -5138,19 +5167,31 @@ app.post('/api/employees/:id/archive', authenticateToken, security.requirePermis
 app.delete('/api/employees/:id', authenticateToken, security.requirePermission('employees:delete'), async (req, res) => {
   const empId = req.params.id;
   try {
+    const missing = {status:404, error:'Employee not found.'};
     if (usePostgres && pool) {
-      // The photo FK cascades in migration 001. A single statement is atomic.
-      const removed = await pool.query('DELETE FROM employees WHERE id = $1', [empId]);
-      if (!removed.rowCount) return res.status(404).json({error:'Employee not found.'});
+      const { rows } = await pool.query('SELECT data FROM employees WHERE id=$1', [empId]);
+      if (!rows.length) return res.status(404).json({error:missing.error});
+      const previous = rows[0].data;
+      const conflict = checkEmployeeVersion(req, previous);
+      if (conflict) return res.status(conflict.status).json({error:conflict.error});
+      // A concurrent update between the read and DELETE must also cancel removal.
+      const removed = await pool.query('DELETE FROM employees WHERE id=$1 AND data=$2::jsonb', [empId, previous]);
+      if (!removed.rowCount) return res.status(412).json({error:'Employee changed. Refresh before deleting.'});
     } else {
-      const db = readLocalDb();
-      const idx = db.employees.findIndex(e => e.id === empId);
-      if (idx < 0) return res.status(404).json({error:'Employee not found.'});
-      const photosDb = readPhotosDb();
-      delete photosDb[empId];
-      db.employees.splice(idx, 1);
-      writeLocalDb(db);
-      writePhotosDb(photosDb);
+      const conflict = await serializeLocalWrite(() => {
+        const db = readLocalDb();
+        const idx = db.employees.findIndex(e => e.id === empId);
+        if (idx < 0) return missing;
+        const problem = checkEmployeeVersion(req, db.employees[idx]);
+        if (problem) return problem;
+        const photosDb = readPhotosDb();
+        delete photosDb[empId];
+        db.employees.splice(idx, 1);
+        writeLocalDb(db);
+        writePhotosDb(photosDb);
+        return null;
+      });
+      if (conflict) return res.status(conflict.status).json({error:conflict.error});
     }
     invalidateEmployeeMediaCache(empId);
     await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {

@@ -52,7 +52,7 @@ async function run() {
       }
       if (req.url().endsWith('/'+c.id)) {
         await held.promise;
-        return route.fulfill({json:c});
+        return route.continue();
       }
       return route.continue();
     });
