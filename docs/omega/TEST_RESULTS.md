@@ -293,3 +293,22 @@ for dashboard readiness resolved that timing issue. Passed build, lint,
 phases 3, 4, 6, 8, 11, pool/pagination and card approval checks. Browser
 print, CSV workflows, directory writes and recovery, five-role actions,
 interactions and record printing passed. Inventory now has 690 controls.
+
+## OMEGA-031 · Employee record and card output
+
+Before the fix a synthetic 503 left the previous employee visible in both
+views. Chromium invoked print for that old record and created a PNG with
+the new ID for the old card. With the repair, tests/omega-preview.js
+observed no print, image or preview PDF request on failure. It covers
+different IDs in responses, successful retries, delayed records, removed
+photos and signatures, switching during PNG capture, normal image naming
+and clearing the selection with search. Print and download interception
+kept output in memory. Both views passed.
+
+The one-page PDF text check, two matching card print runs, browser print,
+selectors, session, five-role actions, directory writes and profile checks
+passed. The layout run recorded 345 cases with no reported errors, overflow,
+broken images or reported axe issues. All 43 standard commands passed.
+Repeated build, lint, preview checks and phase 4 (34 passed) after the
+last PDF guard and retry styling. Inventory verified with 692 controls.
+No production data or physical printer used.

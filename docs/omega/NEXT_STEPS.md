@@ -1,6 +1,6 @@
-# OMEGA-031 · Phase 19
+# OMEGA-032 · Phase 10
 
-Reproduce stale employee record and card previews when a selection changes before the response or when detail loading fails. Check record printing and PNG capture against the current selection.
+Check the staff registration editor on failed or delayed employee loads. Verify a previous form, approval or upload cannot affect a different employee and no save occurs before the selected record is ready.
 
 Compare the working tree and remote SHA using RECOVERY.md. Follow the
 remaining passes in MASTER_PLAN.md and the priority list in MASTER_PROMPT.md.

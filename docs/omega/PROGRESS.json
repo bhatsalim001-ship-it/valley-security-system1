@@ -2,10 +2,10 @@
   "project": "Valley Security System",
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
-  "current_phase": "19",
-  "current_task": "OMEGA-031",
-  "last_verified_commit": "3dc446d75ee1391107cb9512bf7b646d9496bdaf",
-  "last_updated_utc": "2026-12-24T18:14:10Z",
+  "current_phase": "10",
+  "current_task": "OMEGA-032",
+  "last_verified_commit": "190721446bcf51a8725b49bc8015c66219937a04",
+  "last_updated_utc": "2026-12-25T06:18:25Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -36,10 +36,11 @@
     "OMEGA-027",
     "OMEGA-028",
     "OMEGA-029",
-    "OMEGA-030"
+    "OMEGA-030",
+    "OMEGA-031"
   ],
   "in_progress_tasks": [
-    "OMEGA-031"
+    "OMEGA-032"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -99,7 +100,8 @@
     "OMEGA-027 Generate permission-checked employee reports from current data",
     "OMEGA-028 Recover failed directory pages without showing stale staff",
     "OMEGA-029 Confirm directory changes before acknowledging them",
-    "OMEGA-030 Replace incomplete or stale shared employee lists"
+    "OMEGA-030 Replace incomplete or stale shared employee lists",
+    "OMEGA-031 Bind record printing and card exports to the selected employee"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -111,5 +113,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Reproduce stale employee record and card previews when a selection changes before the response or when detail loading fails. Check record printing and PNG capture against the current selection."
+  "next_action": "Check the staff registration editor on failed or delayed employee loads. Verify a previous form, approval or upload cannot affect a different employee and no save occurs before the selected record is ready."
 }

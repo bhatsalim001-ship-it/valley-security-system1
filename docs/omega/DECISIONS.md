@@ -42,3 +42,12 @@ scoping in the inbox. A successful status or removal acknowledgement
 returns only the IDs actually affected from the submitted set. Keep
 unconfirmed selections for review, reload current records after a lost
 reply and never issue a second write automatically.
+
+## Single-employee previews
+
+A selection is not proof that the matching record loaded. Clear both the
+rendered details and export eligibility when the selection is lost. Only
+the matching completed request may restore them. PNG capture also checks
+the render generation after asynchronous work, even when a user returns
+to the same employee. Explicit individual downloads outside the preview
+retain their independent data loading.
