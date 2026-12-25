@@ -1,0 +1,117 @@
+'use strict';
+// Synthetic designer preview. Intercept the output boundary, no file leaves the browser.
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const { startIsolatedServer,loginApi } = require('./lib/testEnv');
+async function run() {
+  assert.equal(process.env.VSA_TEST_MODE,'1');
+  assert.ok(!process.env.DATABASE_URL && !process.env.TEST_DATABASE_URL);
+  const employees = ['Jordan','Casey','Morgan'].map((name,i)=>({
+    id:'VSA-937'+i,employeeCode:'VSA-937'+i,name:name+' Example',fullName:name+' Example',
+    designation:'Guard',department:'North',documents:{},status:i===2?'Suspended':'Active'
+  }));
+  const [a,b,c]=employees;
+  const fixture=await startIsolatedServer({port:4494,seedDb:{employees}});
+  const {users,passes,baseUrl}=fixture;
+  let browser;
+  try {
+    const admin=await loginApi(baseUrl,users[0].email,passes.superAdmin);
+    browser=await chromium.launch({executablePath:process.env.CHROME_PATH});
+    for (const [index,pass] of [[4,passes.viewer],[2,passes.hr],[0,passes.superAdmin]]) {
+      const page=await browser.newPage({viewport:{width:1440,height:900},serviceWorkers:'block',reducedMotion:'reduce'});
+      page.setDefaultTimeout(11000);
+      const errors=[];
+      page.on('pageerror',error=>errors.push(error.message));
+      page.on('dialog',dialog=>dialog.dismiss());
+      await page.goto(baseUrl+'/login.html');
+      await page.fill('#email',users[index].email);
+      await page.fill('#password',pass);
+      await page.press('#password','Enter');
+      await page.waitForSelector('#view-dashboard');
+      await page.evaluate(()=>{location.hash='templates';});
+      await page.waitForSelector('#view-templates');
+      const pick=async emp=>{
+        await page.waitForFunction(id=>Array.from(document.querySelectorAll('#uice-preview-emp-select option')).some(o=>o.value===id),emp.id);
+        await page.selectOption('#uice-preview-emp-select',emp.id);
+        await page.waitForFunction(id=>UICE_STATE.previewEmp?.id===id,emp.id);
+      };
+      await pick(a);
+      await page.evaluate(async()=>{
+        await ensureHeavyLibs(['html2canvas','jszip']);
+        window.realCapture=window.html2canvas;
+        window.savedFiles=[];
+        window.captured=[];
+        window.html2canvas=async el=>{
+          window.captured.push(el.innerText);
+          return document.createElement('canvas');
+        };
+        HTMLAnchorElement.prototype.click=function(){
+          window.savedFiles.push(this.download);
+          if (this.href.startsWith('data:image/')) window.imageOutput=this.href;
+        };
+      });
+      const exportCard=()=>page.evaluate(()=>exportUiceCardWithResolution({dpi:'1x',enforceGatekeeper:false}));
+      const files=()=>page.evaluate(()=>window.savedFiles);
+      const outputButtons=await page.evaluate(()=>['btn-uice-export-png','btn-uice-batch-export','btn-uice-print-sheet']
+        .filter(id=>!document.getElementById(id).classList.contains('hidden')));
+      console.log(users[index].role,'designer export actions',outputButtons.length);
+      if (index!==0) {
+        assert.equal(outputButtons.length,0);
+        assert.equal((await exportCard()).success,false);
+        assert.equal((await page.evaluate(()=>startUiceBatchExport({target:'all-approved'}))).success,false);
+        assert.deepEqual(await files(),[]);
+      } else {
+        assert.equal(outputButtons.length,3);
+        await pick(c);
+        assert.equal((await exportCard()).success,false);
+        await pick(a);
+        await page.evaluate(()=>{
+          let capture=0;
+          window.html2canvas=()=> ++capture===1 ? Promise.resolve(document.createElement('canvas'))
+            : new Promise(resolve=>{window.finishCard=()=>resolve(document.createElement('canvas'));});
+          window.pendingCard=exportUiceCardWithResolution({side:'duplex',dpi:'1x',enforceGatekeeper:false});
+        });
+        await page.waitForFunction(()=>!!window.finishCard);
+        await pick(b);
+        assert.equal(await page.evaluate(async()=>{window.finishCard(); return (await window.pendingCard).success;}),false);
+        assert.deepEqual(await files(),[]);
+        assert.equal(await page.inputValue('#uice-preview-emp-select'),b.id);
+        const update=await fetch(baseUrl+'/api/employees/'+b.id,{method:'PUT',headers:admin.headers,body:JSON.stringify({name:'Updated Example'})});
+        assert.equal(update.status,200);
+        await page.evaluate(()=>{
+          window.html2canvas=async()=>{
+            window.captured.push(UICE_STATE.previewEmp.name);
+            return document.createElement('canvas');
+          };
+        });
+        assert.equal((await exportCard()).success,true);
+        assert.equal(await page.evaluate(()=>window.captured.at(-1)),'Updated Example');
+        assert.equal((await files()).length,1);
+        assert.ok((await files())[0].includes(b.id));
+        console.log('PASS inactive selection and changed capture blocked, fresh designer employee used');
+        const dimensions=await page.evaluate(async()=>{
+          window.html2canvas=window.realCapture;
+          const outcome=await exportUiceCardWithResolution({dpi:'300dpi',enforceGatekeeper:false});
+          if (!outcome.success) return [];
+          const image=new Image();
+          image.src=window.imageOutput;
+          await image.decode();
+          return [image.width,image.height].sort((x,y)=>x-y);
+        });
+        assert.deepEqual(dimensions,[638,1011]);
+        assert.equal((await files()).length,2);
+        const request=page.waitForRequest('**/api/cards/export-pdf');
+        const result=await page.evaluate(()=>exportUiceCardWithResolution({format:'pdf',enforceGatekeeper:false}));
+        const body=(await request).postDataJSON();
+        assert.equal(body.employeeId,b.id);
+        assert.equal(Object.hasOwn(body,'employee'),false);
+        assert.equal(result.success,true);
+        assert.equal((await files()).length,3);
+        console.log('PASS real 300 DPI PNG dimensions, server PDF and cancellation on second side');
+      }
+      assert.deepEqual(errors,[]);
+      await page.close();
+    }
+  } finally {await browser?.close();await fixture.stop();}
+}
+run().catch(e=>{console.error(e);process.exitCode=1;});

@@ -825,6 +825,7 @@ async function logoutUser() {
    2. SPA ROUTER & API SYNCING
    ========================================================================== */
 let requestedCardEmployee = '';
+let designerSelectionVersion = 0;
 function openEmployeeCard(empId) {
     requestedCardEmployee = empId;
     document.getElementById('id-search-employee').value = '';
@@ -837,6 +838,7 @@ function openEmployeeCard(empId) {
 
 function switchToView(targetView) {
     if (targetView !== 'id-cards') requestedCardEmployee = '';
+    if (targetView !== 'templates') designerSelectionVersion++;
     if (targetView !== 'emp-registration' && registrationEditor) resetRegistrationForm();
     const navItems = document.querySelectorAll('.nav-item');
     const views = document.querySelectorAll('.app-view');
@@ -16047,6 +16049,7 @@ function setupUiceListeners() {
             const emps = (typeof getEmployeePool === 'function') ? getEmployeePool() : (VSA_STATE.employees || []);
             const found = emps.find(e => e.id == this.value);
             if (found) {
+                designerSelectionVersion++;
                 UICE_STATE.previewEmp = found;
                 renderUiceStage();
             }
@@ -17358,6 +17361,7 @@ function toggleUicePrintProofing(forceState) {
  * Opens Single Card High-DPI Export Modal.
  */
 function openUiceExportModal() {
+    if (!window.hasClientPerm('cards:generate')) return;
     const modal = document.getElementById('uice-export-modal');
     if (modal) {
         modal.classList.remove('hidden');
@@ -17441,7 +17445,24 @@ async function handleUiceExportSubmit(e) {
 /**
  * Exports active or target ID card at precise specified DPI with optical scannability verification.
  */
+let designerExportBusy = false;
 async function exportUiceCardWithResolution(options = {}) {
+    if (!window.hasClientPerm('cards:generate') || (options.format === 'pdf' && !window.hasClientPerm('cards:print'))) {
+        return {success:false, error:'Card export unavailable'};
+    }
+    if (designerExportBusy) return {success:false, cancelled:true};
+    designerExportBusy = true;
+    try {
+        return await renderDesignerExport(options);
+    } catch {
+        if (!leavingStaffPage) showToast('Card export failed. Check the employee and retry.', 'error');
+        return {success:false, error:'Card export unavailable'};
+    } finally {
+        designerExportBusy = false;
+    }
+}
+
+async function renderDesignerExport(options) {
     const {
         dpi = '300dpi',
         format = 'png',
@@ -17458,7 +17479,26 @@ async function exportUiceCardWithResolution(options = {}) {
     const layout = UICE_STATE.template && UICE_STATE.template.layouts
         ? UICE_STATE.template.layouts[UICE_STATE.orientation]
         : null;
-    const emp = targetEmp || UICE_STATE.previewEmp || (typeof VSA_STATE !== 'undefined' && VSA_STATE.employees && VSA_STATE.employees[0]) || { id: 'VSA-0042' };
+    const selection = document.getElementById('uice-preview-emp-select');
+    const id = selection?.value;
+    const { template, orientation } = UICE_STATE;
+    const version = designerSelectionVersion;
+    const current = () => !leavingStaffPage && version === designerSelectionVersion &&
+        selection.value === id && UICE_STATE.previewEmp?.id === id &&
+        UICE_STATE.template === template && UICE_STATE.orientation === orientation &&
+        !document.getElementById('view-templates').classList.contains('hidden');
+    if (!id || !current() || (targetEmp && targetEmp.id !== id)) {
+        showToast('Select the employee to export in the designer.');
+        return {success:false, cancelled:true};
+    }
+    const emp = await readCurrentCardEmployee(id);
+    if (!current()) return {success:false, cancelled:true};
+    if (!emp) {
+        showToast('Choose an active employee to generate a card.', 'error');
+        return {success:false, error:'Employee unavailable'};
+    }
+    UICE_STATE.previewEmp = emp;
+    renderUiceStage();
 
     // Optical Scannability & Typography Gatekeeper
     if (layout && enforceGatekeeper) {
@@ -17479,6 +17519,7 @@ async function exportUiceCardWithResolution(options = {}) {
         }
     }
 
+    if (!current()) return {success:false, cancelled:true};
     if (format === 'pdf') {
         const res = await fetch('/api/cards/export-pdf', {
             method: 'POST',
@@ -17498,6 +17539,7 @@ async function exportUiceCardWithResolution(options = {}) {
             throw new Error(errJson.error || `PDF export failed (${res.status})`);
         }
         const blob = await res.blob();
+        if (!current()) return {success:false, cancelled:true};
         const url = URL.createObjectURL(blob);
         const safeEmp = String(emp.id || 'guard').replace(/[^a-z0-9-_]+/gi, '_');
         const resolvedSide = side || 'front';
@@ -17549,8 +17591,9 @@ async function exportUiceCardWithResolution(options = {}) {
             if (document.fonts && document.fonts.ready) await document.fonts.ready;
         } catch (_) {}
 
-        let lastResult = null;
+        const files = [];
         for (const activeExportSide of exportSides) {
+            if (!current()) return {success:false, cancelled:true};
             UICE_STATE.surface = activeExportSide;
             renderUiceStage();
             if (typeof waitForCardImages === 'function') {
@@ -17558,6 +17601,7 @@ async function exportUiceCardWithResolution(options = {}) {
             }
             await new Promise(r => setTimeout(r, 80));
 
+            if (!current() || UICE_STATE.surface !== activeExportSide) return {success:false, cancelled:true};
             const canvas = await html2canvas(artboard, {
                 scale: Math.max(1, targetScale * 1.5),
                 useCORS: true,
@@ -17567,6 +17611,7 @@ async function exportUiceCardWithResolution(options = {}) {
                 letterRendering: true
             });
 
+            if (!current() || UICE_STATE.surface !== activeExportSide) return {success:false, cancelled:true};
             // Compute final output canvas with exact dimensions
             let finalCanvas = canvas;
             if (dpi === '300dpi') {
@@ -17619,20 +17664,28 @@ async function exportUiceCardWithResolution(options = {}) {
             const tplName = (UICE_STATE.template ? UICE_STATE.template.name : 'Card').replace(/\s+/g, '_');
             const filename = `VSA_Card_${empId}_${activeExportSide.toUpperCase()}_${dpi}_${tplName}.${ext}`;
 
-            const link = document.createElement('a');
-            link.download = filename;
-            link.href = finalCanvas.toDataURL(mime, 0.95);
-            link.click();
-            lastResult = { success: true, filename, width: finalCanvas.width, height: finalCanvas.height };
+            const href = finalCanvas.toDataURL(mime, 0.95);
+            if (!href.startsWith('data:image/')) throw new Error('Empty card image');
+            files.push({filename, href, width:finalCanvas.width, height:finalCanvas.height});
         }
-        return lastResult || { success: true };
+        // Do not publish the first side of a cancelled or incomplete duplex export.
+        for (const file of files) {
+            const link = document.createElement('a');
+            link.download = file.filename;
+            link.href = file.href;
+            link.click();
+        }
+        const {filename, width, height} = files.at(-1);
+        return {success:true, filename, width, height};
     } catch (err) {
         console.error('High-DPI Export failed:', err);
         alert('Card export failed: ' + err.message);
         return { success: false, error: err.message };
     } finally {
-        UICE_STATE.selectedId = prevSelected;
-        UICE_STATE.surface = prevSurface;
+        if (UICE_STATE.template === template && UICE_STATE.orientation === orientation) {
+            UICE_STATE.selectedId = prevSelected;
+            UICE_STATE.surface = prevSurface;
+        }
         if (!prevProof) {
             artboard.classList.remove('uice-soft-proofing');
         }
@@ -17708,6 +17761,7 @@ function getRegistrationCrosshairsSvgHtml() {
  * Opens A4 Multi-Up Print Sheet Modal.
  */
 function openUiceSheetModal() {
+    if (!window.hasClientPerm('cards:generate')) return;
     const modal = document.getElementById('uice-sheet-modal');
     if (modal) {
         modal.classList.remove('hidden');
@@ -17750,6 +17804,7 @@ function handleUiceSheetSubmit(e) {
  * Generates printable A4 multi-up card sheet HTML and launches browser print preview.
  */
 async function printUiceSheet(options = {}) {
+    if (!window.hasClientPerm('cards:generate')) return {success:false, error:'Card export unavailable'};
     clearBrowserPrint();
     const {
         layoutType = '8up',
@@ -17850,6 +17905,7 @@ async function printUiceSheet(options = {}) {
  * Opens Industrial Batch Export Modal.
  */
 function openUiceBatchModal() {
+    if (!window.hasClientPerm('cards:generate')) return;
     const modal = document.getElementById('uice-batch-modal');
     if (modal) {
         modal.classList.remove('hidden');
@@ -17996,6 +18052,7 @@ async function handleUiceBatchSubmit(e) {
  * Executes stream batch generation with non-blocking async yielding and ZIP compression.
  */
 async function startUiceBatchExport(options = {}) {
+    if (!window.hasClientPerm('cards:generate')) return {success:false, error:'Card export unavailable'};
     const { target = 'project', format = 'zip-300dpi', side = 'front' } = options;
     const normalizedSide = (side === 'back' || side === 'duplex' || side === 'front') ? side : 'front';
     const resolvedDuplexMode = normalizedSide === 'duplex'
@@ -18395,6 +18452,7 @@ async function startServerBulkPdfJob({
     duplexMode = 'front-only',
     filters = {}
 } = {}) {
+    if (!window.hasClientPerm('cards:generate')) return {success:false, error:'Card export unavailable'};
     const progressContainer = document.getElementById('uice-batch-progress-container');
     const progressBar = document.getElementById('uice-batch-progress-bar');
     const progressPercent = document.getElementById('uice-batch-progress-percent');
@@ -18507,6 +18565,7 @@ async function downloadBulkJobPdf(jobId, filename) {
 }
 
 async function exportUiceSheetVectorPdf() {
+    if (!window.hasClientPerm('cards:generate')) return {success:false, error:'Card export unavailable'};
     const source = document.getElementById('uice-sheet-source')?.value || 'preview';
     const layoutType = document.getElementById('uice-sheet-layout')?.value || '8up';
     const duplexMode = document.getElementById('uice-sheet-duplex')?.value || 'front-only';
@@ -23731,6 +23790,7 @@ async function exportProjectCandidatesRoster(projectId) {
 window.exportProjectCandidatesRoster = exportProjectCandidatesRoster;
 
 async function batchPrintProjectCards(projectId) {
+    if (!window.hasClientPerm('cards:generate')) return {success:false, error:'Card export unavailable'};
     const targetProjectId = projectId || VSA_STATE.activeDeploymentProjectId;
     if (!targetProjectId) {
         alert("Please select a deployment project first.");
@@ -24070,6 +24130,11 @@ async function deleteOrArchiveProject(projectId) {
             toggleElPerm(id, 'cards:print');
         }
         toggleElPerm('btn-bulk-print', 'cards:print');
+        for (const id of ['btn-uice-export-png','btn-uice-print-sheet','btn-uice-batch-export',
+            'btn-submit-uice-export','btn-export-uice-sheet-pdf','btn-print-uice-sheet-now',
+            'btn-start-uice-batch','btn-print-project-cards']) {
+            toggleElPerm(id, 'cards:generate');
+        }
 
         if (roleBadge && user.canonicalRole) {
             roleBadge.title = `Role: ${user.canonicalRole}`;
