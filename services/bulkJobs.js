@@ -123,13 +123,16 @@ async function resolveBatchEmployees(ctx, { employeeIds = null, filters = {} } =
 
   function storedEmployee(row) {
     const data = typeof row.data === 'string' ? JSON.parse(row.data) : row.data;
-    return data?.id === row.id ? { ...data } : { id: row.id, _missingFromDb: true };
+    if (data?.id !== row.id) return { id: row.id, _missingFromDb: true };
+    const emp = { ...data };
+    if (!employeesLib.activeCardColumns(row)) emp.isArchived = true;
+    return emp;
   }
   let employees = [];
   if (usePostgres && pool) {
     let rows = [];
     if (idsList) {
-      const empRes = await pool.query('SELECT id, data FROM employees WHERE id = ANY($1::text[])', [idsList]);
+      const empRes = await pool.query('SELECT id, data, status, canonical_status, is_archived FROM employees WHERE id = ANY($1::text[])', [idsList]);
       const byId = new Map(empRes.rows.map((r) => [r.id, storedEmployee(r)]));
       rows = idsList.map((id) => byId.get(id) || { id, _missingFromDb: true });
     } else {
@@ -142,7 +145,7 @@ async function resolveBatchEmployees(ctx, { employeeIds = null, filters = {} } =
           renewedSet = new Set();
         }
       }
-      const empRes = await pool.query('SELECT id, data FROM employees ORDER BY id ASC');
+      const empRes = await pool.query('SELECT id, data, status, canonical_status, is_archived FROM employees ORDER BY id ASC');
       rows = empRes.rows
         .map(storedEmployee)
         .filter((emp) => matchesExtendedBatchFilter(emp, normalizedFilters, { renewedSet }));
@@ -426,6 +429,7 @@ async function enqueueBulkCardJob(ctx, {
       });
 
       let tpl = templateId ? await templatesLib.getTemplateByVersion(ctx, templateId, templateVersionId) : null;
+      if (!tpl && templateVersionId) throw new Error('Card design version unavailable.');
       if (!tpl) {
         if (templateId && String(templateId).trim() !== '' && String(templateId).trim() !== 'tpl-default') {
           throw new Error(`Requested ID card template '${templateId}' was not found.`);

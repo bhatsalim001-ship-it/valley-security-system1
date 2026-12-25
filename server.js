@@ -3858,11 +3858,13 @@ app.get('/api/employees/:id', async (req, res) => {
 
   try {
     let empData = null;
+    let columns = null;
     try {
       if (usePostgres && pool) {
-        const dbRes = await pool.query('SELECT data FROM employees WHERE id = $1', [empId]);
+        const dbRes = await pool.query('SELECT data, status, canonical_status, is_archived FROM employees WHERE id = $1', [empId]);
         if (dbRes.rows.length > 0) {
-          empData = dbRes.rows[0].data;
+          columns = dbRes.rows[0];
+          empData = columns.data;
         }
       } else {
         const db = readLocalDbSnapshot();
@@ -3928,6 +3930,7 @@ app.get('/api/employees/:id', async (req, res) => {
       return res.json({id:empId,name:responseData.name,department:responseData.department,designation:responseData.designation,
         status:'Active', canonicalStatus:'ACTIVE', photo, documents:{photo}});
     }
+    if (!employeesLib.activeCardEmployee(empData, columns)) res.setHeader('X-VSA-Card-Eligible', 'false');
     const maskedOrFull = security.maskEmployeeRecord(responseData, req.user.canonicalRole, { includeFullSensitive: true });
     if (security.hasPermission(req.user.canonicalRole, ['employees:update', 'cards:generate'])) {
       res.setHeader('ETag', employeeEditTag(empData, req.user.canonicalRole));
@@ -5779,7 +5782,7 @@ app.post('/api/cards/export-pdf', authenticateToken, security.requirePermission(
     let media;
     if (usePostgres && pool) {
       const { rows } = await pool.query(
-        'SELECT e.data, p.photo, p.signature FROM employees e LEFT JOIN employee_photos p ON p.employee_id=e.id WHERE e.id=$1',
+        'SELECT e.data, e.status, e.canonical_status, e.is_archived, p.photo, p.signature FROM employees e LEFT JOIN employee_photos p ON p.employee_id=e.id WHERE e.id=$1',
         [empId]);
       const data = rows[0]?.data;
       emp = typeof data === 'string' ? JSON.parse(data) : data;
@@ -5794,7 +5797,7 @@ app.post('/api/cards/export-pdf', authenticateToken, security.requirePermission(
     if (!emp || emp.id !== empId) {
       return res.status(404).json({ error: 'Employee not found for PDF export.' });
     }
-    if (emp.status !== 'Active' || emp.isArchived || (emp.canonicalStatus && emp.canonicalStatus !== 'ACTIVE')) {
+    if (!employeesLib.activeCardEmployee(emp, usePostgres ? media : null)) {
       return res.status(409).json({ error: 'Only active employees can receive a card. Refresh the employee list.' });
     }
     if (media?.photo) emp.photoDataUri = media.photo;
@@ -5803,6 +5806,7 @@ app.post('/api/cards/export-pdf', authenticateToken, security.requirePermission(
     let tpl = body.template && typeof body.template === 'object'
       ? body.template
       : (tplId ? await templatesLib.getTemplateByVersion(ctx, tplId, versionId) : null);
+    if (!tpl && versionId) return res.status(404).json({ error: 'Card design version unavailable.' });
     if (!tpl) {
       if (body.templateId && String(body.templateId).trim() !== '' && String(body.templateId).trim() !== 'tpl-default') {
         return res.status(404).json({ error: `Requested ID card template '${tplId}' not found.` });
@@ -5859,6 +5863,10 @@ function validateCardBatch(req, res, next) {
   }
   if (body.filters !== undefined && body.filters !== null && !isPlainObject(body.filters)) {
     return res.status(400).json({ error: 'filters must be a JSON object.' });
+  }
+  if (body.templateVersionId != null && (!body.templateId || !Number.isSafeInteger(Number(body.templateVersionId)) ||
+      !/^[1-9]\d*$/.test(String(body.templateVersionId)))) {
+    return res.status(400).json({ error: 'Invalid template version.' });
   }
   const filters = body.filters || {};
   const fields = ['department', 'designation', 'location', 'state', 'district', 'status', 'search',
@@ -6075,6 +6083,7 @@ app.post('/api/cards/export-sheet-pdf', authenticateToken, security.requirePermi
     }
 
     let tpl = body.templateId ? await templatesLib.getTemplateByVersion(ctx, body.templateId, body.templateVersionId || null) : null;
+    if (!tpl && body.templateVersionId) return res.status(404).json({ error: 'Card design version unavailable.' });
     if (!tpl) {
       if (body.templateId && String(body.templateId).trim() !== '' && String(body.templateId).trim() !== 'tpl-default') {
         return res.status(404).json({ error: `Requested ID card template '${body.templateId}' not found.` });

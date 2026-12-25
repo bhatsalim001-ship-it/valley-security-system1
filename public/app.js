@@ -2652,6 +2652,7 @@ async function readCurrentCardEmployee(id, expectedRevision = null) {
         cache: 'no-store', signal: AbortSignal.timeout(15000)
     });
     if (!response.ok) throw new Error('Card data unavailable');
+    if (response.headers.get('X-VSA-Card-Eligible') === 'false') return null;
     if (expectedRevision && response.headers.get('ETag') !== expectedRevision) return null;
     const employee = await response.json();
     return employee?.id === id && canGenerateEmployeeCard(employee) ? employee : null;
@@ -18112,7 +18113,7 @@ async function startUiceBatchExport(options = {}) {
         UICE_STATE.orientation
     ]);
     const settings = controls();
-    const selectedTemplate = () => UICE_STATE.template || VSA_STATE.templates.find(t => t.isDefault) || VSA_STATE.templates[0];
+    const selectedTemplate = () => UICE_STATE.template || VSA_STATE.templates?.find(t => t.isDefault) || VSA_STATE.templates?.[0];
     const activeTpl = selectedTemplate();
     const design = JSON.stringify(activeTpl);
     function checkBatch() {
@@ -18133,7 +18134,7 @@ async function startUiceBatchExport(options = {}) {
     const baseH = (layout && layout.height) || 320;
     const isHoriz = baseW >= baseH;
     const targetScale = dpi === '300dpi' ? (isHoriz ? 1011 / baseW : 638 / baseW) : 2.0;
-    const useClassicEngine = !layout || activeTpl.renderMode === 'classic' || layout.isAutoSynthesized === true;
+    const useClassicEngine = !layout || activeTpl?.renderMode === 'classic' || layout.isAutoSynthesized === true;
     const sidesToExport = normalizedSide === 'duplex' ? ['front', 'back'] : [normalizedSide];
 
     // Temporary offscreen render container for memory-safe generation
@@ -18441,6 +18442,20 @@ function resolveBatchTargetGuards(targetKey = 'project', freshRows = null) {
     return (Array.isArray(active) ? active : allEmps).filter(belongs);
 }
 
+// Server batches render a saved design version. Never take the template
+// from a different view, or substitute the default for an unsaved design.
+function batchPdfDesign() {
+    const inDesigner = !document.getElementById('view-templates')?.classList.contains('hidden');
+    const selected = document.getElementById('id-select-template')?.value;
+    const template = inDesigner ? UICE_STATE.template :
+        VSA_STATE.templates?.find(t => selected ? t.id === selected : t.isDefault);
+    const edited = inDesigner && JSON.stringify(template?.layouts) !== JSON.stringify(UICE_STATE.initialSnapshots);
+    if (!template?.id || edited || template.isArchived) {
+        throw new Error('Save or select a current template before generating the batch PDF.');
+    }
+    return { templateId:template.id, templateVersionId:template.activeVersionId || null };
+}
+
 function batchFilters(target) {
     if (target === 'filtered') return getIdCardUiFilterPayload();
     if (target === 'project') return { deploymentProjectId: VSA_STATE.activeDeploymentProjectId };
@@ -18484,7 +18499,6 @@ async function startServerBulkPdfJob({
     if (currentEmpEl) currentEmpEl.textContent = 'Queueing server print-ready vector PDF job...';
     if (startBtn) startBtn.disabled = true;
 
-    const tplId = document.getElementById('id-select-template')?.value || (VSA_STATE.templates || []).find(t => t.isDefault)?.id || UICE_STATE?.template?.id || 'tpl-default';
     const employeeIds = candidates.map(c => c.id);
 
     try {
@@ -18497,7 +18511,7 @@ async function startServerBulkPdfJob({
             body: JSON.stringify({
                 employeeIds,
                 filters,
-                templateId: tplId,
+                ...batchPdfDesign(),
                 outputMode,
                 layoutType,
                 orientation,
@@ -18612,7 +18626,6 @@ async function exportUiceSheetVectorPdf() {
         return;
     }
 
-    const tplId = document.getElementById('id-select-template')?.value || (VSA_STATE.templates || []).find(t => t.isDefault)?.id || UICE_STATE?.template?.id || 'tpl-default';
     try {
         const res = await fetch('/api/cards/export-sheet-pdf', {
             signal: AbortSignal.timeout(120000),
@@ -18624,7 +18637,7 @@ async function exportUiceSheetVectorPdf() {
             body: JSON.stringify({
                 employeeIds: candidates.map((c) => c.id),
                 filters: batchFilters(source),
-                templateId: tplId,
+                ...batchPdfDesign(),
                 outputMode: 'a4-sheet',
                 layoutType,
                 orientation: layoutType === '9up' ? 'vertical' : 'horizontal',
@@ -18654,8 +18667,8 @@ async function exportUiceSheetVectorPdf() {
         setTimeout(() => URL.revokeObjectURL(url), 1500);
         showToast(failed ? 'PDF contains ' + succeeded + ' cards. ' + failed + ' records were skipped.'
             : 'Downloaded ' + succeeded + ' cards.', failed ? 'warning' : 'success');
-    } catch {
-        showToast('Sheet PDF unavailable. Review the selection and retry.', 'error');
+    } catch (err) {
+        showToast(err.message || 'Sheet PDF unavailable. Review the selection and retry.', 'error');
     }
 }
 

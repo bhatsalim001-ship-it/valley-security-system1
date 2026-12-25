@@ -158,6 +158,24 @@ async function run() {
         await checkStopped(await batch());
         console.log('PASS current duplex ZIP pixels and filenames, changed selection, missing library, stale eligibility and cleanup');
 
+        const designs=await page.evaluate(()=>{
+          const tpl=UICE_STATE.template;
+          const saved={...tpl,id:'tpl-test-current',activeVersionId:123};
+          UICE_STATE.template=saved;
+          try {
+            const design=batchPdfDesign();
+            saved.layouts={...saved.layouts,unsaved:true};
+            let refused=false;
+            try { batchPdfDesign(); } catch { refused=true; }
+            return {design,refused};
+          } finally { UICE_STATE.template=tpl; }
+        });
+        assert.deepEqual(designs,{design:{templateId:'tpl-test-current',templateVersionId:123},refused:true});
+        await page.route('**/api/employees/'+a.id,async route=>{
+          const response=await route.fetch();
+          await route.fulfill({response,headers:{...response.headers(),'X-VSA-Card-Eligible':'false'}});
+        });
+        assert.equal(await page.evaluate(id=>readCurrentCardEmployee(id),a.id),null);
         await page.route('**/api/bulk-jobs/*',route=>route.fulfill({status:503,json:{error:'Fixture'}}));
         const interrupted=await page.evaluate(()=>startUiceBatchExport({target:'selected',format:'server-a4-pdf'}));
         assert.equal(interrupted.success,false);

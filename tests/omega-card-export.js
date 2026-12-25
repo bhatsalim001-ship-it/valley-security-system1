@@ -66,6 +66,19 @@ async function run() {
     for (const stale of [{status:undefined},{status:'Unknown'},{canonicalStatus:'SUSPENDED'},{isArchived:true}]) {
       assert.equal(validate({...active,...stale}).valid,false);
     }
+    assert.equal(validate({...active,documents:{photo:'/api/employees/'+active.id+'/photo'}},{requirePhoto:true}).valid,false);
+    if (pg) {
+      for (const change of ["status='Suspended'", "canonical_status='SUSPENDED'", 'is_archived=true']) {
+        await pg.query('UPDATE employees SET '+change+' WHERE id=$1',[active.id]);
+        assert.equal((await pdf({employeeId:active.id})).status,409);
+        assert.equal((await request('cards/export-sheet-pdf',{employeeIds:[active.id]})).status,400);
+        const detail=await request('employees/'+active.id,undefined,'GET');
+        assert.equal(detail.status,200);
+        assert.equal(detail.headers.get('x-vsa-card-eligible'),'false');
+        await pg.query("UPDATE employees SET status='Active', canonical_status='ACTIVE', is_archived=false WHERE id=$1",[active.id]);
+      }
+      console.log('PASS inconsistent relational status, canonical status or archived flag blocks browser and vector output');
+    }
     const other = await create('Transfer Example');
     assert.equal((await request('employees/'+other.id,{department:'South'},'PUT')).status,200);
     const batch = {employeeIds:[active.id,pending.id,suspended.id,archived.id,gone.id,other.id],filters:{department:'North'}};
@@ -76,6 +89,8 @@ async function run() {
         assert.equal((await request(path,bad)).status,400);
       }
     }
+    const obsolete = {employeeIds:[active.id], templateId:'tpl-default', templateVersionId:99999};
+    assert.equal((await request('cards/export-sheet-pdf',obsolete)).status,404);
     const sheet = await request('cards/export-sheet-pdf',batch);
     assert.equal(sheet.status,200);
     assert.equal(sheet.headers.get('x-vsa-succeeded-count'),'1');

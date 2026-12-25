@@ -8,6 +8,7 @@ const path = require('path');
 const crypto = require('crypto');
 const PDFDocument = require('pdfkit');
 const templatesLib = require('../lib/templates');
+const { activeCardEmployee } = require('../lib/employees');
 const { BoundedLruCache } = require('../lib/cache');
 const cardPdfRenderer = require('./cardPdfRenderer');
 
@@ -28,12 +29,13 @@ function validateEmployeeForBatchPdf(emp, { requirePhoto = false } = {}) {
   if (!name || name.length < 2) {
     reasons.push('MISSING_NAME');
   }
-  if (emp.status !== 'Active' || emp.isArchived || (emp.canonicalStatus && emp.canonicalStatus !== 'ACTIVE')) {
+  if (!activeCardEmployee(emp)) {
     reasons.push('INACTIVE_STATUS:' + (emp.status || 'UNKNOWN'));
   }
   if (requirePhoto) {
-    const hasPhoto = Boolean(emp.photoDataUri || emp.documents?.photo || emp.photo);
-    if (!hasPhoto) {
+    // A stale API URL is only a reference. The renderer needs embedded media.
+    const photo = emp.photoDataUri || emp.documents?.photo || emp.photo;
+    if (typeof photo !== 'string' || !/^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(photo)) {
       reasons.push('MISSING_PHOTO');
     }
   }
