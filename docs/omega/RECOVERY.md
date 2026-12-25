@@ -17,3 +17,25 @@ before comparing history. The verified SHA in PROGRESS.json can be one
 commit behind a documentation-only checkpoint. Inspect the intervening diff.
 Shared commits and this ledger are the cross-account record. Local stashes
 and chat-only instructions do not follow a fresh clone.
+
+## Source and release handover
+
+The final application change in this pass is 8259934. The verified
+documentation checkpoint 5ed8fce includes that source. Fetch both explicit
+refs, then inspect `git diff --stat 8259934..HEAD`. Only docs/omega changed
+during the handover. If a later account changed the application, inspect
+the new commits before relying on this test record. Check the latest remote
+heads rather than assuming the implementation SHA names the final docs commit.
+
+```sh
+git fetch origin refs/heads/main:refs/remotes/origin/main refs/heads/omega/full-platform-upgrade:refs/remotes/origin/omega/full-platform-upgrade
+git status -sb
+git log --oneline --decorate -12
+git ls-remote origin refs/heads/main refs/heads/omega/full-platform-upgrade
+git diff --stat 8259934..HEAD
+python3 scripts/omega-inventory.py --check
+```
+
+Read FINAL_REPORT.md and NEXT_STEPS.md. Resume at the first unmet gate.
+Do not reinitialize retained data, apply historical SQL, deploy a service
+or contact external recipients as part of recovery.

@@ -58,7 +58,7 @@ Use the authenticated permission list to display shortcuts. Read-only staff
 can still inspect the inbox and employee profiles. Recent and directory PNG
 shortcuts require cards:generate and a freshly fetched active, unarchived
 record with the expected ID. UI visibility supplements server checks.
-Independent validation of other issuance, print and export paths remains open.
+See OMEGA-035 through OMEGA-048 for subsequent output checks and remaining physical validation.
 
 ## OMEGA-027 · Reports
 
@@ -85,15 +85,14 @@ ID Cards checks the staff permissions on preview, print, PNG and PDF
 actions. The browser compares the preview revision to a fresh detail
 response before print and PNG. A changed or unavailable employee requires
 a reload. This protects the application actions and is not a device policy
-for screenshots or operating system printing. Review designer exports and
-server-side batch handling separately.
+for screenshots or operating system printing. Designer and batch behavior is covered below.
 
 ## OMEGA-040 and OMEGA-041
 
 ZIP generation uses current employee details and checks selection and design
 again after compression. Server PDF batches now follow the single-card active
 policy. Mixed batches preserve partial outcomes. Historical PDFs are snapshots,
-so operators must recheck eligibility before reprinting. Public job responses
+so operators must recheck eligibility before reprinting. Authenticated job responses
 omit disk paths. A download requires print permission, a job in a completed
 state and a matching file in private storage. Verify the recorded size and
 SHA-256 when available. Legacy artifacts lacking checksums require manual review.

@@ -7,8 +7,8 @@ audit, repairs, modernization, validation and durable handover. Work only on
 
 Read [state](PROJECT_STATE.md), [progress](PROGRESS.json), [next steps](NEXT_STEPS.md),
 [tracker](TASK_TRACKER.md) and the [complete brief](MASTER_PROMPT.md) first.
-The recovery scaffold is complete. Follow the tracker for verified changes and
-unfinished work. Earlier [Omega4 results](../omega4/PROGRESS.md) are historical.
+Read [the handover](FINAL_REPORT.md) for the review outcome. The tracker
+separates verified work from pending release checks. Earlier [Omega4 results](../omega4/PROGRESS.md) are historical.
 
 Use a clean checkout with Node 24, no .env, no inherited database or provider
 settings and synthetic records only. Run `npm ci`, `npm run build`, then for

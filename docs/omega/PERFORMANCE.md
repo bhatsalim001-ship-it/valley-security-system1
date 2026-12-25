@@ -49,3 +49,20 @@ export or sending data before audit succeeds. The heap delta is a before
 and after sample excluding external buffers. It does not measure peak
 memory and showed no consistent saving. Test actual production volumes
 and concurrent exports in staging.
+
+## OMEGA-049 · Scale and print stress
+
+`npm run benchmark:phase12` passed on Node 24 with a disposable JSON store
+and headless Chromium. Tiers covered 100, 500, 1,000, 2,000, 5,000 and 10,000
+employees. At 10,000 rows the warm list median was 4.72 ms, search 13.49 ms,
+profile 2.10 ms, creation 304.46 ms, document upload 81.52 ms, card PDF
+59.22 ms and QR verification 73.11 ms. Reported server RSS was 290.1 MB.
+Early tiers overlapped the end of the regression run.
+
+With synthetic portraits, 500 of 500 cards completed in 3.41 s. A separate
+1,000-row submission produced 997 accepted cards across 250 duplex A4
+pages in 6.43 s. The three intentional exclusions were missing media,
+terminated status and a nonexistent employee. Median concurrent list latency
+was 206.88 ms during the larger job. Browser evaluation took 2.57 ms at the
+median. No duplicate cards appeared. The deliberately missing template
+produced a failed job. These figures describe this local machine and fixture.

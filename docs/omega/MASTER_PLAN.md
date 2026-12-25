@@ -31,3 +31,17 @@
 - PHASE 29 — Independent final review
 - PHASE 30 — Documentation and final handover
 Use priorities in section 31 of the brief. Record separate evidence for discovery, improvements and independent revalidation.
+
+## Review index
+
+| Phases | Evidence | Outstanding acceptance |
+| --- | --- | --- |
+| 00–04 | Recovery, source and route inventories, baseline and work ledger | Reconcile any newer remote revision |
+| 05–07 | Migration, restore, status, permission, report and session results | Hosted recovery, grants, policy and providers |
+| 08–11 | Directory, project, inbox, registration and document workflows | Actual retention and provider approval |
+| 12–16 | Designer, output, scan, template, portrait and print tests | Printer, phone and physical scanner |
+| 17–22 | Design system, dashboard, Home, navigation, text fit and accessibility | Real devices, additional engines and screen readers |
+| 23–26 | Benchmarks, offline upgrades, scoped feature changes and dependency review | Hosted capacity and distribution review |
+| 27–30 | Clean clone, integrated regression, independent review and final handover | Staging evidence and release approval |
+
+See FINAL_REPORT.md for the outcome and individual acceptance gates 050–055.

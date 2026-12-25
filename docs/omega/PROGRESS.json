@@ -3,9 +3,9 @@
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
   "current_phase": "30",
-  "current_task": "OMEGA-049",
-  "last_verified_commit": "8259934c3fb7d5bdaa2c8c696e8a4963389ecf77",
-  "last_updated_utc": "2026-12-25T23:55:07Z",
+  "current_task": "OMEGA-050",
+  "last_verified_commit": "5ed8fcee6c23d860226c7e5e4ea168376ebba510",
+  "last_updated_utc": "2026-12-25T23:58:49Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -54,40 +54,26 @@
     "OMEGA-045",
     "OMEGA-046",
     "OMEGA-047",
-    "OMEGA-048"
-  ],
-  "in_progress_tasks": [
+    "OMEGA-048",
     "OMEGA-049"
   ],
+  "in_progress_tasks": [],
   "remaining_tasks": [
-    "PHASE 05 — Database reliability",
-    "PHASE 06 — Backend and API improvements",
-    "PHASE 07 — Defensive security and privacy",
-    "PHASE 08 — Employee management",
-    "PHASE 09 — Projects and deployments",
-    "PHASE 10 — Registration and onboarding",
-    "PHASE 11 — Document management",
-    "PHASE 12 — ID card engine",
-    "PHASE 13 — Card designer",
-    "PHASE 14 — Printing and PDF",
-    "PHASE 15 — QR verification",
-    "PHASE 16 — Portrait studio",
-    "PHASE 17 — Design system",
-    "PHASE 18 — Complete UI/UX modernization",
-    "PHASE 19 — Dashboard transformation",
-    "PHASE 20 — Public website improvements",
-    "PHASE 21 — Mobile optimization",
-    "PHASE 22 — Accessibility",
-    "PHASE 23 — Performance optimization",
-    "PHASE 24 — SEO and PWA",
-    "PHASE 25 — Product enhancements",
-    "PHASE 26 — Code quality and dependencies",
-    "PHASE 27 — Comprehensive regression testing",
-    "PHASE 28 — Deployment readiness",
-    "PHASE 29 — Independent final review",
-    "PHASE 30 — Documentation and final handover"
+    "OMEGA-050",
+    "OMEGA-051",
+    "OMEGA-052",
+    "OMEGA-053",
+    "OMEGA-054",
+    "OMEGA-055"
   ],
-  "blocked_tasks": [],
+  "blocked_tasks": [
+    "OMEGA-050",
+    "OMEGA-051",
+    "OMEGA-052",
+    "OMEGA-053",
+    "OMEGA-054",
+    "OMEGA-055"
+  ],
   "verified_features": [
     "Resumed baseline, see TEST_RESULTS",
     "Route inventory",
@@ -135,17 +121,24 @@
     "OMEGA-045 Use the selected design version and reconcile card eligibility",
     "OMEGA-046 Rehearse a cold PostgreSQL restore",
     "OMEGA-047 Read PostgreSQL reports in batches and exercise concurrent intake",
-    "OMEGA-048 Keep the batch design and orientation tied to the current view"
+    "OMEGA-048 Keep the batch design and orientation tied to the current view",
+    "OMEGA-049 Independent revalidation, scale benchmarks and handover"
   ],
   "failed_tests": [],
   "unverified_features": [
-    "Pending repairs",
-    "Physical printing",
-    "External services",
-    "Production configuration"
+    "Hosted staging restore, edge TLS, proxy and durable private storage",
+    "Physical CR80 and duplex calibration, real QR and barcode scanners",
+    "Live Google OAuth, Gemini, Telegram and CallMeBot integrations",
+    "Current Firefox and WebKit, real mobile install, camera and assistive technology",
+    "Business, licensing, retention and rollback approval",
+    "Sustained representative capacity on the target host"
   ],
   "important_decisions": [
-    "Isolated tests only"
+    "Isolated synthetic tests only",
+    "Owner requested source publication to main and preservation of omega/full-platform-upgrade",
+    "No production deployment, migration or provider contact",
+    "Use one JSON writer and keep matched journals",
+    "Active-only PDF exports, explicit scope and saved version checks"
   ],
-  "next_action": "Deliver final review and save outstanding release checks against the verified GitHub source revision."
+  "next_action": "OMEGA-050. Verify an authorized staging restore with persistent private volumes and the exact migration ledger. Follow docs/omega/DEPLOYMENT.md before any traffic or release."
 }

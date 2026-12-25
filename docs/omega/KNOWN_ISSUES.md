@@ -1,22 +1,37 @@
-# KNOWN_ISSUES
+# Remaining release risks
 
-Local intake recovery covers process interruption under a single writer. Disk failure and PostgreSQL registration across multiple worker processes still need staging validation.
-OMEGA-042 added paired local recovery. Keep one JSON writer and preserve all journals. The staff registration editor checks the revision from opening the form. Older clients that omit If-Match still rely on the comparison during persistence.
+No confirmed P0 application defect remains open in the verified ledger.
+The checks below still block a release decision. Priorities reflect potential
+impact. A blocked check does not establish a defect on a live installation.
 
-CSV generation reads the complete filtered set into memory. Check resource
-use with representative large datasets before rollout. Preview pages are
-independent snapshots and can change if another operator modifies records.
+| ID | Priority | Risk and remaining evidence |
+| --- | --- | --- |
+| OMEGA-050 | P0 | Render's free plan lacks a persistent disk. Verify approved volumes, the actual release ledger, database TLS, trusted proxy, staff grants and managed restore. A local copy cannot establish these. |
+| OMEGA-051 | P1 | Check physical stock, duplex alignment, actual-size printing, live-origin verification and phone or scanner reads. Generated PDFs and raster scans passed. |
+| OMEGA-052 | P1 | Validate approved external providers, consent, configured recipients, account lifecycle and failure handling with separate test credentials. |
+| OMEGA-053 | P1 | Rerun current Firefox and WebKit workflows. Verify mobile install and camera behavior and assistive technology with real devices. Current browser downloads were unavailable. |
+| OMEGA-054 | P1 | Confirm deployment policy, business rules, retention, third-party licensing, release approval and rollback ownership. |
+| OMEGA-055 | P2 | Measure sustained workload, memory, storage and timeouts with representative data volumes and deployment concurrency. |
 
-A lost mutation reply can leave an unconfirmed selection for a record that
-has since disappeared. Review the refreshed list and use Clear before
-starting a new selection. Paired local deletions now have process interruption coverage.
+## Operating limits
 
-OMEGA-033 closed the stale rejection in the staff editor. The existing
-Reject & Delete action removes a pending registration, while the inbox
-uses a rejection status and history. Keep these distinct workflows visible
-to operators. Conditional writes cover the employee row. Separately stored
-documents and images have their own update paths.
+- Use a single JSON writer. The process-interruption tests do not cover disk
+  failure. Preserve the journals with the data and media files. A cold
+  PostgreSQL copy and a two-process submission test passed locally.
+- CSV queries fetch 1,000 rows at a time on PostgreSQL. The final CSV and the
+  selector's summary list still reside in memory. Preview pages are separate
+  snapshots. Recompile after concurrent edits.
+- Browser card reads span separate requests. Recheck eligibility immediately
+  before issuing printed stock. A generated PDF cannot revoke a copy already
+  printed or downloaded. Prefer server jobs for large rosters.
+- Jobs persist status and artifacts but run in process. Check the job record
+  after a lost reply or interrupted worker before retrying. Historical files
+  without hashes need separate verification. There is no durable retry worker.
+- The staff editor uses If-Match. Older clients that omit it rely on the
+  comparison at persistence. Documents and images use separate update paths.
+  Clear ambiguous selections after a lost mutation reply. Reject & Delete
+  removes the pending registration. Inbox rejection preserves its history.
+- A prior combined run timed out during portrait upload. Three isolated reruns
+  and subsequent combined runs passed. No root cause was established.
 
-Single-card PDF export now uses the stored employee. Browser ZIP generation now aborts incomplete downloads. Other browser
-paths and bulk jobs still need review before rollout. One portrait upload test timed out during the OMEGA-035 combined
-run. Three isolated reruns passed. The cause remains unconfirmed.
+Follow [the acceptance checklist](DEPLOYMENT.md) and [storage recovery](DATABASE.md).

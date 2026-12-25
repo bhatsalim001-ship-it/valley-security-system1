@@ -26,6 +26,7 @@ navigation now have dedicated Chromium coverage (OMEGA-025).
 OMEGA-026 verified staff actions across five roles. OMEGA-027 replaced exports
 of stale or blank DOM tables with scoped, masked, audited CSV downloads.
 
-Outstanding risks include report load at production scale, remaining module reviews,
-multi-worker staging, manual accessibility, physical printing, external providers,
-deployment and backup rehearsal. Release remains on hold.
+Follow-up work covers 50,000-row CSV generation, two application workers,
+local JSON and cold PostgreSQL recovery, saved card designs, browser and vector
+output, and the public offline path. See FINAL_REPORT.md for the review,
+KNOWN_ISSUES.md for remaining risks and DEPLOYMENT.md for release checks.

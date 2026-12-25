@@ -80,3 +80,5 @@
 - OMEGA-047 · Read PostgreSQL reports in batches and exercise concurrent intake.
 
 - OMEGA-048 · Keep the batch design and orientation tied to the current view.
+
+- OMEGA-049 · Reviewed the integrated release, recorded scale results and handed off external acceptance gates 050–055. Production remains on hold.

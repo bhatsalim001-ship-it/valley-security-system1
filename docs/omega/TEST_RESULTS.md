@@ -476,3 +476,68 @@ The 50,000-row benchmark produced matching file bytes with one connection. See P
 ## OMEGA-048 · Keep the batch design and orientation tied to the current view
 
 A clean install at e1f8333 passed 43 standard commands. Visual review at 390px found a clipped orientation label despite zero page overflow. The selector now fits all labels and the revised layout harness measures actual option text. The 345 cases including 46 WCAG tag scans passed again. A static comparison to 3b88b9f flagged fewer selector references in the offline status and batch template code. Restored immediate feedback during reconnect, ensured active card view selection and cancellation of stale sheets, then confirmed the original six-page comparison unchanged. Chromium exercised cross-view selection, a mid-load design edit, actual duplex ZIPs, reconnection and worker upgrade. All 16 independent raster and code checks for final browser and vector output passed.
+
+## OMEGA-049 · Integrated review and reproduction
+
+The final implementation is 8259934 on omega/full-platform-upgrade. Node
+24.22.3, npm 11.19.1, Debian 13, Chromium 156.0.8078.79, Playwright 1.62.1
+and PostgreSQL 17 were used with private synthetic stores. All test servers
+used loopback. No live employee store, providers or deployment was used.
+
+- A fresh clone at e1f8333 installed 265 packages with npm ci. The 43-command
+  suite passed there and again on the final implementation. The suite comprises
+  build, lint, test, test:security, test:audit, test:print, test:phase2 through
+  test:phase11 and 27 other root verify scripts. Each additional script ran
+  under scripts/safe_test_runner.js. Security passed 84, audit 40, QR 45,
+  bulk 29 and phase 11 passed 73. The Gemini suite explicitly skips live calls.
+  npm warned about future install-script approval for bcrypt. Native loading
+  passed. No approvals or dependency versions were changed.
+- 42 additional safe-runner invocations passed during integration. This count
+  covers tests/omega*.js excluding layout, migrations and pg-restore, with
+  omega4-print run twice. It includes an inventory-only contracts run. The
+  separate comparison against 3b88b9f passed after the OMEGA-048 changes.
+  Reran affected browser, offline, print, scan, report and restore paths
+  after follow-up changes. Page comparisons cover six HTML documents.
+- The full 345-case layout sweep with 46 extended axe scans passed, including
+  the final text-fit check. Widths in CSS pixels were 320, 360, 375, 390,
+  412, 430, 480, 768, 820, 1024, 1280, 1366, 1440, 1920 and 2560. The
+  matrix covered five standalone pages and nine views in two themes.
+  The separate Home check covered 15 widths. No monitored overflow,
+  broken visible images, captured errors or axe violations were reported.
+  Home, offline recovery, dashboard, card controls and the template toolbar
+  were visually inspected. Captures with synthetic records remain outside
+  Git. Regenerate them with the layout harness for a current comparison.
+- This round used Chromium. The official Playwright browser downloads for
+  Firefox and WebKit returned HTTP 403 on retry. OMEGA-021's cross-engine
+  session results are historical. Current cross-engine coverage is open.
+- 13 isolated PostgreSQL runs passed using separate fresh vsa_test_ databases
+  for migrations (empty and legacy), actions, inbox, documents, registration,
+  directory, directory-writes, edit-conflicts, reports, card-export, status
+  and shutdown. The report and card suites also passed after their final
+  changes. The independent stopped-cluster restore passed twice with the
+  two-worker extension. The benchmark and 16 independent code scan outcomes
+  are recorded in PERFORMANCE.md and OMEGA-048 above.
+- Verified all 107 route method/path pairs against the route inventory and
+  checked the regenerated list of 693 static control declarations. Counts
+  describe source coverage, not an assertion of exhaustive runtime behavior.
+
+### Repeat with disposable data
+
+Start from [README](../../README.md) and [the clean setup](START_HERE.md).
+Use the safe runner for each extra test, e.g.
+`node scripts/safe_test_runner.js tests/omega-browser-print.js`.
+Run servers sequentially. Use an external QA installation of Playwright and
+axe-core on NODE_PATH and point CHROME_PATH at Chromium. See the
+[historical harness instructions](../omega4/REGRESSION_REPORT.md#reproduction)
+for optional Python scan prerequisites. The scanner requires PyMuPDF, Pillow
+and zxing-cpp. Use OMEGA_BROWSER=1 only for directory, inbox, registration
+and edit-conflicts, and OMEGA_DOC_BROWSER=1 for documents. For browser engine
+selection use the names listed in DEPLOYMENT.md.
+
+Use a new absolute OMEGA_CAPTURE directory and OMEGA_WCAG=1 for the full
+layout pass. Provide different OMEGA_PRINT_FILE paths and pass the first
+as OMEGA_PRINT_REFERENCE to the second. Set OMEGA_WORKER_FROM to 26, 31
+or 32 in a full clone. For static contract comparison use
+`node tests/omega4-contracts.js /absolute/path/to/3b88b9f-checkout`.
+Use [DATABASE](DATABASE.md) for PostgreSQL tests. Never repurpose any
+retained application database or pass production settings to a test.

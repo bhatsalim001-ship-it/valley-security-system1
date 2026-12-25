@@ -23,4 +23,4 @@ created controls. They measure declarations, not usability or test coverage.
 The Google verification file is a static ownership artifact. See ROUTE_INVENTORY.md
 and SECURITY_REVIEW.md for server bindings. Client actions are constructed in
 public/app.js, including employee rows, inbox decisions and project candidates.
-The next browser pass must exercise these actions with each permitted role.
+See FINAL_REPORT.md for exercised journeys and DEPLOYMENT.md for remaining role and device checks.
