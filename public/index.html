@@ -834,7 +834,11 @@
                             <i data-lucide="arrow-left"></i> Back to Employees
                         </button>
                     </div>
-                    <div class="registration-form-wrapper">
+                    <div class="preview-feedback">
+                        <span id="reg-load-status" role="status"></span>
+                        <button type="button" id="reg-load-retry" class="btn btn-outline" hidden>Retry employee</button>
+                    </div>
+                    <div class="registration-form-wrapper hidden">
                         <form id="employee-registration-form" class="professional-form">
                             <input type="hidden" id="reg-emp-id">
                             
@@ -5002,6 +5006,6 @@
     <div id="printable-id-bulk" class="hidden"></div>
 
     <!-- Script Entrypoint -->
-    <script defer src="app.js?v=41.0"></script>
+    <script defer src="app.js?v=42.0"></script>
 </body>
 </html>

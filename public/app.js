@@ -452,9 +452,7 @@ function setupLiveTitleCaseInput(inputId) {
     });
 }
 let activeIdCardSide = 'front'; // 'front' or 'back'
-let currentRegistrationMode = 'add'; // 'add' or 'edit'
-let currentRegistrationEmpId = null;
-let isApprovalAction = false;
+let registrationEditor = null;
 let directoryViewMode = 'card'; // 'card' or 'list'
 
 // Account data comes from the server. Remove only the legacy staff keys, keeping
@@ -827,6 +825,7 @@ async function logoutUser() {
    2. SPA ROUTER & API SYNCING
    ========================================================================== */
 function switchToView(targetView) {
+    if (targetView !== 'emp-registration' && registrationEditor) resetRegistrationForm();
     const navItems = document.querySelectorAll('.nav-item');
     const views = document.querySelectorAll('.app-view');
 
@@ -2977,10 +2976,13 @@ async function submitEmployeePayload(empData, { isEdit = false, empId = null } =
         savedEmp = await response.json();
     } catch (_) {}
 
-    if (savedEmp && savedEmp.id) {
-        savedEmp._isFullRecord = true;
-        VSA_STATE.employeesById.set(savedEmp.id, savedEmp);
+    if (!savedEmp?.id || (isEdit && savedEmp.id !== empId)) {
+        if (empId) VSA_STATE.employeesById.delete(empId);
+        invalidateEmployeeSelectors();
+        throw new Error('Save could not be confirmed. Check the employee list before trying again.');
     }
+    savedEmp._isFullRecord = true;
+    VSA_STATE.employeesById.set(savedEmp.id, savedEmp);
     invalidateEmployeeSelectors();
     await fetchData();
     return { redirected: false, employee: savedEmp };
@@ -7405,43 +7407,51 @@ function setupEventHandlers() {
         resetRegistrationForm();
     });
 
-    const regApproveBtn = document.getElementById('btn-reg-approve');
-    if (regApproveBtn) {
-        regApproveBtn.addEventListener('click', async () => {
-            const empId = document.getElementById('reg-emp-id').value;
-            if (!empId) return;
+    document.getElementById('reg-load-retry').addEventListener('click', () => {
+        if (registrationEditor?.route === location.hash) handleHashRoute();
+    });
 
-            const confirmApprove = await vsaConfirm(`Are you sure you want to APPROVE and ACTIVATE guard ${empId}?`, { title: 'Approve Guard Registration', confirmText: 'Approve & Activate' });
-            if (!confirmApprove) return;
-
-            isApprovalAction = true;
-            // Submit form to save edits and set status to Active
+    document.getElementById('btn-reg-approve').addEventListener('click', async () => {
+        const editor = registrationEditor;
+        if (!registrationReady(editor) || !editor.pending || !window.hasClientPerm('employees:status')) return;
+        const confirmed = await vsaConfirm(`Approve and activate guard ${editor.id}?`,
+            { title: 'Approve Guard Registration', confirmText: 'Approve & Activate' });
+        if (!confirmed || !registrationReady(editor)) return;
+        // Native validation can cancel submission. Approval lasts only for this requestSubmit call.
+        editor.approving = true;
+        try {
             document.getElementById('employee-registration-form').requestSubmit();
-        });
-    }
+        } finally {
+            editor.approving = false;
+        }
+    });
 
-    const regRejectBtn = document.getElementById('btn-reg-reject');
-    if (regRejectBtn) {
-        regRejectBtn.addEventListener('click', async () => {
-            const empId = document.getElementById('reg-emp-id').value;
-            if (!empId) return;
-
-            const confirmReject = await vsaConfirm(`Are you sure you want to REJECT and DELETE guard registration ${empId}?`, { title: 'Reject Registration', confirmText: 'Reject & Delete', danger: true });
-            if (!confirmReject) return;
-
-            try {
-                const response = await fetch(`/api/employees/${empId}`, { method: 'DELETE' });
-                if (!response.ok) throw new Error('Rejection failed');
-                alert('Registration rejected and deleted.');
-                
-                window.location.hash = 'employees';
-                resetRegistrationForm();
-                fetchData();
-            } catch (err) {
-                alert(err.message);
+    document.getElementById('btn-reg-reject').addEventListener('click', async () => {
+        const editor = registrationEditor;
+        if (!registrationReady(editor) || !editor.pending || !window.hasClientPerm('employees:delete')) return;
+        const confirmed = await vsaConfirm(`Reject and delete guard registration ${editor.id}?`,
+            { title: 'Reject Registration', confirmText: 'Reject & Delete', danger: true });
+        if (!confirmed || !registrationReady(editor)) return;
+        setRegistrationWriting(editor, true);
+        try {
+            const response = await fetch(`/api/employees/${encodeURIComponent(editor.id)}`, { method: 'DELETE' });
+            const result = await response.json();
+            if (!response.ok || result.success !== true || result.employeeId !== editor.id) {
+                throw new Error('Rejection could not be confirmed. Check the employee list.');
             }
-        });
-    }
+            VSA_STATE.employeesById.delete(editor.id);
+            invalidateEmployeeSelectors();
+            if (!registrationCurrent(editor)) return;
+            alert('Registration rejected and deleted.');
+            window.location.hash = 'employees';
+            resetRegistrationForm();
+            fetchData();
+        } catch (err) {
+            if (registrationCurrent(editor)) alert(err.message);
+        } finally {
+            if (registrationCurrent(editor)) setRegistrationWriting(editor, false);
+        }
+    });
 
     // Photo and Signature upload handlers
     document.getElementById('reg-photo').addEventListener('change', function(e) {
@@ -8089,50 +8099,90 @@ function importFullDatabase(e) {
    8. NEW REGISTRATION FORM SYSTEM
    ========================================================================== */
 
-async function showRegistrationForm(mode = 'add', empId = null) {
-    currentRegistrationMode = mode;
-    currentRegistrationEmpId = empId;
+function registrationCurrent(editor) {
+    return !!editor && editor === registrationEditor && !leavingStaffPage && editor.route === location.hash;
+}
 
-    document.getElementById('view-employees').classList.add('hidden');
-    document.getElementById('view-emp-registration').classList.remove('hidden');
-    updateNavActive('emp-registration');
+function registrationReady(editor) {
+    return registrationCurrent(editor) && editor.ready && !editor.writing &&
+        document.getElementById('reg-emp-id').value === editor.id;
+}
 
-    const approveBtn = document.getElementById('btn-reg-approve');
-    const rejectBtn = document.getElementById('btn-reg-reject');
-    const saveBtn = document.getElementById('btn-reg-save');
-    const headerTitle = document.querySelector('#view-emp-registration .section-header h1');
+// File reads, scans and portrait cleanup can finish after a route or file change.
+function startRegistrationTask(field) {
+    const editor = registrationEditor;
+    if (!registrationReady(editor)) return () => false;
+    const task = Symbol();
+    editor.tasks.set(field, task);
+    return () => registrationReady(editor) && editor.tasks.get(field) === task;
+}
 
-    if (mode === 'edit' && empId) {
-        let emp = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
-        if (!emp || !emp._isFullRecord) {
-            emp = await ensureEmployeeLoaded(empId);
-        }
-        if (emp) {
-            populateRegistrationForm(emp);
-            if (headerTitle) headerTitle.textContent = 'Edit Employee Record';
-
-            if (emp.status === 'Pending') {
-                if (approveBtn) approveBtn.classList.remove('hidden');
-                if (rejectBtn) rejectBtn.classList.remove('hidden');
-                if (saveBtn) saveBtn.classList.add('hidden');
-            } else {
-                if (approveBtn) approveBtn.classList.add('hidden');
-                if (rejectBtn) rejectBtn.classList.add('hidden');
-                if (saveBtn) saveBtn.classList.remove('hidden');
-            }
-        }
-    } else {
-        resetRegistrationForm();
-        if (headerTitle) headerTitle.textContent = 'Register New Employee';
-        if (approveBtn) approveBtn.classList.add('hidden');
-        if (rejectBtn) rejectBtn.classList.add('hidden');
-        if (saveBtn) saveBtn.classList.remove('hidden');
+function clearRegistrationScans() {
+    for (const id of ['ocr-scanning-overlay', 'form-scanning-overlay']) {
+        document.getElementById(id)?.classList.add('hidden');
     }
 }
 
+function setRegistrationWriting(editor, writing) {
+    if (writing) {
+        editor.tasks.clear();
+        clearRegistrationScans();
+    }
+    editor.writing = writing;
+    const form = document.getElementById('employee-registration-form');
+    form.inert = writing;
+    form.setAttribute('aria-busy', String(writing));
+    document.getElementById('reg-load-status').textContent = writing ? 'Saving changes…' : '';
+}
+
+async function showRegistrationForm(mode = 'add', empId = null) {
+    resetRegistrationForm();
+    const editor = registrationEditor = {route:location.hash, id:empId || '', ready:false, tasks:new Map()};
+    const wrapper = document.querySelector('#view-emp-registration .registration-form-wrapper');
+    const message = document.getElementById('reg-load-status');
+    const retry = document.getElementById('reg-load-retry');
+    const header = document.querySelector('#view-emp-registration .section-header h1');
+    const editing = mode === 'edit';
+    wrapper.classList.add('hidden');
+    header.textContent = editing ? 'Edit Employee Record' : 'Register New Employee';
+    if ((editing && !empId) || (!editing && (mode !== 'add' || empId))) {
+        message.textContent = 'Invalid registration link. Return to Employees and select a record.';
+        return;
+    }
+    if (!window.hasClientPerm(editing ? 'employees:update' : 'employees:create')) {
+        message.textContent = 'Your role cannot make this change.';
+        return;
+    }
+    if (editing) {
+        message.textContent = 'Loading employee…';
+        const emp = await ensureEmployeeLoaded(empId);
+        if (!registrationCurrent(editor)) return;
+        if (emp?.id !== empId) {
+            message.textContent = 'Could not load this employee. Try again or return to Employees.';
+            retry.hidden = false;
+            return;
+        }
+        editor.employee = emp;
+        editor.pending = emp.status === 'Pending';
+        populateRegistrationForm(emp);
+    }
+    document.getElementById('btn-reg-approve').classList.toggle('hidden', !editor.pending || !window.hasClientPerm('employees:status'));
+    document.getElementById('btn-reg-reject').classList.toggle('hidden', !editor.pending || !window.hasClientPerm('employees:delete'));
+    document.getElementById('btn-reg-save').classList.toggle('hidden', !!editor.pending);
+    message.textContent = '';
+    editor.ready = true;
+    wrapper.classList.remove('hidden');
+}
+
 function resetRegistrationForm() {
-    currentRegistrationMode = 'add';
-    currentRegistrationEmpId = null;
+    registrationEditor = null;
+    document.getElementById('reg-load-retry').hidden = true;
+    document.getElementById('reg-load-status').textContent = '';
+    const form = document.getElementById('employee-registration-form');
+    form.inert = false;
+    form.removeAttribute('aria-busy');
+    clearRegistrationScans();
+    if (cropperTriggerInputId === 'reg-photo') document.getElementById('btn-cancel-cropper')?.click();
     document.getElementById('employee-registration-form').reset();
     document.getElementById('reg-emp-id').value = '';
     const customIdEl = document.getElementById('reg-custom-emp-id');
@@ -8263,7 +8313,7 @@ function populateRegistrationForm(emp) {
         document.getElementById('reg-photo-preview').innerHTML = '<span class="preview-placeholder">Click to upload photo</span>';
     }
     if (emp.documents?.signature) {
-        document.getElementById('reg-signature-preview').innerHTML = `<img src="${getProcessedSignature(emp.documents.signature)}" alt="Registration Signature Preview" style="max-height: 100px;">`;
+        document.getElementById('reg-signature-preview').innerHTML = `<img src="${escapeHtml(getProcessedSignature(emp.documents.signature))}" alt="Registration Signature Preview" style="max-height: 100px;">`;
     } else {
         document.getElementById('reg-signature-preview').innerHTML = '<span class="preview-placeholder">Click to upload signature</span>';
     }
@@ -8292,8 +8342,10 @@ function handleImageUpload(e, previewBoxId) {
     const file = e.target.files[0];
     if (!file) return;
     
+    const current = startRegistrationTask(e.target.id);
     const reader = new FileReader();
     reader.onload = function(event) {
+        if (!current()) return;
         const rawBase64 = event.target.result;
         const input = e.target;
         
@@ -8303,6 +8355,7 @@ function handleImageUpload(e, previewBoxId) {
             previewBox.innerHTML = '<span class="preview-placeholder" style="color: var(--theme-accent); font-weight: 500;">✨ Auto-cleaning background to white...</span>';
             
             removePortraitBackground(rawBase64, 55).then(processedBase64 => {
+                if (!current()) return;
                 const img = document.createElement('img');
                 img.src = processedBase64;
                 img.style.maxHeight = '100px';
@@ -8312,6 +8365,7 @@ function handleImageUpload(e, previewBoxId) {
                 input.dataset.imageData = processedBase64;
             }).catch(err => {
                 console.error("Failed auto-cleaning photo background:", err);
+                if (!current()) return;
                 const img = document.createElement('img');
                 img.src = rawBase64;
                 img.style.maxHeight = '100px';
@@ -8348,20 +8402,14 @@ function updateNavActive(viewName) {
 
 async function saveEmployeeFromRegistration(e) {
     e.preventDefault();
-
+    const editor = registrationEditor;
+    if (!registrationReady(editor) || (editor.pending && !editor.approving)) return;
+    const existingEmp = editor.employee;
+    const empId = editor.id;
+    const isEdit = !!existingEmp;
     const newPhotoData = document.getElementById('reg-photo')?.dataset.imageData || '';
     const newSignatureData = document.getElementById('reg-signature')?.dataset.imageData || '';
-    const empId = document.getElementById('reg-emp-id').value;
-    const isEdit = (currentRegistrationMode === 'edit' && Boolean(empId));
     const customEmpId = !isEdit ? (document.getElementById('reg-custom-emp-id')?.value || '').trim() : '';
-
-    let existingEmp = null;
-    if (isEdit) {
-        existingEmp = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(emp => emp.id === empId);
-        if (!existingEmp || !existingEmp._isFullRecord) {
-            existingEmp = await ensureEmployeeLoaded(empId);
-        }
-    }
 
     const relationType = document.getElementById('reg-relation-type').value;
     const fatherName = document.getElementById('reg-father').value;
@@ -8409,7 +8457,7 @@ async function saveEmployeeFromRegistration(e) {
         cardValidity,
         cardIssueDate: cardIssueDateVal,
         reportingManager: existingEmp?.reportingManager || '',
-        status: isApprovalAction ? 'Active' : (regStatusVal || existingEmp?.status || 'Active'),
+        status: editor.approving ? 'Active' : (regStatusVal || existingEmp?.status || 'Active'),
         emergencyContactName: fatherName,
         emergencyContactRelation: relationType,
         emergencyContactMobile: mobile,
@@ -8434,18 +8482,18 @@ async function saveEmployeeFromRegistration(e) {
         assets: existingEmp?.assets || []
     };
 
+    setRegistrationWriting(editor, true);
     try {
         const res = await submitEmployeePayload(empData, { isEdit, empId });
-        if (res.redirected) return;
-        const effectiveId = res.employee?.id || empId;
+        if (res.redirected || !registrationCurrent(editor)) return;
+        const effectiveId = res.employee.id;
 
         alert(`Employee ${isEdit ? 'updated' : 'registered'} successfully!`);
 
         if (!isEdit) {
+            await ensureSummarySelectorPool();
+            if (!registrationCurrent(editor)) return;
             resetRegistrationForm();
-            if (typeof ensureSummarySelectorPool === 'function') {
-                await ensureSummarySelectorPool();
-            }
             const selectEl = document.getElementById('id-select-employee');
             if (selectEl && effectiveId) {
                 selectEl.value = effectiveId;
@@ -8458,9 +8506,9 @@ async function saveEmployeeFromRegistration(e) {
             window.location.hash = 'employees';
         }
     } catch (err) {
-        alert('Error: ' + err.message);
+        if (registrationCurrent(editor)) alert('Error: ' + err.message);
     } finally {
-        isApprovalAction = false;
+        if (registrationCurrent(editor)) setRegistrationWriting(editor, false);
     }
 }
 
@@ -21337,6 +21385,7 @@ async function initGeminiApiKeyManager() {
 // --- Image Cropper Logic ---
 let activeCropper = null;
 let cropperTriggerInputId = null;
+let currentCrop = null;
 let cropperPreviewBoxId = null;
 let isAspectLocked = false; // Default to free crop (like a phone)
 
@@ -21370,11 +21419,14 @@ function openPhotoCropper(fileInput, previewBoxId) {
     const file = fileInput.files[0];
     if (!file) return;
 
+    const current = fileInput.id === 'reg-photo' ? startRegistrationTask('reg-photo') : () => true;
+    currentCrop = current;
     const targetRatio = getTemplatePhotoAspectRatio();
     const cropperLibPromise = (typeof VSA_LOAD_LIB === 'function') ? VSA_LOAD_LIB('cropper') : Promise.resolve(true);
 
     const reader = new FileReader();
     reader.onload = function(e) {
+        if (currentCrop !== current || !current()) return;
         // Step 1: destroy any stale cropper
         if (activeCropper) {
             activeCropper.destroy();
@@ -21410,6 +21462,7 @@ function openPhotoCropper(fileInput, previewBoxId) {
         // Step 7: define the init function
         async function initCropper() {
             await cropperLibPromise;
+            if (currentCrop !== current || !current()) return;
             if (!window.Cropper) {
                 console.error('CROPPER ERROR: window.Cropper is not defined! CDN script not loaded.');
                 return;
@@ -21467,6 +21520,7 @@ function openPhotoCropper(fileInput, previewBoxId) {
 // Bind Cropper UI controls
 function setupCropperControls() {
     const closeModal = () => {
+        currentCrop = null;
         document.getElementById('cropper-modal').classList.add('hidden');
         if (activeCropper) {
             activeCropper.destroy();
@@ -21538,8 +21592,9 @@ function setupCropperControls() {
     const saveBtn = document.getElementById('btn-save-cropped');
     if (saveBtn) {
         saveBtn.addEventListener('click', () => {
-            if (!activeCropper) return;
-            
+            const current = currentCrop;
+            if (!activeCropper || !current?.()) return;
+
             // Determine cropped canvas output dimensions based on crop box aspect ratio
             let canvasWidth = 300;
             let canvasHeight = 300;
@@ -21579,6 +21634,7 @@ function setupCropperControls() {
 
                 if (cropperPreviewBoxId === 'reg-photo-preview' || cropperPreviewBoxId === 'form-photo-preview-box') {
                     removePortraitBackground(base64Str, 55).then(processedBase64 => {
+                        if (!current() || inputEl?.dataset.imageData !== base64Str) return;
                         if (!processedBase64 || !processedBase64.startsWith('data:image/')) return;
                         if (inputEl) {
                             inputEl.dataset.imageData = processedBase64;
@@ -22580,9 +22636,13 @@ function setupOcrScanner() {
             return;
         }
 
+        const current = startRegistrationTask('scan');
+        if (!current()) return;
+        clearRegistrationScans();
         const reader = new FileReader();
         reader.readAsDataURL(file);
         reader.onload = async function() {
+            if (!current()) return;
             const base64Image = reader.result;
             
             if (overlay) overlay.classList.remove('hidden');
@@ -22595,6 +22655,7 @@ function setupOcrScanner() {
                 });
 
                 const result = await response.json();
+                if (!current()) return;
                 if (overlay) overlay.classList.add('hidden');
 
                 if (!response.ok) {
@@ -22609,6 +22670,7 @@ function setupOcrScanner() {
                 }
 
             } catch (err) {
+                if (!current()) return;
                 if (overlay) overlay.classList.add('hidden');
                 console.error('OCR processing error:', err);
                 alert('AI Scanner Error: ' + err.message);
@@ -22747,9 +22809,13 @@ function setupOcrScanner() {
                 return;
             }
 
+            const current = startRegistrationTask('scan');
+            if (!current()) return;
+            clearRegistrationScans();
             const reader = new FileReader();
             reader.readAsDataURL(file);
             reader.onload = async function() {
+                if (!current()) return;
                 const base64Image = reader.result;
                 
                 if (formOverlay) formOverlay.classList.remove('hidden');
@@ -22765,6 +22831,7 @@ function setupOcrScanner() {
                     });
 
                     const result = await response.json();
+                    if (!current()) return;
                     if (formOverlay) formOverlay.classList.add('hidden');
 
                     if (!response.ok) {
@@ -22779,6 +22846,7 @@ function setupOcrScanner() {
                     }
 
                 } catch (err) {
+                    if (!current()) return;
                     if (formOverlay) formOverlay.classList.add('hidden');
                     console.error('Form scanner processing error:', err);
                     alert('AI Scanner Error: ' + err.message);
