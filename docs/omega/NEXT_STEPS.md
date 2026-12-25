@@ -1,6 +1,6 @@
-# OMEGA-047 · Phase 23
+# OMEGA-048 · Phase 29
 
-Measure report resource use, revalidate the final tree and prepare release handover.
+Revalidate the integrated release in a clean checkout. Publish the handover and list external acceptance gates.
 
 Compare the working tree and remote SHA using RECOVERY.md. Follow the
 remaining passes in MASTER_PLAN.md and the priority list in MASTER_PROMPT.md.

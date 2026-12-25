@@ -76,3 +76,5 @@
 - OMEGA-045 · Use the selected design version and reconcile card eligibility.
 
 - OMEGA-046 · Rehearse a cold PostgreSQL restore.
+
+- OMEGA-047 · Read PostgreSQL reports in batches and exercise concurrent intake.

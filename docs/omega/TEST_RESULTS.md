@@ -468,3 +468,7 @@ Independent review found mismatched indexed status, a stale photo reference, the
 ## OMEGA-046 · Rehearse a cold PostgreSQL restore
 
 Passed a stopped-cluster restore on PostgreSQL 17.12. The disposable fixture first installed migrations 001–005 through the actual migrator. The server started twice through the read-only ledger guard. The matched snapshot and restored tree each matched all 1,458 original file hashes. Verified audit count, administrator access, ID ownership, exact photo, document and job PDF bytes and a distinct next ID. The original directory stayed separate. This is a local physical copy using the same database binaries, not a managed database or production recovery drill.
+
+## OMEGA-047 · Read PostgreSQL reports in batches and exercise concurrent intake
+
+The 50,000-row benchmark produced matching file bytes with one connection. See PERFORMANCE.md. JSON and PostgreSQL report workflows passed. Forced cursor failure confirmed rollback and client release, including disposal when rollback fails. After cold recovery, two simultaneous submissions of the same application to different web processes returned 200 and 409. Exactly one employee and card were retained.

@@ -27,3 +27,25 @@ cutoff and stale merge. The client still retains a complete summary list
 in memory. Benchmark large deployments before rollout and consider remote
 search for larger rosters. Each page is a separate read, so unchanged counts
 do not guarantee a transactionally consistent cross-page snapshot.
+
+## OMEGA-047 · Master employee CSV
+
+Run `node --expose-gc benchmarks/omega-reports.js` on a fresh empty
+loopback fixture as in DATABASE.md. The same harness also runs against
+fef3f6e when copied into that checkout. Node 24.22.3, PostgreSQL 17.12,
+one connection, 50,000 masked employees, one warmup, five measured
+exports per revision. Runs were sequential with other test suites idle.
+Times cover the query and CSV serialization, excluding HTTP and audit.
+
+| Implementation | Minimum ms | Median ms | Maximum ms | Median heap delta MiB |
+| --- | ---: | ---: | ---: | ---: |
+| fef3f6e | 155.7 | 177.0 | 195.0 | 39.91 |
+| OMEGA-047 | 126.3 | 142.3 | 185.3 | 40.33 |
+
+Each CSV was 4,488,992 bytes with identical SHA-256. The cursor limits
+a single fetch to 1,000 rows and closes before audit, including a one-client
+pool. The process still buffers the final file to avoid sending a partial
+export or sending data before audit succeeds. The heap delta is a before
+and after sample excluding external buffers. It does not measure peak
+memory and showed no consistent saving. Test actual production volumes
+and concurrent exports in staging.

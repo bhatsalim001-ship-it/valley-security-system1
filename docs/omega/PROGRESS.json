@@ -2,10 +2,10 @@
   "project": "Valley Security System",
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
-  "current_phase": "23",
-  "current_task": "OMEGA-047",
-  "last_verified_commit": "3aef295f86bbf2326774ae870953a0d1dbfcf960",
-  "last_updated_utc": "2026-12-25T23:47:06Z",
+  "current_phase": "29",
+  "current_task": "OMEGA-048",
+  "last_verified_commit": "8391ef58af4caa17e8be6e599dad0bddf7136919",
+  "last_updated_utc": "2026-12-25T23:49:43Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -52,10 +52,11 @@
     "OMEGA-043",
     "OMEGA-044",
     "OMEGA-045",
-    "OMEGA-046"
+    "OMEGA-046",
+    "OMEGA-047"
   ],
   "in_progress_tasks": [
-    "OMEGA-047"
+    "OMEGA-048"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -131,7 +132,8 @@
     "OMEGA-043 Validate production settings and require matching migration history",
     "OMEGA-044 Enable public offline support and improve accessible navigation",
     "OMEGA-045 Use the selected design version and reconcile card eligibility",
-    "OMEGA-046 Rehearse a cold PostgreSQL restore"
+    "OMEGA-046 Rehearse a cold PostgreSQL restore",
+    "OMEGA-047 Read PostgreSQL reports in batches and exercise concurrent intake"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -143,5 +145,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Measure report resource use, revalidate the final tree and prepare release handover."
+  "next_action": "Revalidate the integrated release in a clean checkout. Publish the handover and list external acceptance gates."
 }

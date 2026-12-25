@@ -59,7 +59,7 @@ With a non-root account, a private temporary directory and compatible
 PostgreSQL binaries, set OMEGA_PG_BIN to the absolute directory containing
 initdb, pg_ctl and postgres. Run
 `node scripts/safe_test_runner.js tests/omega-pg-restore.js`.
-Use free loopback ports 55451 and 4548. The harness creates a separate
+Use free loopback ports 55451, 4548 and 4549. The harness creates a separate
 password-protected cluster. It does not accept a connection to a preexisting
 cluster. It uses a stopped copy and remounts it under the original paths,
 including the documents and bulk volumes. The temporary user and records
