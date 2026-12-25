@@ -14,7 +14,8 @@ const sharp = require('sharp');
 const crypto = require('crypto');
 const security = require('./lib/security');
 const migrator = require('./lib/migrator');
-const { saveLocalIntake, recoverLocalIntake } = require('./lib/localIntake');
+const { saveLocalIntake, recoverLocalIntake, assertLocalCodeAvailable } = require('./lib/localIntake');
+const { createLocalPair, atomicWrite } = require('./lib/localPair');
 const { parseDirectoryQuery } = require('./lib/directoryQuery');
 const { saveProfile } = require('./lib/profileChanges');
 const { changeEmployeeStatus } = require('./lib/statusChanges');
@@ -247,6 +248,7 @@ if (usePostgres) {
 
 let _localDbReadCache = null; // { mtimeMs, size, data, timer }
 let _photosDbReadCache = null; // { mtimeMs, size, data, timer }
+const localPair = createLocalPair(DB_PATH, PHOTOS_DB_PATH);
 
 function invalidateLocalDbReadCache() {
   if (_localDbReadCache?.timer) clearTimeout(_localDbReadCache.timer);
@@ -260,6 +262,7 @@ function invalidatePhotosDbReadCache() {
 
 // Flat-file local DB helper as fallback
 function readLocalDb() {
+  localPair.assertReady();
   try {
     if (fs.existsSync(DB_PATH)) {
       const data = fs.readFileSync(DB_PATH, 'utf8');
@@ -272,6 +275,7 @@ function readLocalDb() {
 }
 
 function readLocalDbSnapshot() {
+  localPair.assertReady();
   try {
     const stat = fs.statSync(DB_PATH);
     if (_localDbReadCache && _localDbReadCache.mtimeMs === stat.mtimeMs && _localDbReadCache.size === stat.size) {
@@ -290,17 +294,14 @@ function readLocalDbSnapshot() {
   }
 }
 
-function atomicJsonWrite(destination, data) {
-  const temp = destination + '.' + crypto.randomUUID() + '.tmp';
-  fs.writeFileSync(temp, JSON.stringify(data, null, 2), {flag:'wx', mode:0o600});
-  fs.renameSync(temp, destination);
-}
 function writeLocalDb(data) {
+  localPair.assertReady();
   invalidateLocalDbReadCache();
-  atomicJsonWrite(DB_PATH, data);
+  atomicWrite(DB_PATH, JSON.stringify(data, null, 2));
 }
 
 function readPhotosDb() {
+  localPair.assertReady();
   try {
     if (fs.existsSync(PHOTOS_DB_PATH)) {
       const data = fs.readFileSync(PHOTOS_DB_PATH, 'utf8');
@@ -313,6 +314,7 @@ function readPhotosDb() {
 }
 
 function readPhotosDbSnapshot() {
+  localPair.assertReady();
   try {
     const stat = fs.statSync(PHOTOS_DB_PATH);
     if (_photosDbReadCache && _photosDbReadCache.mtimeMs === stat.mtimeMs && _photosDbReadCache.size === stat.size) {
@@ -332,8 +334,15 @@ function readPhotosDbSnapshot() {
 }
 
 function writePhotosDb(data) {
+  localPair.assertReady();
   invalidatePhotosDbReadCache();
-  atomicJsonWrite(PHOTOS_DB_PATH, data);
+  atomicWrite(PHOTOS_DB_PATH, JSON.stringify(data, null, 2));
+}
+
+function writeLocalPair(db, photos) {
+  invalidateLocalDbReadCache();
+  invalidatePhotosDbReadCache();
+  localPair.commit(db, photos);
 }
 
 // Slug generator for clean project URLs
@@ -1535,7 +1544,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 // --------------------------------------------------------------------------
 const LEGACY_RED_PLACEHOLDER_PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
-async function runImageMigration() {
+async function runImageMigration(incomingLocalDb) {
   console.log('🔄 Running image separation & storage migration check...');
   let migratedCount = 0;
 
@@ -1615,8 +1624,8 @@ async function runImageMigration() {
       }
     } else {
       // Local fallback migration
-      const db = readLocalDb();
-      const photosDb = readPhotosDb();
+      const db = incomingLocalDb || readLocalDb();
+      const photosDb = incomingLocalDb ? Object.create(null) : readPhotosDb();
       let modified = false;
       let photosModified = false;
 
@@ -1665,16 +1674,12 @@ async function runImageMigration() {
         }
       }
 
-      if (photosModified) {
-        writePhotosDb(photosDb);
-      }
-      if (modified) {
-        writeLocalDb(db);
-      }
+      if (incomingLocalDb || modified || photosModified) writeLocalPair(db, photosDb);
     }
     console.log(`✅ Image separation migration complete. Migrated ${migratedCount} records.`);
   } catch (err) {
     console.error('❌ Image separation migration failed:', diagnostic(err));
+    if (incomingLocalDb) throw err;
   }
 }
 
@@ -1687,6 +1692,7 @@ const localIntakeStore = {
 
 async function initDatabase() {
   if (!usePostgres) {
+    localPair.recover();
     recoverLocalIntake(localIntakeStore);
     return;
   }
@@ -2245,12 +2251,16 @@ app.post('/api/upload-photo-by-token',verificationLimiter,async(req,res,next)=>{
       await client.query('COMMIT');
       client.release();client=null;
     } else {
-      const db=readLocalDb(), photos=readPhotosDb();
-      emp=db.employees.find(e=>e.id===employeeId);
-      if (!canSubmitPhoto(emp,token) || photos[employeeId]?.photo) return denyInvitation(res);
-      attach(emp);
-      photos[employeeId]={...photos[employeeId],photo};
-      writePhotosDb(photos);writeLocalDb(db);
+      emp = await serializeLocalWrite(() => {
+        const db = readLocalDb(), photos = readPhotosDb();
+        const employee = db.employees.find(e => e.id === employeeId);
+        if (!canSubmitPhoto(employee, token) || photos[employeeId]?.photo) return null;
+        attach(employee);
+        photos[employeeId] = { ...photos[employeeId], photo };
+        writeLocalPair(db, photos);
+        return employee;
+      });
+      if (!emp) return denyInvitation(res);
     }
     invalidateEmployeeMediaCache(employeeId);
     await recordNotification('PHOTO_UPLOADED',emp.id,emp.name,emp.department,'Photo submitted via invitation.');
@@ -4362,17 +4372,15 @@ app.post('/api/employees', authenticateToken, security.requirePermission('employ
       }
     }
 
-    const dupPreview = await employeesLib.detectEmployeeDuplicates(empCtx, newEmp, {
-      excludeId: newEmp.id,
-      persistFlag: false
-    });
-    newEmp.duplicateFlag = dupPreview.duplicateFlag;
-    newEmp.duplicateMatchIds = dupPreview.duplicateMatchIds;
-
     const actorEmail = req.user?.email || 'admin';
     const actorRole = req.user?.canonicalRole || 'ADMIN';
 
     if (usePostgres && pool) {
+      const dupPreview = await employeesLib.detectEmployeeDuplicates(empCtx, newEmp, {
+        excludeId: newEmp.id, persistFlag: false
+      });
+      newEmp.duplicateFlag = dupPreview.duplicateFlag;
+      newEmp.duplicateMatchIds = dupPreview.duplicateMatchIds;
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
@@ -4435,32 +4443,24 @@ app.post('/api/employees', authenticateToken, security.requirePermission('employ
         client.release();
       }
     } else {
-      if (photoBase64 || signatureBase64) {
-        const photosDb = readPhotosDb();
-        photosDb[newEmp.id] = { photo: photoBase64, signature: signatureBase64 };
-        writePhotosDb(photosDb);
-      }
-      const latestDb = readLocalDb();
-      latestDb.employees.push(newEmp);
-      writeLocalDb(latestDb);
-
-      if (dupPreview.duplicateFlag) {
-        await employeesLib.detectEmployeeDuplicates(empCtx, newEmp, {
-          excludeId: newEmp.id,
-          persistFlag: true
+      await serializeLocalWrite(async () => {
+        const db = readLocalDb();
+        const photos = photoBase64 || signatureBase64 ? readPhotosDb() : readPhotosDbSnapshot();
+        assertLocalCodeAvailable(db, photos, newEmp.id);
+        const staged = { usePostgres: false, readLocalDb: () => db, writeLocalDb: () => {} };
+        db.employees.push(newEmp);
+        const duplicates = await employeesLib.detectEmployeeDuplicates(staged, newEmp, {
+          excludeId: newEmp.id, persistFlag: true
         });
-      }
-      await employeesLib.persistEmployeeNormalizedData(empCtx, newEmp, {
-        previousEmp: null,
-        action: 'CREATE',
-        actorEmail,
-        actorRole,
-        sourceEndpoint: 'POST /api/employees',
-        reason: 'ADMIN_EMPLOYEE_CREATED'
-      });
-      await cardsLib.issueInitialCardIfMissing(empCtx, newEmp, {
-        actorEmail,
-        source: 'admin_create'
+        newEmp.duplicateFlag = duplicates.duplicateFlag;
+        newEmp.duplicateMatchIds = duplicates.duplicateMatchIds;
+        await employeesLib.persistEmployeeNormalizedData(staged, newEmp, {
+          previousEmp: null, action: 'CREATE', actorEmail, actorRole,
+          sourceEndpoint: 'POST /api/employees', reason: 'ADMIN_EMPLOYEE_CREATED'
+        });
+        await cardsLib.issueInitialCardIfMissing(staged, newEmp, { actorEmail, source: 'admin_create' });
+        if (!photoBase64 && !signatureBase64) return writeLocalDb(db);
+        writeLocalPair(db, { ...photos, [newEmp.id]: { photo: photoBase64, signature: signatureBase64 } });
       });
     }
     invalidateEmployeeMediaCache(newEmp.id);
@@ -5110,7 +5110,7 @@ app.put('/api/employees/:id', authenticateToken, security.requirePermission('emp
       }
     }
 
-    await saveProfile({ ...empCtx, readPhotosDb, writePhotosDb }, existingEmp, mergedEmp,
+    await saveProfile({ ...empCtx, readPhotosDb, writeLocalPair }, existingEmp, mergedEmp,
       { updatePhoto, updateSignature, photoBase64, signatureBase64 }, req);
     invalidateEmployeeMediaCache(empId);
     if (mergedEmp && mergedEmp.secureToken) {
@@ -5163,6 +5163,31 @@ app.post('/api/employees/:id/archive', authenticateToken, security.requirePermis
   }
 });
 
+function recordDeletion(req, ids, bulk, db = null) {
+  const store = db
+    ? { usePostgres: false, readLocalDb: () => db, writeLocalDb: () => {}, strictAudit: true }
+    : { usePostgres, pool };
+  return security.recordAuditLog(store, {
+    actorEmail: req.user?.email || 'system',
+    actorRole: req.user?.canonicalRole || 'ADMIN',
+    action: bulk ? 'EMPLOYEE_BULK_DELETED' : 'EMPLOYEE_DELETED',
+    targetType: 'employee',
+    targetId: bulk ? `${ids.length}_records` : ids[0],
+    details: bulk ? `Bulk deleted ${ids.length} employee record(s).` : `Deleted employee record ${ids[0]}.`,
+    metadata: bulk ? { count: ids.length, employeeIds: ids.slice(0, 50) } : null,
+    req
+  });
+}
+
+async function deleteLocalEmployees(req, db, ids, bulk) {
+  const removed = new Set(ids);
+  const photos = readPhotosDb();
+  for (const id of removed) delete photos[id];
+  db.employees = db.employees.filter(e => !removed.has(e.id));
+  await recordDeletion(req, ids, bulk, db);
+  writeLocalPair(db, photos);
+}
+
 // 7. Employee Delete Profile
 app.delete('/api/employees/:id', authenticateToken, security.requirePermission('employees:delete'), async (req, res) => {
   const empId = req.params.id;
@@ -5178,31 +5203,19 @@ app.delete('/api/employees/:id', authenticateToken, security.requirePermission('
       const removed = await pool.query('DELETE FROM employees WHERE id=$1 AND data=$2::jsonb', [empId, previous]);
       if (!removed.rowCount) return res.status(412).json({error:'Employee changed. Refresh before deleting.'});
     } else {
-      const conflict = await serializeLocalWrite(() => {
+      const conflict = await serializeLocalWrite(async () => {
         const db = readLocalDb();
         const idx = db.employees.findIndex(e => e.id === empId);
         if (idx < 0) return missing;
         const problem = checkEmployeeVersion(req, db.employees[idx]);
         if (problem) return problem;
-        const photosDb = readPhotosDb();
-        delete photosDb[empId];
-        db.employees.splice(idx, 1);
-        writeLocalDb(db);
-        writePhotosDb(photosDb);
+        await deleteLocalEmployees(req, db, [empId], false);
         return null;
       });
       if (conflict) return res.status(conflict.status).json({error:conflict.error});
     }
     invalidateEmployeeMediaCache(empId);
-    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
-      actorEmail: req.user?.email || 'system',
-      actorRole: req.user?.canonicalRole || 'ADMIN',
-      action: 'EMPLOYEE_DELETED',
-      targetType: 'employee',
-      targetId: empId,
-      details: `Deleted employee record ${empId}.`,
-      req
-    });
+    if (usePostgres) await recordDeletion(req, [empId], false);
     return res.json({ success: true, employeeId: empId, message: 'Employee deleted successfully.' });
   } catch (e) {
     return res.status(500).json({ error: 'Failed to delete employee.' });
@@ -5243,30 +5256,21 @@ app.post('/api/employees/bulk-delete', authenticateToken, security.requirePermis
         scoped || rejectedOnly ? [employeeIds, project || null] : [employeeIds]);
       removedIds = result.rows.map(e=>e.id);
     } else {
-      const db = readLocalDb();
-      removedIds = db.employees.filter(e => employeeIds.includes(e.id) && ((!scoped && !rejectedOnly) ||
-        ((!scoped || e.deployment_project_id === project) && e.status === 'Rejected' && (!e.canonicalStatus || e.canonicalStatus === 'REJECTED')))).map(e=>e.id);
-      if (removedIds.length) {
-        const photosDb = readPhotosDb();
-        removedIds.forEach(id => {delete photosDb[id];});
-        db.employees = db.employees.filter(e => !removedIds.includes(e.id));
-        writeLocalDb(db);
-        writePhotosDb(photosDb);
-      }
+      removedIds = await serializeLocalWrite(async () => {
+        const db = readLocalDb();
+        const selected = new Set(employeeIds);
+        const ids = db.employees.filter(e => selected.has(e.id) && ((!scoped && !rejectedOnly) ||
+          ((!scoped || e.deployment_project_id === project) && e.status === 'Rejected' &&
+            (!e.canonicalStatus || e.canonicalStatus === 'REJECTED')))).map(e=>e.id);
+        if (!ids.length) return ids;
+        await deleteLocalEmployees(req, db, ids, true);
+        return ids;
+      });
     }
     const deletedCount=removedIds.length;
     if (!deletedCount) return res.status(409).json({error:'No matching records. Refresh the selection.'});
     removedIds.forEach(invalidateEmployeeMediaCache);
-    await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
-      actorEmail: req.user?.email || 'system',
-      actorRole: req.user?.canonicalRole || 'ADMIN',
-      action: 'EMPLOYEE_BULK_DELETED',
-      targetType: 'employee',
-      targetId: `${deletedCount}_records`,
-      details: `Bulk deleted ${deletedCount} employee record(s).`,
-      metadata: { count: deletedCount, employeeIds: removedIds.slice(0, 50) },
-      req
-    });
+    if (usePostgres) await recordDeletion(req, removedIds, true);
     return res.json({ success: true, count: deletedCount, employeeIds: removedIds, message: `Successfully deleted ${deletedCount} employee(s).` });
   } catch (e) {
     console.error('Error in bulk delete:', diagnostic(e));
@@ -6636,6 +6640,19 @@ app.post('/api/db/import', authenticateToken, security.requirePermission('db:imp
   if (!Array.isArray(incoming?.employees) || !incoming.employees.length) {
     return res.status(400).json({ success: false, error: 'Invalid database backup format.' });
   }
+  const codes = new Set();
+  for (const emp of incoming.employees) {
+    if (!cardsLib.isValidEmployeeIdSyntax(emp?.id) || emp.id !== emp.id.trim() || codes.has(emp.id.toUpperCase())) {
+      return res.status(400).json({ success: false, error: 'Missing, invalid or duplicate employee code in backup.' });
+    }
+    codes.add(emp.id.toUpperCase());
+    for (const field of ['photo', 'signature']) {
+      const image = emp.documents?.[field];
+      if (image && (typeof image !== 'string' || image.startsWith('/api/'))) {
+        return res.status(400).json({ success: false, error: 'Backup has unresolved employee media.' });
+      }
+    }
+  }
 
   try {
     if (usePostgres && pool) {
@@ -6676,13 +6693,11 @@ app.post('/api/db/import', authenticateToken, security.requirePermission('db:imp
       } finally {
         client.release();
       }
+      await runImageMigration();
     } else {
-      writePhotosDb({}); // Clear local photos database
-      writeLocalDb({...incoming, users:readLocalDb().users});
+      // Split embedded images before publishing either part of a local restore.
+      await serializeLocalWrite(() => runImageMigration({ ...incoming, users: readLocalDb().users }));
     }
-    
-    // Automatically trigger migration to separate any imported base64 photos/signatures
-    await runImageMigration();
     clearAllEmployeeMediaCache();
     await warmEmployeeMediaCache();
 

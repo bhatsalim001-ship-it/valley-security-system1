@@ -13,6 +13,10 @@ build/
 # Local database file - never commit, Render uses PostgreSQL
 db.json
 db.json.intake
+db.json.pair
+db.json.pair.*.tmp
+photos.json.pending
+photos.json.pending.*.tmp
 db.json.*.tmp
 photos.json.*.tmp
 db.json.backup
