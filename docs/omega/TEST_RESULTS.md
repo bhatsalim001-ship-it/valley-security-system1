@@ -104,3 +104,321 @@ panel overflow and zero violations of the ten selected desktop axe rules. Separa
 tests/omega-home.js initially reproduced brand overlap at 320px. After the fix,
 12 widths passed, including axe WCAG A/AA tags at 320, 390 and 1440 plus keyboard
 skip navigation. Automated scans cannot certify manual screen-reader behavior.
+
+## Cross-account recovery from e8c6d4e
+
+Clean Node 24.24.0 checkout. Rechecked the 27 commits since d5c34ec against
+the branch history and the byte-identical master brief. npm ci, build and lint
+passed. omega-status passed on JSON and a fresh disposable PostgreSQL 17.12
+database. omega-directory passed JSON and Chromium 158 navigation. Main already
+contained PR 7 at 3f8178d. Its only additional changes were the six icon-related
+files from 2c2d1a9. After carrying these forward, the staged tree matched main
+exactly before documentation edits. Confirmed 192 and 512 pixel square PNGs,
+seven ICO sizes and the omega4-worker update from v26 to v31 with offline
+styles, private request refusal and online recovery. No production access.
+
+For the final branch patch, kept Omega's server file with one added exact-path
+check for the two new icon paths. tests/omega-icons.js confirms unauthenticated
+icon bytes, manifest sizes and the staff redirect. One worker replay missed the
+offline stylesheet. Three consecutive reruns passed. Investigate intermittent
+cache readiness during the PWA pass.
+
+## OMEGA-018 · Confirm onboarding decisions and preserve filtered, pending-only batches
+
+Started from f6992c8, including the changes made on the other account.
+Node 24.24.0, clean npm ci, build and lint. Of 43 baseline commands, 42
+passed immediately. Phase 6 measured a 527 ms maximum health probe while
+other work was active. Track the isolated rerun separately.
+
+OMEGA_BROWSER=1 with tests/omega-inbox.js through the safe runner and a
+disposable PostgreSQL 17.12 store passed with Chromium. Covered permissions,
+concurrent decisions, stale and wrong-department batches, retained rejection
+history, rejected-only deletion and simulated 503 recovery. Rechecked after
+moving the buttons under each mobile record. Inspected the synthetic 390px
+capture and checked 320px fit. Approve All Visible applies to at most the
+100 records shown, with page navigation available for larger queues.
+
+## OMEGA-019 · Protect the active document and its review during replacement
+
+With OMEGA_DOC_BROWSER=1, tests/omega-documents.js passed through the
+safe runner on JSON and a fresh PostgreSQL 17.12 fixture. Chromium
+refreshed a stale category review without an extra profile write.
+Verified role denial, invalid dates, previous bytes and profile on failure,
+overlapping changes, stale version refusal and superseded file access.
+Simulated loss of the commit acknowledgement retained the published bytes.
+Legacy callers may omit the new precondition. An uncertain database commit
+needs a manual comparison of document rows and private files before cleanup.
+
+The isolated baseline rerun of npm run test:phase6 passed 29/29 checks.
+
+## OMEGA-020 · Validate current browser print selections and release temporary sheets
+
+tests/omega-browser-print.js passed seven synthetic Chromium cases. Empty
+or stale selections cancel the whole job. Nine employees kept mirrored
+front/back order on a partial second sheet. Directory duplex and checklist
+front-only jobs remained separate. Mismatched detail, superseded jobs and
+synchronous afterprint passed. Inspected six generated synthetic A4 pages.
+Browser sheets refresh employee details in groups of six. This adds requests
+for large sheets. Use server exports for large batches. Printer registration
+and OS print dialog behavior still need physical testing.
+
+## OMEGA-021 · Clear stale staff sessions and support retry during temporary outages
+
+tests/omega-session.js passed six synthetic workflows in each of Chromium,
+Firefox and WebKit. Covered duplicate and malformed sign-in, interrupted
+sign-out, cross-tab revocation and account replacement, startup retry, expired
+protected requests and Back, role denials and blocked storage. Existing
+account-wide logout remains in force. Google OAuth was not exercised.
+
+## OMEGA-023 · Require a complete public offline bundle before worker activation
+
+The old worker could activate with a missing stylesheet and saved HTML marked
+private. Worker v32 requires all five public essentials, skips private and
+redirected responses, limits cache keys and awaits writes. Only the dedicated
+offline retry page can be stored as HTML. tests/omega4-worker.js passed in
+Chromium from v26 once and v31 twice (set OMEGA_WORKER_FROM=31). Confirmed
+both icons, offline CSS, private API denial, excluded pages and reconnection.
+npm run test:phase9 passed 26 checks. No change to the official artwork.
+
+## OMEGA-024 · Use the staff session for recent employee portraits on the dashboard
+
+The new assertion in tests/omega-directory.js failed before the change.
+On JSON and PostgreSQL 17.12 a synthetic viewer subsequently received a
+recent employee portrait without a query credential. Image fetch succeeded
+with the staff session and returned 401 without it. Chromium dashboard
+drill-down and the pending queue passed on both stores. Existing public card
+verification and issued QR URLs were left unchanged.
+
+## OMEGA-025 · Dashboard recovery and responsive checks
+
+Recovered seven commits through 9e7ad06. Rechecked build, lint, inbox,
+documents, browser print, session, icons, worker and directory before edits.
+On the old dashboard, a synthetic 503 left a 0% gauge and loading messages.
+Five records opened a directory with three. Both reproduced in Chromium.
+
+- Run tests/omega-dashboard.js through scripts/safe_test_runner.js with
+  Playwright and CHROME_PATH. Covered 503, aborted network, incomplete data,
+  late response, retry, empty dataset, six breakdown controls, history,
+  matching directory totals, filter reset and pending inbox. Tested controls
+  and overflow in both orientations at 320, 360, 375, 390, 412, 430, 768,
+  820, 1024, 1280, 1366, 1440, 1920 and 2560 CSS pixels.
+- Chromium 156.0.8078.79. tests/omega4-layout.js measured 23 page or theme
+  states at those widths plus the existing 480px case. All 345 measurements
+  were clear of detected overflow, broken images and page or console errors.
+  Ten selected axe rules at 1440px had no violations. omega-home passed
+  15 widths and three automated accessibility scans. This is partial coverage.
+- omega-directory passed on JSON and a new loopback PostgreSQL 17.12 fixture
+  with the browser enabled. omega4-interactions, omega-session, omega-inbox,
+  omega4-workflows, omega-browser-print and omega4-record-print passed.
+  omega4-print passed twice with matching card geometry using separate
+  OMEGA_PRINT_FILE paths and the first as OMEGA_PRINT_REFERENCE on the second.
+  Set OMEGA_BROWSER=1 only for opt-in tests such as omega-directory. Named
+  browser harnesses take chromium or the default.
+- All 43 standard commands passed across the run and focused reruns. Three
+  obsolete source checks initially failed. Phase 3 now checks one actual
+  overview request and no summary fetch (52 passed), phase 4 checks selection
+  by ID, slug fallback and conflicting ID exclusion (34 passed), and the
+  pagination and pool test checks a deferred versioned bundle (32 passed).
+  Phase 11 initially clicked before the template handler was ready. The
+  button now waits for binding and the CDP helper waits for loaded data.
+  Phase 11 passed on retry and again after the fix (73). Phase 8 passed 28.
+  Build, lint and the refreshed 686-control inventory check passed.
+
+## OMEGA-026 · Role actions and pending review
+
+tests/omega-actions.js passed in Chromium with isolated JSON and a fresh
+PostgreSQL 17.12 database. One of five records was reviewable. Archived,
+conflicting and pending verification rows were excluded without losing
+them from total records. Checked dashboard, inbox and directory controls
+for each of the five roles. The operator downloaded an active fixture PNG
+and the same shortcut refused a new download after suspension. Build,
+lint, security, phases 3 and 8, omega-status, omega-dashboard, omega-directory,
+omega-inbox and omega-browser-print also passed on the local test store.
+
+## OMEGA-027 · Employee preview and CSV
+
+Run tests/omega-reports.js with Playwright and CHROME_PATH using the safe
+runner, or with a new empty loopback test database per the isolation rules.
+JSON and PostgreSQL 17.12 passed with 103 synthetic records across two pages.
+Verified 401/403, malformed and repeated filters, scoped status and department,
+mobile and category masking, private responses, neutralized spreadsheet cells,
+quoted values, audit count, empty 204, 503 recovery, all rows on first use,
+a record changed after preview and no unfiltered employee selector request.
+The original browser workflow also checked CSV filenames and exact bytes.
+Build, lint, main suite, security, audit, print, phases 2–11 and 27 remaining
+root verification scripts passed in a single 43-command run. The inventory
+check now counts 688 static controls. No schema changes.
+
+After final wording and export control changes, repeated build, lint,
+reports on both stores, CSV workflows, dashboard, all five roles, keyboard
+interactions, 200% and 400% zoom, record PDF and session tests. All passed.
+The 345-case sweep again had no measured overflows, broken images, captured
+errors or violations of the ten selected rules at the sampled desktop width.
+
+## OMEGA-028 · Directory recovery
+
+tests/omega-directory-recovery.js passed in Chromium on 28 synthetic employees.
+Checked pending, pending verification and rejected labels on both layouts,
+a 503 on page two, view changes during failure, preserved selection and
+off-page count, transport failure, malformed data, 400 validation, retry,
+out-of-order response bodies, stale cached status, empty search and reload.
+tests/omega-directory.js passed on isolated JSON and PostgreSQL with browser
+checks. Build, lint, phase 3, phase 8, pagination/pool, bulk actions,
+interactions, dashboard, role actions, inbox, session and browser print passed.
+Static inventory now has 689 controls.
+
+## OMEGA-029 · Directory write confirmation
+
+tests/omega-directory-writes.js passed using isolated JSON and PostgreSQL
+17.12. Simulated a delayed 503 with a duplicate submission, then verified
+the successful retry from the employee API. Cancelled bulk status and
+single delete operations sent no request. A concurrent removal yielded a
+partial confirmation. Only the unconfirmed selection remained. An unrelated
+ID in a deletion acknowledgement did not produce success. After a real
+fixture deletion with a lost response, a fresh read showed an empty directory
+and no second delete request. The bulk action regression had previously
+matched an unrelated directory animation class when checking candidate
+deletion. It now checks candidate confirmation and the scoped request.
+The complete 43-command standard regression run passed again after these
+changes, including phase 11 (73 checks). Inventory verification passed.
+
+## OMEGA-030 · Shared employee lists
+
+tests/omega-selectors.js used 501 synthetic employees. Verified a second-page
+503, explicit search retry, last-record lookup, viewer profile routing,
+a duplicated ID across pages, unavailable card controls, safe navigation
+away, delayed replies after replacement, removals and a valid empty list.
+The initial navigation assertion ran before the hash transition. Waiting
+for dashboard readiness resolved that timing issue. Passed build, lint,
+phases 3, 4, 6, 8, 11, pool/pagination and card approval checks. Browser
+print, CSV workflows, directory writes and recovery, five-role actions,
+interactions and record printing passed. Inventory now has 690 controls.
+
+## OMEGA-031 · Employee record and card output
+
+Before the fix a synthetic 503 left the previous employee visible in both
+views. Chromium invoked print for that old record and created a PNG with
+the new ID for the old card. With the repair, tests/omega-preview.js
+observed no print, image or preview PDF request on failure. It covers
+different IDs in responses, successful retries, delayed records, removed
+photos and signatures, switching during PNG capture, normal image naming
+and clearing the selection with search. Print and download interception
+kept output in memory. Both views passed.
+
+The one-page PDF text check, two matching card print runs, browser print,
+selectors, session, five-role actions, directory writes and profile checks
+passed. The layout run recorded 345 cases with no reported errors, overflow,
+broken images or reported axe issues. All 43 standard commands passed.
+Repeated build, lint, preview checks and phase 4 (34 passed) after the
+last PDF guard and retry styling. Inventory verified with 692 controls.
+No production data or physical printer used.
+
+## OMEGA-032 · Staff editor and uploads
+
+Opening an unavailable employee after a pending applicant retained the old
+ID and Reject & Delete action. A delayed scan also replaced the next name.
+Chromium now clears the previous ID, actions and photo on failure and
+ignores mismatched and late data. tests/omega-editor.js passed retries,
+late confirmations, invalid approvals, duplicate submissions, navigation
+during a write, missing edit IDs, interrupted signature reads, late scan
+data and delayed background removal after a real crop. Scan and background
+responses were simulated. No provider received an image.
+
+All 43 standard commands passed. Registration, inbox, selection, preview,
+role actions, session, directory writes, record PDF, navigation, interactions
+and workflows passed. The 345-case layout run reported no overflow, broken
+images, errors or recorded axe findings. Inventory verified with 693 controls.
+These checks cover browser state. A separate two-reviewer probe confirmed
+that an approval followed by a stale pending deletion still returned 200 on
+both JSON and PostgreSQL. See OMEGA-033 before rollout.
+
+## OMEGA-033 · Competing registration decisions
+
+On both disposable JSON and PostgreSQL fixtures, rejection of an already
+approved registration returned 200 before repair. It now returns 412 and
+leaves the approved record intact. tests/omega-edit-conflicts.js passed
+missing and mismatched conditions, role denial, two simultaneous saves,
+approval versus rejection, fresh approval and confirmed deletion. Each
+race produced one winner. With OMEGA_BROWSER=1 both stores passed the
+stale rejection and edit flow, draft preservation, reload, successful
+save and approval through native validation. The first empty PostgreSQL
+fixture lacked required department and designation options. Both setups
+now add the same synthetic catalog through the classifications API.
+
+All 43 standard commands passed along with editor, profile, status,
+preview, session, directory writes, inbox, selectors, actions, documents,
+registration and inventory checks. Database runs used empty loopback
+fixtures. No schema or live data changes.
+
+## OMEGA-034 · Profile actions and explicit card targets
+
+Before repair an unavailable profile still displayed the previous name and
+Revoke Card action. tests/omega-profile-dialog.js now passes failures,
+mismatched responses, retry, late arrivals, dismissal, opening the correct
+editor, old card filters and an unavailable target. No write occurred.
+Document replacement and review including stale Chromium refresh
+(OMEGA_DOC_BROWSER=1) passed on both stores. The PostgreSQL uncertain
+commit fixture retained its bytes.
+
+All 43 standard commands, profile dialog, selectors, editor, conflicts,
+inbox, five-role actions, directory writes, preview, record and browser
+printing, workflows, navigation, inventory and 345 layout cases passed.
+OMEGA_BROWSER=1 selects the optional browser in some tests but is not a
+valid engine name for omega4-interactions. Its corrected Chromium run
+passed. A separate deleted-employee probe for OMEGA-035 returned 200 and
+application/pdf on both stores when the browser supplied an old copy.
+
+## OMEGA-035 · Single-card employee identity
+
+tests/omega-card-export.js reproduced a PDF for a previously deleted row on
+both JSON and PostgreSQL. Both stores now return 404 and reject mismatched,
+missing, pending, suspended, archived and unauthorized requests. PDF text
+contained the stored name instead of the old client copy. Browser selection
+changes cancelled a delayed PDF. A fresh download sent an ID and succeeded.
+All 16 in-memory QR and barcode checks in omega4-scan passed after installing
+the missing optional zxing-cpp 3.2.2 decoder outside the repository.
+
+The standard run passed 42 of 43 commands on the first attempt. The portrait
+upload success message timed out once. Three isolated portrait reruns each
+passed 25 checks without code changes. Preview, profile dialog, editor,
+role actions, record PDF, browser sheets, print geometry, workflows and
+inventory passed. Physical output remains unverified.
+
+## OMEGA-036 · Browser PNG archive
+
+The old browser download produced one ZIP when the second selected record
+returned 503. In tests/omega-card-zip.js the repaired flow produces none
+on that failure, wrong ID, suspension after preview, image rendering failure
+or selection change. A real Chromium duplex capture produced exactly two
+decodable PNG files for one selected employee. JSZip read the intercepted
+in-memory Blob directly after the initial harness failed to fetch a blob
+URL. The temporary capture node was removed and its object URL revoked.
+Build, lint, phases 4, 6 and 8, actions, profile dialog, preview, server
+PDF, browser print, print geometry, record printing, interactions and
+inventory passed. This checkpoint covers the local browser ZIP action.
+
+## OMEGA-037 · Browser card output
+
+A Viewer saw five card output controls before repair. On Chromium the
+Viewer and HR roles now see none in ID Cards and cannot invoke browser
+card output from those handlers. ID Card Operator sees six. Test
+omega-card-permissions passed current print and PNG, a changed name,
+reload, suspension after preview, pending or suspended selection and
+mixed-status sheet cancellation. All 43 standard commands passed including
+portrait upload. Thirteen additional checks passed for preview, profile
+dialog, checklist ZIP, browser print, record PDF, independent scans,
+print geometry, selectors, role actions, interactions, editor, conflicts
+and single-card PDF. Inventory verified. Directory ZIP remains separate
+at this checkpoint. Its second-record failure produced one partial ZIP.
+
+## OMEGA-038 · Directory card ZIP
+
+Directory download still produced a partial archive on the second record
+failure. Both sources now run the same capture checks in omega-card-zip.
+Failed lookups, a wrong ID, suspension, failed rendering, a changed selection
+and navigation away cancelled output. Both duplex captures preserved their
+original archive names and contained exactly two decodable PNGs. The
+directory run used the real checkbox, side selector and download button.
+Build, lint, inventory, phases 3, 4, 6, 8, directory recovery and writes,
+role actions, card permissions, preview and browser print passed.
+The next designer probe found three output actions without a role guard.

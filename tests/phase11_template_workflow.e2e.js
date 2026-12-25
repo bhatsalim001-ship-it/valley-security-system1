@@ -56,7 +56,7 @@ async function run({ check }) {
       password: server.passes.admin,
       hashView: 'templates'
     });
-    await page.waitForSelector('#btn-uice-new-template', { visible: true, timeoutMs: 10000 });
+    await page.waitForSelector('#btn-uice-new-template:enabled', { visible: true, timeoutMs: 10000 });
 
     // Step 1: Create new template via non-blocking ui_prompt modal
     const tplName = 'Phase 11 Custom Shield';

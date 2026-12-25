@@ -82,13 +82,15 @@ test('Optimistic row deletion animation class .row-optimistic-deleted exists', (
 
 // 3. Frontend UI Elements Verification
 console.log('\n--- 3. UI Buttons & Badges (`public/index.html`) ---');
-test('Directory bulk banner has Accept Selected button', () => {
+test('Directory bulk banner has Activate selected button', () => {
     assert(indexHtml.includes('id="btn-bulk-approve"'), 'Missing #btn-bulk-approve in bulk banner');
+    assert(/id="btn-bulk-approve"[^>]*>[\s\S]*?Activate selected\s*<\/button>/.test(indexHtml), 'Label should match the status change');
     assert(indexHtml.includes("bulkUpdateEmployeeStatus('Active')"), 'Missing onclick handler for #btn-bulk-approve');
 });
 
-test('Directory bulk banner has Reject Selected button', () => {
+test('Directory bulk banner has Suspend selected button', () => {
     assert(indexHtml.includes('id="btn-bulk-reject"'), 'Missing #btn-bulk-reject in bulk banner');
+    assert(/id="btn-bulk-reject"[^>]*>[\s\S]*?Suspend selected\s*<\/button>/.test(indexHtml), 'Label should match the status change');
     assert(indexHtml.includes("bulkUpdateEmployeeStatus('Suspended')"), 'Missing onclick handler for #btn-bulk-reject');
 });
 
@@ -108,24 +110,27 @@ test('Deployment candidate modal has live Rejected badge', () => {
 
 // 4. Frontend Application Logic Verification
 console.log('\n--- 4. Client-side Handlers & Optimistic UI (`public/app.js`) ---');
-test('bulkDeleteEmployees() handles selection and optimistic removal', () => {
+test('bulkDeleteEmployees() calls the deletion endpoint', () => {
     assert(appJs.includes('async function bulkDeleteEmployees()'), 'Missing bulkDeleteEmployees function');
     assert(appJs.includes('/api/employees/bulk-delete'), 'bulkDeleteEmployees does not call endpoint');
 });
 
-test('bulkUpdateEmployeeStatus() updates state optimistically without reloading', () => {
+test('bulkUpdateEmployeeStatus() uses the status endpoint', () => {
     assert(appJs.includes('async function bulkUpdateEmployeeStatus(targetStatus)'), 'Missing bulkUpdateEmployeeStatus function');
     assert(appJs.includes('/api/employees/bulk-status'), 'bulkUpdateEmployeeStatus does not call endpoint');
 });
 
-test('quickUpdateCandidateStatus() provides 0ms instant DOM sync', () => {
-    assert(appJs.includes('async function quickUpdateCandidateStatus(empId, targetStatus)'), 'Missing quickUpdateCandidateStatus');
-    assert(appJs.includes('cand-status-pill'), 'quickUpdateCandidateStatus must update status pill instantly');
+test('Candidate updates use confirmed writes and refresh the current project', () => {
+    const submit = appJs.slice(appJs.indexOf('async function submitCandidateChange'), appJs.indexOf('async function quickUpdateCandidateStatus'));
+    assert(submit.includes('!response.ok') && submit.includes('await openProjectCandidatesModal(projectId)'), 'Missing confirmed project refresh');
+    const update = appJs.slice(appJs.indexOf('async function quickUpdateCandidateStatus'), appJs.indexOf('async function quickDeleteCandidate'));
+    assert(update.includes('await submitCandidateChange') && update.includes("'PUT'"), 'Missing candidate status update');
 });
 
-test('quickDeleteCandidate() provides 80ms optimistic row deletion', () => {
-    assert(appJs.includes('async function quickDeleteCandidate(empId)'), 'Missing quickDeleteCandidate');
-    assert(appJs.includes('row-optimistic-deleted'), 'quickDeleteCandidate must use row-optimistic-deleted');
+test('Candidate deletion waits for confirmation and submits only the chosen ID', () => {
+    const remove = appJs.slice(appJs.indexOf('async function quickDeleteCandidate'),appJs.indexOf('async function bulkApproveCurrentProject'));
+    assert(remove.includes('!await vsaConfirm') && remove.includes('await submitCandidateChange'), 'Missing candidate deletion confirmation');
+    assert(remove.includes("encodeURIComponent(empId),'DELETE'"), 'Missing scoped delete request');
 });
 
 test('bulkRejectCurrentProject() and bulkDeleteCurrentProjectCandidates() implemented', () => {

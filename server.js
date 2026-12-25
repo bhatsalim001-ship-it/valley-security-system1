@@ -26,6 +26,8 @@ const pdfGenerator = require('./services/pdfGenerator');
 const bulkJobs = require('./services/bulkJobs');
 const documentStorage = require('./services/documentStorage');
 const analyticsLib = require('./lib/analytics');
+const employeeReports = require('./lib/employeeReports');
+const { serializeLocalWrite } = require('./lib/localWrites');
 const { BoundedLruCache } = require('./lib/cache');
 
 // Load environment variables from .env file (skip production DATABASE_URL in test isolation mode)
@@ -1431,6 +1433,7 @@ async function protectHtmlPages(req, res, next) {
     return next();
   }
 
+  if (req.path === '/favicon.ico' || req.path === '/icon-512.png') return next();
   const publicPages = [
     '/login.html', '/register.html', '/upload-photo.html', '/verification.html', '/offline.html',
     '/firm-config.js', '/portrait-studio.js', '/styles.css', '/accessibility.css', '/developer.jpg', '/favicon.png',
@@ -1508,6 +1511,9 @@ app.use(express.static(path.join(__dirname, 'public'), {
     } else if (basename === 'manifest.json') {
       res.setHeader('Content-Type', 'application/manifest+json; charset=UTF-8');
       res.setHeader('Cache-Control', 'public, max-age=3600');
+    } else if (basename === 'offline.html' && res.req.originalUrl === '/offline.html') {
+      // The only HTML in Cache Storage is the standalone, identity-free retry page.
+      res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
     } else if (ext === '.html') {
       res.setHeader('Cache-Control', 'private, no-store');
     } else if (['.woff2', '.woff', '.ttf', '.eot'].includes(ext) || filePath.includes(path.sep + 'fonts' + path.sep) || filePath.includes(path.sep + 'lib' + path.sep)) {
@@ -3321,6 +3327,38 @@ app.get('/api/analytics/overview', authenticateToken, security.requirePermission
   }
 });
 
+// Preview is bounded and masked. An export always rechecks the staff session and reads a new snapshot.
+function staffReport(download) {
+  return async (req, res) => {
+    const filters = employeeReports.parseReportQuery(req.originalUrl, download);
+    if (!filters) return res.status(400).json({ error: 'Invalid report filters.' });
+    try {
+      const ctx = { usePostgres, pool, readLocalDb: readLocalDbSnapshot };
+      const sensitive = security.hasPermission(req.user.canonicalRole, 'employees:read_sensitive');
+      const report = await employeeReports.employeeReport(ctx, filters, download, sensitive);
+      if (!report) return res.status(409).json({ error: 'Results changed. Compile the report again.' });
+      if (!download) return res.json(report);
+      if (!report.total) return res.status(204).end();
+      const csv = employeeReports.reportCsv(report);
+      const audit = () => security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb, strictAudit: true }, {
+        actorEmail: req.user.email, actorRole: req.user.canonicalRole,
+        action: 'EMPLOYEE_REPORT_EXPORTED', targetType: 'employee_report', targetId: filters.type,
+        metadata: { rowCount: report.total, filtered: Boolean(filters.department) }, req
+      });
+      if (usePostgres) await audit();
+      else await serializeLocalWrite(audit);
+      const date = new Date().toISOString().slice(0, 10);
+      res.attachment(`VSA_Operational_Report_${date}.csv`);
+      return res.type('text/csv').send(csv);
+    } catch (err) {
+      console.error('Employee report failed:', diagnostic(err));
+      return res.status(503).json({ error: 'Report temporarily unavailable.' });
+    }
+  };
+}
+app.get('/api/reports/employees', authenticateToken, security.requirePermission('employees:read'), staffReport(false));
+app.get('/api/reports/employees/export', authenticateToken, security.requirePermission('employees:export'), staffReport(true));
+
 // 2B-2. Complete Employee Relational Profile (overview, addresses, assignments, status history, renewals, duplicates, audits, private documents)
 app.get('/api/employees/:id/profile', authenticateToken, security.requirePermission('employees:read'), async (req, res) => {
   try {
@@ -3450,24 +3488,10 @@ app.post(
         expiresAt: parsed.expiresAt,
         notes: parsed.notes,
         initialStatus: parsed.initialStatus,
+        expectedDocUid: parsed.expectedDocUid,
+        req,
         actorEmail: req.user?.email || 'system',
         actorRole: req.user?.canonicalRole || 'ADMIN'
-      });
-
-      await security.recordAuditLog(ctx, {
-        actorEmail: req.user?.email || 'system',
-        actorRole: req.user?.canonicalRole || 'ADMIN',
-        action: 'DOCUMENT_UPLOADED',
-        targetType: 'employee_document',
-        targetId: created.docUid,
-        details: `Uploaded '${created.categoryCode}' v${created.versionNumber} for ${empId} (${created.detectedFormat}, ${created.byteSize} bytes).`,
-        metadata: {
-          employeeId: empId,
-          categoryCode: created.categoryCode,
-          versionNumber: created.versionNumber,
-          sha256: created.sha256Checksum
-        },
-        req
       });
 
       const signed = buildSignedDocumentUrl(created, 120, 'inline');
@@ -3480,7 +3504,7 @@ app.post(
     } catch (err) {
       const status = err.statusCode || 500;
       if (status >= 500) console.error('Error uploading employee document:', diagnostic(err));
-      return res.status(status).json({ error: err.message || 'Failed to upload document.', code: err.code || undefined });
+      return res.status(status).json(status >= 500 ? { error: 'Failed to upload document.' } : { error: err.message, code: err.code });
     }
   }
 );
@@ -3493,6 +3517,9 @@ app.post('/api/employees/:id/documents/:categoryCode/status', authenticateToken,
     const ctx = { usePostgres, pool, readLocalDb, writeLocalDb };
 
     const updated = await documentStorage.setCategoryDocumentStatus(ctx, empId, categoryCode, {
+      req,
+      expectedStatus: body.expectedStatus,
+      expectedDocUid: body.expectedDocUid,
       status: body.status,
       rejectionReason: body.rejectionReason,
       notes: body.notes,
@@ -3504,19 +3531,11 @@ app.post('/api/employees/:id/documents/:categoryCode/status', authenticateToken,
       return res.status(404).json({ error: 'Employee not found.' });
     }
 
-    await security.recordAuditLog(ctx, {
-      actorEmail: req.user?.email || 'system',
-      actorRole: req.user?.canonicalRole || 'ADMIN',
-      action: 'DOCUMENT_STATUS_UPDATED',
-      targetType: 'employee_document',
-      targetId: updated.docUid,
-      details: `Set ${empId} '${categoryCode}' v${updated.versionNumber} status to ${updated.status}.`,
-      req
-    });
-
     return res.json({ success: true, document: toPublicDocumentDto(updated) });
   } catch (err) {
-    return res.status(err.statusCode || 500).json({ error: err.message || 'Failed to update category document status.' });
+    const status = err.statusCode || 500;
+    if (status >= 500) console.error('Document review failed:', diagnostic(err));
+    return res.status(status).json({ error: status >= 500 ? 'Failed to update category document status.' : err.message });
   }
 });
 
@@ -3526,6 +3545,9 @@ async function handleDocumentStatusUpdate(req, res) {
     const body = req.body || {};
     const ctx = { usePostgres, pool, readLocalDb, writeLocalDb };
     const updated = await documentStorage.updateDocumentStatus(ctx, docUid, {
+      req,
+      expectedStatus: body.expectedStatus,
+      actorRole: req.user?.canonicalRole || 'ADMIN',
       status: body.status,
       rejectionReason: body.rejectionReason,
       notes: body.notes,
@@ -3536,19 +3558,11 @@ async function handleDocumentStatusUpdate(req, res) {
       return res.status(404).json({ error: 'Document not found.' });
     }
 
-    await security.recordAuditLog(ctx, {
-      actorEmail: req.user?.email || 'system',
-      actorRole: req.user?.canonicalRole || 'ADMIN',
-      action: 'DOCUMENT_STATUS_UPDATED',
-      targetType: 'employee_document',
-      targetId: updated.docUid,
-      details: `Updated document ${docUid} (${updated.categoryCode} v${updated.versionNumber}) status to ${updated.status}.`,
-      req
-    });
-
     return res.json({ success: true, document: toPublicDocumentDto(updated) });
   } catch (err) {
-    return res.status(err.statusCode || 500).json({ error: err.message || 'Failed to update document verification status.' });
+    const status = err.statusCode || 500;
+    if (status >= 500) console.error('Document review failed:', diagnostic(err));
+    return res.status(status).json({ error: status >= 500 ? 'Failed to update document verification status.' : err.message });
   }
 }
 
@@ -3823,6 +3837,29 @@ app.post('/api/employees/duplicates/:flagId/resolve', authenticateToken, securit
 });
 
 // 3. Employee GET Details (Public for QR Code Verification with security token check)
+// Compare the persisted row, before display masking, status normalization or media URL decoration.
+// Some changes do not touch updatedAt, including changes made by older clients.
+function employeeEditTag(employee, role) {
+  const digest = crypto.createHash('sha256').update(JSON.stringify([role, employee])).digest('hex');
+  return '"employee-' + digest + '"';
+}
+
+function checkEmployeeVersion(req, employee) {
+  const tag = req.get('If-Match');
+  const review = Object.hasOwn(req.query, 'pendingOnly');
+  if (review && (req.query.pendingOnly !== 'true' || (req.method === 'PUT' && req.body.status !== 'Active'))) {
+    return {status:400, error:'Invalid pending registration decision.'};
+  }
+  if (review && !tag) return {status:428, error:'Reload the pending registration before reviewing it.'};
+  if (tag !== undefined && tag !== employeeEditTag(employee, req.user.canonicalRole)) {
+    return {status:412, error:'Another change was saved. Reload the employee and review it again.'};
+  }
+  if (review && !employeesLib.isPendingReview(employee)) {
+    return {status:409, error:'This employee is no longer pending review.'};
+  }
+  return null;
+}
+
 app.get('/api/employees/:id', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   const empId = req.params.id;
@@ -3901,6 +3938,9 @@ app.get('/api/employees/:id', async (req, res) => {
         status:'Active', canonicalStatus:'ACTIVE', photo, documents:{photo}});
     }
     const maskedOrFull = security.maskEmployeeRecord(responseData, req.user.canonicalRole, { includeFullSensitive: true });
+    if (security.hasPermission(req.user.canonicalRole, ['employees:update', 'cards:generate'])) {
+      res.setHeader('ETag', employeeEditTag(empData, req.user.canonicalRole));
+    }
     return res.json(maskedOrFull);
   } catch (e) {
     console.error('Employee retrieval failed:', diagnostic(e));
@@ -4185,6 +4225,11 @@ app.get('/api/employees', authenticateToken, security.requirePermission('employe
           name: emp.name || emp.fullName,
           fullName: emp.fullName || emp.name,
           fatherName: emp.fatherName,
+          ...(req.query.inbox === 'true' && security.hasPermission(req.user.canonicalRole, 'employees:status') &&
+            ['Pending','Rejected'].includes(emp.status) ? {
+              dob: emp.dob || '',
+              ...(emp.status === 'Rejected' ? { rejectionReason: emp.rejectionReason, rejectionDate: emp.rejectionDate } : {})
+            } : {}),
           mobile: security.maskLast4(emp.mobile || '', 'XXXXXX'),
           department: emp.department,
           designation: emp.designation,
@@ -5012,6 +5057,9 @@ app.put('/api/employees/:id', authenticateToken, security.requirePermission('emp
       return res.status(403).json({ success: false, error: 'Forbidden: Role lacks employees:status permission.' });
     }
 
+    const conflict = checkEmployeeVersion(req, existingEmp);
+    if (conflict) return res.status(conflict.status).json({error:conflict.error});
+
     // Preserve server-managed token & creation timestamp on profile edits, and deep-merge documents safely
     delete updateData.secureToken;
     const mergedEmp = employeesLib.normalizeEmployeePayload(updateData, existingEmp);
@@ -5119,19 +5167,31 @@ app.post('/api/employees/:id/archive', authenticateToken, security.requirePermis
 app.delete('/api/employees/:id', authenticateToken, security.requirePermission('employees:delete'), async (req, res) => {
   const empId = req.params.id;
   try {
+    const missing = {status:404, error:'Employee not found.'};
     if (usePostgres && pool) {
-      // The photo FK cascades in migration 001. A single statement is atomic.
-      const removed = await pool.query('DELETE FROM employees WHERE id = $1', [empId]);
-      if (!removed.rowCount) return res.status(404).json({error:'Employee not found.'});
+      const { rows } = await pool.query('SELECT data FROM employees WHERE id=$1', [empId]);
+      if (!rows.length) return res.status(404).json({error:missing.error});
+      const previous = rows[0].data;
+      const conflict = checkEmployeeVersion(req, previous);
+      if (conflict) return res.status(conflict.status).json({error:conflict.error});
+      // A concurrent update between the read and DELETE must also cancel removal.
+      const removed = await pool.query('DELETE FROM employees WHERE id=$1 AND data=$2::jsonb', [empId, previous]);
+      if (!removed.rowCount) return res.status(412).json({error:'Employee changed. Refresh before deleting.'});
     } else {
-      const db = readLocalDb();
-      const idx = db.employees.findIndex(e => e.id === empId);
-      if (idx < 0) return res.status(404).json({error:'Employee not found.'});
-      const photosDb = readPhotosDb();
-      delete photosDb[empId];
-      db.employees.splice(idx, 1);
-      writeLocalDb(db);
-      writePhotosDb(photosDb);
+      const conflict = await serializeLocalWrite(() => {
+        const db = readLocalDb();
+        const idx = db.employees.findIndex(e => e.id === empId);
+        if (idx < 0) return missing;
+        const problem = checkEmployeeVersion(req, db.employees[idx]);
+        if (problem) return problem;
+        const photosDb = readPhotosDb();
+        delete photosDb[empId];
+        db.employees.splice(idx, 1);
+        writeLocalDb(db);
+        writePhotosDb(photosDb);
+        return null;
+      });
+      if (conflict) return res.status(conflict.status).json({error:conflict.error});
     }
     invalidateEmployeeMediaCache(empId);
     await security.recordAuditLog({ usePostgres, pool, readLocalDb, writeLocalDb }, {
@@ -5143,7 +5203,7 @@ app.delete('/api/employees/:id', authenticateToken, security.requirePermission('
       details: `Deleted employee record ${empId}.`,
       req
     });
-    return res.json({ success: true, message: 'Employee deleted successfully.' });
+    return res.json({ success: true, employeeId: empId, message: 'Employee deleted successfully.' });
   } catch (e) {
     return res.status(500).json({ error: 'Failed to delete employee.' });
   }
@@ -5167,21 +5227,25 @@ app.post('/api/employees/bulk-delete', authenticateToken, security.requirePermis
   try {
     const scoped = Object.hasOwn(req.body,'rejectedProjectId');
     const project = req.body.rejectedProjectId;
+    const rejectedOnly = Object.hasOwn(req.body, 'rejectedOnly');
+    if (rejectedOnly && (req.body.rejectedOnly !== true || scoped || employeeIds.length !== 1)) {
+      return res.status(400).json({error:'Select one rejected application.'});
+    }
     if (scoped && (typeof project !== 'string' || !project.trim() || project.length > 128)) {
       return res.status(400).json({error:'Invalid deployment.'});
     }
     let removedIds;
     if (usePostgres && pool) {
-      const result = await pool.query(scoped
-        ? `DELETE FROM employees WHERE id = ANY($1::text[]) AND data->>'deployment_project_id'=$2
+      const result = await pool.query(scoped || rejectedOnly
+        ? `DELETE FROM employees WHERE id = ANY($1::text[]) AND ($2::text IS NULL OR data->>'deployment_project_id'=$2)
             AND data->>'status'='Rejected' AND canonical_status='REJECTED' RETURNING id`
         : 'DELETE FROM employees WHERE id = ANY($1::text[]) RETURNING id',
-        scoped ? [employeeIds, project] : [employeeIds]);
+        scoped || rejectedOnly ? [employeeIds, project || null] : [employeeIds]);
       removedIds = result.rows.map(e=>e.id);
     } else {
       const db = readLocalDb();
-      removedIds = db.employees.filter(e => employeeIds.includes(e.id) && (!scoped ||
-        (e.deployment_project_id === project && e.status === 'Rejected' && (!e.canonicalStatus || e.canonicalStatus === 'REJECTED')))).map(e=>e.id);
+      removedIds = db.employees.filter(e => employeeIds.includes(e.id) && ((!scoped && !rejectedOnly) ||
+        ((!scoped || e.deployment_project_id === project) && e.status === 'Rejected' && (!e.canonicalStatus || e.canonicalStatus === 'REJECTED')))).map(e=>e.id);
       if (removedIds.length) {
         const photosDb = readPhotosDb();
         removedIds.forEach(id => {delete photosDb[id];});
@@ -5203,7 +5267,7 @@ app.post('/api/employees/bulk-delete', authenticateToken, security.requirePermis
       metadata: { count: deletedCount, employeeIds: removedIds.slice(0, 50) },
       req
     });
-    return res.json({ success: true, count: deletedCount, message: `Successfully deleted ${deletedCount} employee(s).` });
+    return res.json({ success: true, count: deletedCount, employeeIds: removedIds, message: `Successfully deleted ${deletedCount} employee(s).` });
   } catch (e) {
     console.error('Error in bulk delete:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to bulk delete employees.' });
@@ -5235,12 +5299,31 @@ app.post('/api/employees/bulk-status', authenticateToken, security.requirePermis
     if (scoped && (typeof project!=='string' || !project.trim() || project.length>128 || targetStatus!=='Rejected')) {
       return res.status(400).json({error:'Invalid project update.'});
     }
-    const { ids } = await changeEmployeeStatus({ usePostgres, pool, readLocalDb, writeLocalDb }, {
-      employeeIds, status, projectId: scoped ? project : null, req
+    const { pendingOnly, pendingDepartment, rejectionReason } = req.body;
+    if (Object.hasOwn(req.body, 'pendingOnly') || pendingDepartment !== undefined || rejectionReason !== undefined) {
+      if (pendingOnly !== true || scoped || !['Active', 'Rejected'].includes(targetStatus) ||
+          (pendingDepartment !== undefined && (typeof pendingDepartment !== 'string' ||
+            !pendingDepartment.trim() || pendingDepartment.length > 512)) ||
+          (targetStatus === 'Rejected'
+            ? typeof rejectionReason !== 'string' || !rejectionReason.trim() || rejectionReason.length > 500
+            : rejectionReason !== undefined)) {
+        return res.status(400).json({ error: 'Invalid onboarding decision or department.' });
+      }
+    }
+    const { ids, notices } = await changeEmployeeStatus({ usePostgres, pool, readLocalDb, writeLocalDb }, {
+      employeeIds, status, projectId: scoped ? project : null, req, pendingOnly, pendingDepartment,
+      rejectionReason: rejectionReason?.trim()
     });
+    for (const args of notices) {
+      sendAdminTelegramAlert(...args).catch(() => console.warn('Onboarding alert delivery failed'));
+      sendAdminWhatsAppAlert(...args).catch(() => console.warn('Onboarding alert delivery failed'));
+    }
     const updatedCount = ids.length;
-    return res.json({ success: true, count: updatedCount, status: targetStatus, canonicalStatus, message: `Successfully set ${updatedCount} employee(s) to ${targetStatus}.` });
+    return res.json({ success: true, count: updatedCount, employeeIds: ids, status: targetStatus, canonicalStatus, message: `Successfully set ${updatedCount} employee(s) to ${targetStatus}.` });
   } catch (e) {
+    if (e.code === 'STALE_INBOX') {
+      return res.status(409).json({ error: 'The pending selection changed. Review the refreshed inbox.' });
+    }
     console.error('Error in bulk status update:', diagnostic(e));
     return res.status(500).json({ error: 'Failed to bulk update status.' });
   }
@@ -5677,12 +5760,14 @@ app.post('/api/cards/export-pdf', authenticateToken, security.requirePermission(
       return res.status(400).json({ error: 'Request body must be a JSON object.' });
     }
     const body = req.body;
-    const empId = body.employeeId || body.employee?.id || '';
-    if (body.employee !== undefined && body.employee !== null && !isPlainObject(body.employee)) {
+    if (body.employee != null && !isPlainObject(body.employee)) {
       return res.status(400).json({ error: 'employee payload must be a JSON object.' });
     }
-    if (!empId && !body.employee) {
-      return res.status(400).json({ error: 'employeeId or employee payload is required.' });
+    // Older clients send an employee object. Use it only as an ID reference.
+    const empId = body.employeeId ?? body.employee?.id;
+    if (typeof empId !== 'string' || !empId.trim() || empId.length > 100 ||
+        (body.employee?.id !== undefined && body.employee.id !== empId)) {
+      return res.status(400).json({ error: 'Provide a single matching employee ID.' });
     }
     const tplId = body.templateId || body.template?.id || '';
     const versionId = body.versionId || null;
@@ -5705,33 +5790,30 @@ app.post('/api/cards/export-pdf', authenticateToken, security.requirePermission(
 
     const ctx = { usePostgres, pool, readLocalDb, writeLocalDb };
 
-    let emp = body.employee && typeof body.employee === 'object' ? JSON.parse(JSON.stringify(body.employee)) : null;
-    if (empId) {
-      if (usePostgres && pool) {
-        const empRes = await pool.query('SELECT data FROM employees WHERE id = $1', [empId]);
-        if (empRes.rows.length > 0) {
-          emp = typeof empRes.rows[0].data === 'string' ? JSON.parse(empRes.rows[0].data) : empRes.rows[0].data;
-        }
-        const photoRes = await pool.query('SELECT photo, signature FROM employee_photos WHERE employee_id = $1', [empId]);
-        if (photoRes.rows.length > 0 && emp) {
-          if (photoRes.rows[0].photo) emp.photoDataUri = photoRes.rows[0].photo;
-          if (photoRes.rows[0].signature) emp.signatureDataUri = photoRes.rows[0].signature;
-        }
-      } else {
-        const db = readLocalDb();
-        const found = (db.employees || []).find(e => e.id === empId);
-        if (found) emp = JSON.parse(JSON.stringify(found));
-        const photosDb = readPhotosDb();
-        if (emp && photosDb[empId]) {
-          if (photosDb[empId].photo) emp.photoDataUri = photosDb[empId].photo;
-          if (photosDb[empId].signature) emp.signatureDataUri = photosDb[empId].signature;
-        }
+    let emp;
+    let media;
+    if (usePostgres && pool) {
+      const { rows } = await pool.query(
+        'SELECT e.data, p.photo, p.signature FROM employees e LEFT JOIN employee_photos p ON p.employee_id=e.id WHERE e.id=$1',
+        [empId]);
+      const data = rows[0]?.data;
+      emp = typeof data === 'string' ? JSON.parse(data) : data;
+      media = rows[0];
+    } else {
+      const stored = readLocalDbSnapshot().employees.find(row => row.id === empId);
+      if (stored) {
+        emp = { ...stored };
+        media = readPhotosDb()[empId];
       }
     }
-
-    if (!emp) {
+    if (!emp || emp.id !== empId) {
       return res.status(404).json({ error: 'Employee not found for PDF export.' });
     }
+    if (emp.status !== 'Active' || emp.isArchived || (emp.canonicalStatus && emp.canonicalStatus !== 'ACTIVE')) {
+      return res.status(409).json({ error: 'Only active employees can receive a card. Refresh the employee list.' });
+    }
+    if (media?.photo) emp.photoDataUri = media.photo;
+    if (media?.signature) emp.signatureDataUri = media.signature;
 
     let tpl = body.template && typeof body.template === 'object'
       ? body.template

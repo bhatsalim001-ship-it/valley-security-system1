@@ -1,6 +1,6 @@
 # HTTP surface
 
-105 Express declarations from server.js. Lists the declared permission or entry flow.
+107 Express declarations from server.js. Lists the declared permission or entry flow.
 See SECURITY_REVIEW for roles. Handler checks, project scope, feature flags, rate limits,
 origin policy and site lock still apply. Static assets use protectHtmlPages and express.static.
 The fallback is Express 404. See FEATURE_INVENTORY for HTML screens and hash navigation.
@@ -44,6 +44,8 @@ The fallback is Express 404. See FEATURE_INVENTORY for HTML screens and hash nav
 | GET | `/api/employees/:id/signature` | employees:read_sensitive or cards:print |
 | GET | `/api/employees/summary-metrics` | employees:read |
 | GET | `/api/analytics/overview` | analytics:read |
+| GET | `/api/reports/employees` | employees:read, masked preview |
+| GET | `/api/reports/employees/export` | employees:export, audited CSV |
 | GET | `/api/employees/:id/profile` | employees:read |
 | GET | `/api/document-categories` | documents:read |
 | GET | `/api/employees/:id/documents` | documents:read |
@@ -112,3 +114,8 @@ The fallback is Express 404. See FEATURE_INVENTORY for HTML screens and hash nav
 | DELETE | `/api/deployment-projects/:id` | deployments:write |
 | POST | `/api/deployment-projects/:id/bulk-approve` | deployments:approve |
 | GET | `/api/deployment-projects/:id/export` | deployments:export |
+
+The staff registration editor reads GET /api/employees/:id and returns its
+ETag in If-Match on PUT or DELETE. For a pending review it also supplies
+?pendingOnly=true. Missing review preconditions yield 428, changed versions
+yield 412 and a current but ineligible registration yields 409.

@@ -51,3 +51,39 @@ error tables no longer store raw exceptions or stacks. Routine registration logs
 retain the notification type only. Staff notifications and audit records are
 separate business data with their own access and retention requirements.
 Existing database logs were not changed. Retention and production log review remain.
+
+## OMEGA-026 · Staff controls
+
+Use the authenticated permission list to display shortcuts. Read-only staff
+can still inspect the inbox and employee profiles. Recent and directory PNG
+shortcuts require cards:generate and a freshly fetched active, unarchived
+record with the expected ID. UI visibility supplements server checks.
+Independent validation of other issuance, print and export paths remains open.
+
+## OMEGA-027 · Reports
+
+Preview requires employees:read and download requires employees:export.
+All report phones stay masked. Category is shown only to roles with
+employees:read_sensitive. Server-side column projection excludes credentials,
+photos and documents. CSV cells are quoted and spreadsheet formula prefixes
+are neutralized. Audit metadata contains the report type, filter presence
+and row count, without cell contents. Repeated, unknown or invalid filters
+are rejected. The endpoints inherit private, no-store response headers.
+
+## OMEGA-035 · Single-card vector output
+
+The PDF endpoint requires cards:print, a matching stored employee ID, Active
+status and no archival or conflicting canonical status. Both designer and
+card preview send the ID without the employee payload. Older callers may
+still provide employee.id as the reference. A preview-only placeholder or
+deleted profile cannot issue a PDF through this route. The existing
+template and print settings remain separate from identity selection.
+
+## OMEGA-037 · Browser card actions
+
+ID Cards checks the staff permissions on preview, print, PNG and PDF
+actions. The browser compares the preview revision to a fresh detail
+response before print and PNG. A changed or unavailable employee requires
+a reload. This protects the application actions and is not a device policy
+for screenshots or operating system printing. Review designer exports and
+server-side batch handling separately.

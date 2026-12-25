@@ -1,8 +1,16 @@
-# First repair pass
+# Cross-account continuation · phase 13
 
-Recovered the requested branch from d5c34ec. OMEGA-001 through 017 are verified
-within the specific scope of TEST_RESULTS.md. Continue with OMEGA-018, phase 08.
-The launch build failure on main was already repaired in 3792907. Review the
-main-only icon change 2c2d1a9 before PWA work. No historical migration changes,
-live provider requests, deployment, production changes or physical print tests.
-Earlier phase follow-ups and the modernization and independent review passes remain.
+Recovered through 9e7ad06 on omega/full-platform-upgrade, including the
+other account’s inbox, document version, print, session, icon, worker
+and portrait changes. Preserve that history and the earlier Omega4 reports.
+No code from the older unfinished inbox prototype is needed.
+
+Latest verified implementation 20d5f9c · OMEGA-038 · Share guarded browser ZIP generation with the employee directory.
+PROGRESS.json names the implementation commit. Check the subsequent
+documentation commit against GitHub before continuing.
+
+Next is OMEGA-039. Check designer card output roles and stale preview data. A viewer still had three designer output actions. Exercise employee changes during capture and after a profile edit, then review designer ZIP and server batch handling.
+
+The work ledger records scoped checks. Phases 05–30 still require remaining
+reviews and final validation. Production is on hold. No merge, deployment,
+live providers, production migration, backup rehearsal or physical printer run.

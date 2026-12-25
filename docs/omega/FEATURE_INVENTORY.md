@@ -12,12 +12,12 @@ created controls. They measure declarations, not usability or test coverage.
 | Home, login, offline | Public navigation, session login, offline fallback | audit-regression, omega4-layout |
 | Register, upload-photo | Invitation, camera, crop, receipt, staff-issued photo link | omega-registration, onboarding portal, smart capture |
 | Verification | QR verdict, card state and public profile | phase 5 and creator checks |
-| Dashboard and shared inbox | Metrics, drill-down, submission preview, review, notices | omega-directory and phase 8 |
-| Employees | Filters, pages, selection, archive, status, profile tabs, document review | omega-status and phase 3 |
+| Dashboard and shared inbox | Metrics, drill-down, submission preview, review, notices | omega-dashboard, omega-directory, omega-inbox and phase 8 |
+| Employees | Filters, pages, selection, archive, status, profile tabs, document review | omega-status, omega-profile-dialog, omega-directory-recovery, omega-directory-writes and phase 3 |
 | Deployments | Project editor, invitations, candidates, approval | deployment projects, deployment UI |
-| Employee registration | Profile fields, documents, duplicate checks, portrait editor | phase 3 and phase 9 |
-| ID cards and templates | Selection, layouts, design versions, export, renew, print | phase 4, phase 6, print-sides |
-| Employee record and reports | Record selection, previews and report tables | omega4-layout plus manual journey review pending |
+| Employee registration | Profile fields, documents, duplicate checks, portrait editor | omega-editor, omega-edit-conflicts, phase 3 and phase 9 |
+| ID cards and templates | Selection, layouts, design versions, export, renew, print | omega-preview, omega-card-export, omega-card-zip, omega-card-permissions, phase 4, phase 6, print-sides |
+| Employee record and reports | Record selection, previews and report tables | omega-preview, omega-reports, omega4-workflows, omega4-record-print and omega4-layout |
 | Settings | Configuration, accounts, roles, audit trail and job viewer | phase 8 and security |
 
 The Google verification file is a static ownership artifact. See ROUTE_INVENTORY.md

@@ -175,8 +175,8 @@ function runStaticAndUnitChecks() {
 
   check(
     indexHtml.includes('<option value="50" selected>50 / page</option>') &&
-      indexHtml.includes('<option value="5000">All (One Page)</option>'),
-    'index.html defaults #dir-page-limit to 50 / page while retaining 5000 (All / One Page)'
+      indexHtml.includes('<option value="5000">5000 / page</option>'),
+    'index.html defaults #dir-page-limit to 50 / page while retaining a 5000-row page size'
   );
   check(
     indexHtml.includes('id="global-search"') &&
@@ -195,10 +195,8 @@ function runStaticAndUnitChecks() {
     /id="rec-search-employee"[^>]*autocomplete="off"[^>]*spellcheck="false"/.test(indexHtml),
     'index.html disables autocomplete & spellcheck on #rec-search-employee'
   );
-  check(
-    indexHtml.includes('<script defer src="app.js?v=33.0"></script>'),
-    'index.html bumps app.js cache-buster to v=33.0 on the deferred bundle'
-  );
+  const bundle = indexHtml.match(/<script defer src="app\.js\?v=(\d+\.\d+)"><\/script>/);
+  check(bundle && Number(bundle[1]) >= 35, 'index.html defers the versioned dashboard bundle (at least v35.0)');
   check(
     appJs.includes('function getEmployeePool()') &&
       appJs.includes('function matchesEmployeeSearchTokens(emp, query)'),

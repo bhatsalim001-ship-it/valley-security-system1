@@ -79,9 +79,9 @@
     <script defer src="/assets/lucide.min.js" crossorigin="anonymous"></script>
     <script defer src="/assets/qrious.min.js" crossorigin="anonymous"></script>
     <script defer src="portrait-studio.js?v=1.1"></script>
-    <link rel="stylesheet" href="styles.css?v=27.0">
+    <link rel="stylesheet" href="styles.css?v=28.0">
     <link rel="stylesheet" href="/accessibility.css?v=4">
-    <link rel="stylesheet" href="/obsidian.css?v=5" media="screen">
+    <link rel="stylesheet" href="/obsidian.css?v=10" media="screen">
 </head>
 <body class="console">
     <a class="skip" href="#workspace" onclick="event.preventDefault();document.getElementById('workspace').focus()">Skip to main content</a>
@@ -182,7 +182,7 @@
                 </div>
                 <div class="search-bar-wrapper">
                     <i data-lucide="search" class="search-icon"></i>
-                    <input type="text" id="global-search" placeholder="Search employees by name or ID" autocomplete="off" spellcheck="false" aria-label="Global search">
+                    <input type="text" id="global-search" placeholder="Employee name or ID" autocomplete="off" spellcheck="false" aria-label="Global search">
                     <span class="search-shortcut" hidden>Ctrl F</span>
                     <div id="search-results-dropdown" class="search-dropdown hidden"></div>
                 </div>
@@ -227,15 +227,24 @@
             <!-- Views Containers -->
             <div class="view-viewport" id="view-viewport" tabindex="-1">
 
+                <div id="selector-recovery" hidden>
+                    <span role="status" aria-atomic="true" id="selector-message"></span>
+                    <button type="button" class="btn btn-outline" id="selector-retry" hidden>Try again</button>
+                </div>
+
                 <!-- 1. DASHBOARD VIEW -->
-                <section id="view-dashboard" class="app-view">
+                <section id="view-dashboard" class="app-view" data-state="loading">
+                    <div class="dashboard-sync">
+                        <span id="dashboard-status" role="status" aria-atomic="true">Loading dashboard…</span>
+                        <button type="button" class="btn btn-outline" id="dashboard-refresh" disabled>Refresh</button>
+                    </div>
                     <!-- Pending Submissions Alert Banner -->
                     <div id="pending-approval-alert" class="pending-alert-banner hidden">
                         <div class="pending-alert-content">
                             <i data-lucide="alert-circle" class="pending-alert-icon"></i>
-                            <span id="pending-approval-alert-text" role="status">You have 0 pending employee registrations awaiting review.</span>
+                            <span id="pending-approval-alert-text" role="status"></span>
                         </div>
-                        <button class="btn btn-xs pending-alert-btn" onclick="showPendingApprovals()">Review Submissions</button>
+                        <button class="btn btn-xs pending-alert-btn" id="review-submissions">Review Submissions</button>
                     </div>
 
                     <!-- AI Operations Advisor Panel -->
@@ -260,72 +269,71 @@
                     <div class="stats-grid">
                         <div class="stat-card" role="button" tabindex="0" id="stat-card-total">
                             <div class="stat-card-header">
-                                <span class="stat-card-label">Total Guards</span>
+                                <span class="stat-card-label">Total records</span>
                                 <span class="stat-card-action"><i data-lucide="arrow-up-right"></i></span>
                             </div>
                             <div class="stat-card-body">
-                                <span class="stat-card-value" id="stat-total-employees">0</span>
-                                <span class="stat-card-trend"><span class="badge-trend badge-trend-neutral">Directory</span></span>
+                                <span class="stat-card-value" id="stat-total-employees">—</span>
+                                <span class="stat-card-trend"><span class="badge-trend badge-trend-neutral">All statuses</span></span>
                             </div>
                         </div>
                         <div class="stat-card" role="button" tabindex="0" id="stat-card-active">
                             <div class="stat-card-header">
-                                <span class="stat-card-label">Active Guards</span>
+                                <span class="stat-card-label">Active staff</span>
                                 <span class="stat-card-action"><i data-lucide="arrow-up-right"></i></span>
                             </div>
                             <div class="stat-card-body">
-                                <span class="stat-card-value" id="stat-active-employees">0</span>
+                                <span class="stat-card-value" id="stat-active-employees">—</span>
                                 <span class="stat-card-trend"><span class="badge-trend badge-trend-active">Active</span></span>
                             </div>
                         </div>
                         <div class="stat-card" role="button" tabindex="0" id="stat-card-expirations">
                             <div class="stat-card-header">
-                                <span class="stat-card-label">ID Expirations</span>
+                                <span class="stat-card-label">IDs due</span>
                                 <span class="stat-card-action"><i data-lucide="arrow-up-right"></i></span>
                             </div>
                             <div class="stat-card-body">
-                                <span class="stat-card-value stat-value-danger" id="stat-expired-ids">0</span>
-                                <span class="stat-card-trend"><span class="badge-trend badge-trend-danger">Review</span></span>
+                                <span class="stat-card-value stat-value-danger" id="stat-expired-ids">—</span>
+                                <span class="stat-card-trend"><span class="badge-trend badge-trend-danger">Past due or ≤30d</span></span>
                             </div>
                         </div>
                         <div class="stat-card" role="button" tabindex="0" id="stat-card-rate">
                             <div class="stat-card-header">
-                                <span class="stat-card-label">Active Rate</span>
+                                <span class="stat-card-label">Active rate</span>
                                 <span class="stat-card-action"><i data-lucide="arrow-up-right"></i></span>
                             </div>
                             <div class="stat-card-body">
-                                <span class="stat-card-value" id="stat-active-rate">0%</span>
+                                <span class="stat-card-value" id="stat-active-rate">—</span>
                                 <span class="stat-card-trend"><span class="badge-trend badge-trend-active">Active share</span></span>
                             </div>
                         </div>
                     </div>
 
                     <!-- Dashboard Columns -->
-                    <div class="dashboard-row">
+                    <div class="dashboard-row" id="dashboard-workforce-row">
                         <!-- Chart Card -->
                         <div class="dashboard-card col-6">
                             <div class="card-header" style="flex-direction: column; align-items: flex-start; gap: 6px;">
-                                <h3 id="analytics-chart-title">Department-wise Guard Distribution</h3>
-                                <span class="badge badge-subtle" id="analytics-sql-source-badge">Exact SQL COUNT(*)</span>
+                                <h3 id="analytics-chart-title">Staff by department</h3>
                             </div>
-                            <div id="analytics-dimension-tabs" role="tablist" aria-label="Workforce Breakdown Dimension" style="display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 18px 0;">
-                                <button type="button" role="tab" aria-selected="true" class="btn btn-primary analytics-dim-btn" data-dim="department" style="min-height: 46px; box-sizing: border-box; padding: 6px 12px; font-size: 12px;">Department</button>
-                                <button type="button" role="tab" aria-selected="false" class="btn btn-outline analytics-dim-btn" data-dim="designation" style="min-height: 46px; box-sizing: border-box; padding: 6px 12px; font-size: 12px;">Designation</button>
-                                <button type="button" role="tab" aria-selected="false" class="btn btn-outline analytics-dim-btn" data-dim="district" style="min-height: 46px; box-sizing: border-box; padding: 6px 12px; font-size: 12px;">District</button>
-                                <button type="button" role="tab" aria-selected="false" class="btn btn-outline analytics-dim-btn" data-dim="state" style="min-height: 46px; box-sizing: border-box; padding: 6px 12px; font-size: 12px;">State</button>
-                                <button type="button" role="tab" aria-selected="false" class="btn btn-outline analytics-dim-btn" data-dim="location" style="min-height: 46px; box-sizing: border-box; padding: 6px 12px; font-size: 12px;">Location</button>
-                                <button type="button" role="tab" aria-selected="false" class="btn btn-outline analytics-dim-btn" data-dim="status" style="min-height: 46px; box-sizing: border-box; padding: 6px 12px; font-size: 12px;">Status</button>
+                            <div id="analytics-dimension-tabs" role="group" aria-label="Group staff by" style="display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 18px 0;">
+                                <button type="button" aria-pressed="true" class="btn btn-primary analytics-dim-btn" data-dim="department" style="min-height: 46px; box-sizing: border-box; padding: 6px 12px; font-size: 12px;">Department</button>
+                                <button type="button" aria-pressed="false" class="btn btn-outline analytics-dim-btn" data-dim="designation" style="min-height: 46px; box-sizing: border-box; padding: 6px 12px; font-size: 12px;">Designation</button>
+                                <button type="button" aria-pressed="false" class="btn btn-outline analytics-dim-btn" data-dim="district" style="min-height: 46px; box-sizing: border-box; padding: 6px 12px; font-size: 12px;">District</button>
+                                <button type="button" aria-pressed="false" class="btn btn-outline analytics-dim-btn" data-dim="state" style="min-height: 46px; box-sizing: border-box; padding: 6px 12px; font-size: 12px;">State</button>
+                                <button type="button" aria-pressed="false" class="btn btn-outline analytics-dim-btn" data-dim="location" style="min-height: 46px; box-sizing: border-box; padding: 6px 12px; font-size: 12px;">Location</button>
+                                <button type="button" aria-pressed="false" class="btn btn-outline analytics-dim-btn" data-dim="status" style="min-height: 46px; box-sizing: border-box; padding: 6px 12px; font-size: 12px;">Status</button>
                             </div>
                             <div class="card-body">
                                 <div class="chart-container" id="distribution-chart-container">
-                                    <!-- Rendered dynamically via SVG in JS -->
+                                    <!-- Server totals by dimension -->
                                 </div>
                             </div>
                         </div>
                         <!-- Semicircular progress gauge -->
                         <div class="dashboard-card col-3">
                             <div class="card-header">
-                                <h3>Guard Status</h3>
+                                <h3>Staff status</h3>
                             </div>
                             <div class="card-body gauge-card-body">
                                 <div class="progress-gauge-container">
@@ -333,17 +341,17 @@
                                         <!-- Gray track -->
                                         <path d="M20,100 A80,80 0 0,1 180,100" fill="none" stroke="var(--vs-surface-3)" stroke-width="16" stroke-linecap="round"/>
                                         <!-- Active green track -->
-                                        <path id="gauge-active-path" d="M20,100 A80,80 0 0,1 180,100" fill="none" stroke="var(--vs-accent-emerald)" stroke-width="16" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="0"/>
+                                        <path id="gauge-active-path" d="M20,100 A80,80 0 0,1 180,100" fill="none" stroke="var(--vs-accent-emerald)" stroke-width="16" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="251.3"/>
                                         <!-- Text inside -->
-                                        <text x="100" y="80" font-family="'Plus Jakarta Sans', sans-serif" font-size="28" font-weight="700" fill="var(--vs-text-primary)" text-anchor="middle" id="gauge-percentage-text">0%</text>
-                                        <text x="100" y="98" font-family="inherit" font-size="10" font-weight="600" fill="var(--vs-text-muted)" text-anchor="middle">Active Guards</text>
+                                        <text x="100" y="80" font-family="'Plus Jakarta Sans', sans-serif" font-size="28" font-weight="700" fill="var(--vs-text-primary)" text-anchor="middle" id="gauge-percentage-text">—</text>
+                                        <text x="100" y="98" font-family="inherit" font-size="10" font-weight="600" fill="var(--vs-text-muted)" text-anchor="middle">Active staff</text>
                                     </svg>
                                 </div>
                                 <!-- Legend -->
                                 <div class="gauge-legend">
-                                    <div class="gauge-legend-item"><span class="gauge-dot gauge-dot-active"></span> Active</div>
-                                    <div class="gauge-legend-item"><span class="gauge-dot gauge-dot-inactive"></span> Inactive</div>
-                                    <div class="gauge-legend-item"><span class="gauge-dot gauge-dot-suspended"></span> Suspended</div>
+                                    <div class="gauge-legend-item"><span class="gauge-dot gauge-dot-active"></span> Active <strong id="status-active">—</strong></div>
+                                    <div class="gauge-legend-item"><span class="gauge-dot gauge-dot-inactive"></span> Inactive incl. left and archived <strong id="status-inactive">—</strong></div>
+                                    <div class="gauge-legend-item"><span class="gauge-dot gauge-dot-suspended"></span> Suspended <strong id="status-suspended">—</strong></div>
                                 </div>
                             </div>
                         </div>
@@ -386,7 +394,7 @@
                                         <span class="stat-card-value" id="kpi-cards-revoked" style="font-size: 20px; margin-top: 6px;">—</span>
                                     </div>
                                     <div class="stat-card" style="min-height: auto; padding: 12px; cursor: default;">
-                                        <span class="stat-card-label">QR Scans (30d)</span>
+                                        <span class="stat-card-label">QR scans, 30d (all)</span>
                                         <span class="stat-card-value" id="kpi-cards-scans" style="font-size: 20px; margin-top: 6px;">—</span>
                                     </div>
                                     <div class="stat-card" style="min-height: auto; padding: 12px; cursor: default;">
@@ -400,7 +408,7 @@
                         <div class="dashboard-card col-6" id="dashboard-doc-compliance-card">
                             <div class="card-header" style="flex-wrap: wrap; gap: 8px;">
                                 <h3>Document Vault &amp; Batch Summary</h3>
-                                <span class="badge badge-subtle" id="kpi-docs-total-badge">SQL Sync</span>
+                                <span class="badge badge-subtle" id="kpi-docs-total-badge">—</span>
                             </div>
                             <div class="card-body">
                                 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px;">
@@ -417,7 +425,7 @@
                                         <span class="stat-card-value" id="kpi-docs-uploaded" style="font-size: 20px; margin-top: 6px;">—</span>
                                     </div>
                                     <div class="stat-card" style="min-height: auto; padding: 12px; cursor: default;">
-                                        <span class="stat-card-label">Rej / Exp / Miss</span>
+                                        <span class="stat-card-label">Rejected, expired or missing</span>
                                         <span class="stat-card-value stat-value-danger" id="kpi-docs-flagged" style="font-size: 20px; margin-top: 6px;">—</span>
                                     </div>
                                     <div class="stat-card" style="min-height: auto; padding: 12px; cursor: default;">
@@ -425,7 +433,7 @@
                                         <span class="stat-card-value" id="kpi-bulk-total" style="font-size: 20px; margin-top: 6px;">—</span>
                                     </div>
                                     <div class="stat-card" style="min-height: auto; padding: 12px; cursor: default;">
-                                        <span class="stat-card-label">Cards Rendered</span>
+                                        <span class="stat-card-label">Cards (errors)</span>
                                         <span class="stat-card-value" id="kpi-bulk-rendered" style="font-size: 20px; margin-top: 6px;">—</span>
                                     </div>
                                 </div>
@@ -472,8 +480,9 @@
                                     <i data-lucide="user-plus"></i> Register New Guard
                                 </button>
                                 <button class="quick-action-btn" id="qa-export-csv">
-                                    <i data-lucide="download"></i> Export CSV Report
+                                    <i data-lucide="download"></i> Export all staff (CSV)
                                 </button>
+                                <span role="status" id="dashboard-export-status" class="report-feedback"></span>
                                 <button class="quick-action-btn" id="qa-manage-templates">
                                     <i data-lucide="layout"></i> Manage Templates
                                 </button>
@@ -497,7 +506,7 @@
                                 <button type="button" class="btn btn-outline" id="btn-open-duplicates-modal" style="min-height: 44px; display: inline-flex; align-items: center; gap: 8px;">
                                     <i data-lucide="git-compare"></i>
                                     <span>Duplicate Queue</span>
-                                    <span id="dup-queue-badge" class="badge badge-pending" style="font-size: 11px; padding: 2px 8px;">0</span>
+                                    <span id="dup-queue-badge" class="badge badge-pending" style="font-size: 11px; padding: 2px 8px;">—</span>
                                 </button>
                                 <button type="button" class="btn btn-primary" id="btn-add-employee" style="min-height: 44px;">
                                     <i data-lucide="user-plus"></i> Add Employee
@@ -531,7 +540,9 @@
                                     <div class="form-group">
                                         <label for="emp-filter-status">Status</label>
                                         <select id="emp-filter-status" style="min-height: 44px;">
-                                            <option value="">All Statuses</option>
+                                            <option value="">Except pending and rejected</option>
+                                            <option value="all">All statuses</option>
+                                            <option value="Rejected">Rejected</option>
                                             <option value="Pending">Pending Approval</option>
                                             <option value="Pending Verification">Pending Verification</option>
                                             <option value="Documents Incomplete">Documents Incomplete</option>
@@ -617,6 +628,7 @@
                             <div class="bulk-action-info">
                                 <span class="bulk-select-count" id="bulk-selected-count">0</span>
                                 <span class="bulk-select-label">Selected</span>
+                                <span id="bulk-outside-count"></span>
                             </div>
                             <div class="bulk-template-selector">
                                 <select id="bulk-select-template" class="form-control bulk-template-dropdown">
@@ -635,10 +647,10 @@
                                 <i data-lucide="download"></i> Bulk Card ZIP
                             </button>
                             <button class="btn btn-xs btn-bulk-action" id="btn-bulk-approve" onclick="bulkUpdateEmployeeStatus('Active')" style="background: rgba(16,185,129,0.15); color: #34d399; border-color: rgba(16,185,129,0.4);" title="Accept and set all selected guards to Active">
-                                <i data-lucide="check"></i> Accept Selected
+                                <i data-lucide="check"></i> Activate selected
                             </button>
                             <button class="btn btn-xs btn-bulk-action" id="btn-bulk-reject" onclick="bulkUpdateEmployeeStatus('Suspended')" style="background: rgba(245,158,11,0.15); color: #f59e0b; border-color: rgba(245,158,11,0.4);" title="Reject or suspend all selected guards">
-                                <i data-lucide="x-circle"></i> Reject Selected
+                                <i data-lucide="x-circle"></i> Suspend selected
                             </button>
                             <button class="btn btn-xs btn-bulk-action" id="btn-bulk-delete" onclick="bulkDeleteEmployees()" style="background: rgba(239,68,68,0.15); color: #f87171; border-color: rgba(239,68,68,0.4);" title="Permanently delete all selected guards">
                                 <i data-lucide="trash-2"></i> Bulk Delete
@@ -647,6 +659,12 @@
                                 Clear Selection
                             </button>
                         </div>
+                    </div>
+
+                    <p id="directory-write-feedback" class="report-feedback" role="status" aria-atomic="true"></p>
+                    <div class="directory-load-state">
+                        <span id="directory-feedback" role="status" aria-atomic="true"></span>
+                        <button id="directory-retry" type="button" class="btn btn-outline" hidden>Try again</button>
                     </div>
 
                     <!-- Cards Grid (Shown by default) -->
@@ -691,7 +709,7 @@
                                 <option value="50" selected>50 / page</option>
                                 <option value="100">100 / page</option>
                                 <option value="250">250 / page</option>
-                                <option value="5000">All (One Page)</option>
+                                <option value="5000">5000 / page</option>
                             </select>
                             <button type="button" class="btn btn-outline" id="btn-dir-prev" style="min-height: 44px; min-width: 96px;" disabled>
                                 <i data-lucide="chevron-left"></i> Previous
@@ -816,7 +834,11 @@
                             <i data-lucide="arrow-left"></i> Back to Employees
                         </button>
                     </div>
-                    <div class="registration-form-wrapper">
+                    <div class="preview-feedback">
+                        <span id="reg-load-status" role="status"></span>
+                        <button type="button" id="reg-load-retry" class="btn btn-outline" hidden>Retry employee</button>
+                    </div>
+                    <div class="registration-form-wrapper hidden">
                         <form id="employee-registration-form" class="professional-form">
                             <input type="hidden" id="reg-emp-id">
                             
@@ -1325,6 +1347,10 @@
                                     <button type="button" class="btn btn-outline" id="btn-view-bulk-jobs" style="grid-column: 1 / -1; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px;">
                                         <i data-lucide="history"></i> Bulk Job Queue &amp; Status
                                     </button>
+                                    <div class="preview-feedback">
+                                        <span id="id-preview-status" role="status"></span>
+                                        <button type="button" id="id-preview-retry" class="btn btn-outline" hidden>Retry preview</button>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -1435,7 +1461,7 @@
                                 <label for="uice-top-tpl-select" style="font-size: 12px; font-weight: 700; color: #94a3b8; margin: 0;">Template:</label>
                                 <select id="uice-top-tpl-select" class="form-control" style="font-size: 12px; padding: 6px 10px; min-height: 44px; width: 220px;" aria-label="Select ID Card Template"></select>
                                 <span id="lbl-uice-tpl-version" class="badge" style="font-size: 11px; padding: 6px 10px; background: rgba(56,189,248,0.14); color: #38bdf8; border: 1px solid rgba(56,189,248,0.35); border-radius: 999px;" title="Active Template Version &amp; Card Standard">v1 &bull; CR80</span>
-                                <button type="button" class="btn btn-primary" id="btn-uice-new-template" style="font-size: 12px; padding: 8px 12px; min-height: 44px;">
+                                <button type="button" class="btn btn-primary" id="btn-uice-new-template" disabled style="font-size: 12px; padding: 8px 12px; min-height: 44px;">
                                     <i data-lucide="plus"></i> New
                                 </button>
                                 <button type="button" class="btn btn-secondary" id="btn-tpl-duplicate" style="font-size: 12px; padding: 8px 12px; min-height: 44px;" title="Duplicate active template as an independent v1 template">
@@ -3085,6 +3111,10 @@
                                 <button type="button" class="btn btn-print-record" id="btn-print-employee-record">
                                     <i data-lucide="printer" style="width: 16px; height: 16px;"></i> Print Employee Record
                                 </button>
+                                <div class="preview-feedback">
+                                    <span id="rec-preview-status" role="status"></span>
+                                    <button type="button" id="rec-preview-retry" class="btn btn-outline" hidden>Retry preview</button>
+                                </div>
                             </div>
                         </div>
 
@@ -3281,7 +3311,7 @@
                     <div class="section-header">
                         <div>
                             <h1>Operational Analytics & Reports</h1>
-                            <p class="text-muted">Generate comprehensive workforce rosters, deployment summaries, and Excel-compatible audit reports.</p>
+                            <p class="text-muted">Preview staff records by status and department.</p>
                         </div>
                     </div>
 
@@ -3311,10 +3341,12 @@
                                     </div>
                                     <div class="reports-form-group">
                                         <button type="button" class="reports-btn-export" id="btn-export-csv">
-                                            <i data-lucide="file-spreadsheet" style="width: 15px; height: 15px;"></i> Export Excel CSV
+                                            <i data-lucide="file-spreadsheet" style="width: 15px; height: 15px;"></i> Export all matches (CSV)
                                         </button>
                                     </div>
                                 </div>
+                                <p class="report-feedback">Mobile numbers are masked.</p>
+                                <p id="report-export-status" class="report-feedback" role="status"></p>
                             </form>
                         </div>
 
@@ -3325,9 +3357,13 @@
                                     <i data-lucide="table" style="width: 16px; height: 16px; color: var(--brand-primary);"></i>
                                     Compiled Report Preview
                                 </h3>
-                                <span class="badge badge-gold" style="font-size: 11px;">Live Snapshot</span>
+                                <span id="report-status" role="status" class="report-feedback">Compile to preview the current filters.</span>
+                                <div id="report-pagination" hidden>
+                                    <button type="button" class="btn btn-outline" id="report-prev">Previous page</button>
+                                    <button type="button" class="btn btn-outline" id="report-next">Next page</button>
+                                </div>
                             </div>
-                            <div class="table-responsive reports-table-container">
+                            <div class="table-responsive reports-table-container" tabindex="0" role="region" aria-label="Employee report results">
                                 <table class="table" id="report-result-table">
                                     <thead>
                                         <tr id="report-headers">
@@ -4260,23 +4296,23 @@
 
                 <!-- Filters (visible for both tabs) -->
                 <div class="inbox-filter-row">
-                    <label for="inbox-filter-location">Filter Department / Place:</label>
+                    <label for="inbox-filter-location">Department</label>
                     <select id="inbox-filter-location" class="form-control">
-                        <option value="">All Places</option>
-                        <option value="ACCOUNTANT GENERAL'S OFFICE">Accountant General's Office</option>
-                        <option value="NIFT">NIFT Srinagar</option>
-                        <option value="CHILDREN HOSPITAL">Children Hospital</option>
-                        <option value="SUPER SPECIALTY HOSPITAL">Super Specialty Hospital</option>
-                        <option value="OTHER">Other / Head Office</option>
+                        <option value="">All departments</option>
                     </select>
+                    <button id="inbox-retry" class="btn btn-secondary" type="button" hidden>Retry</button>
                 </div>
+                <p id="inbox-feedback" role="status" aria-live="polite"></p>
 
                 <!-- PENDING VIEW -->
                 <div id="inbox-pending-section">
-                    <!-- Approve All bar -->
+                    <div id="inbox-pages" hidden>
+                        <button type="button" class="btn btn-secondary" data-step="-1">Previous</button>
+                        <button type="button" class="btn btn-secondary" data-step="1">Next</button>
+                    </div>
                     <div id="inbox-approve-all-bar" class="inbox-approve-all-banner">
                         <span id="inbox-pending-count-label" class="inbox-pending-counter">Loading...</span>
-                        <button type="button" id="btn-approve-all" class="btn-approve-all-action" onclick="approveAllPending()">
+                        <button type="button" id="btn-approve-all" class="btn-approve-all-action hidden" disabled onclick="approveAllPending()">
                             <i data-lucide="check-check" style="width:16px; height:16px;"></i>
                             Approve All Visible
                         </button>
@@ -4468,7 +4504,7 @@
     </div>
 
     <!-- EMPLOYEE FULL RELATIONAL PROFILE MODAL (PHASE 3) -->
-    <div id="emp-profile-modal" class="modal-overlay hidden" style="z-index: 10650;" role="dialog" aria-modal="true" aria-labelledby="emp-profile-name">
+    <div id="emp-profile-modal" class="modal-overlay hidden" style="z-index: 10650;" role="dialog" aria-modal="true" aria-labelledby="emp-profile-header-title">
         <div class="modal-container" style="max-width: 920px; width: 95%; max-height: 90vh; display: flex; flex-direction: column;">
             <div class="modal-header" style="display: flex; align-items: center; justify-content: space-between; gap: 12px;">
                 <h3 style="display: flex; align-items: center; gap: 10px; margin: 0;">
@@ -4970,6 +5006,6 @@
     <div id="printable-id-bulk" class="hidden"></div>
 
     <!-- Script Entrypoint -->
-    <script defer src="app.js?v=33.0"></script>
+    <script defer src="app.js?v=48.0"></script>
 </body>
 </html>

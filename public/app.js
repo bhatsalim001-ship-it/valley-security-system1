@@ -452,31 +452,102 @@ function setupLiveTitleCaseInput(inputId) {
     });
 }
 let activeIdCardSide = 'front'; // 'front' or 'back'
-let currentRegistrationMode = 'add'; // 'add' or 'edit'
-let currentRegistrationEmpId = null;
-let isApprovalAction = false;
+let registrationEditor = null;
 let directoryViewMode = 'card'; // 'card' or 'list'
 
-// Background activity check to detect if the server has been killed
-let serverStatusFailedAttempts = 0;
-function startServerStatusHeartbeat() {
-    setInterval(async () => {
-        if (document.hidden) return; // Skip in background tabs to conserve rate limit
-        try {
-            const response = await fetch('/api/lan-ip');
-            if (response.ok || response.status === 429) {
-                serverStatusFailedAttempts = 0; // reset on success or rate-limit
-            } else if (response.status >= 500) {
-                serverStatusFailedAttempts++;
-            }
-        } catch (err) {
-            serverStatusFailedAttempts++;
-        }
+// Account data comes from the server. Remove only the legacy staff keys, keeping
+// theme preferences, public application receipts and unrelated storage intact.
+function clearStaffStorage() {
+    for (const key of ['currentUser','vsa_user','vsa_last_employees_cache','vsa_gemini_api_key']) {
+        try { sessionStorage.removeItem(key); } catch {}
+        try { localStorage.removeItem(key); } catch {}
+    }
+}
 
-        if (serverStatusFailedAttempts >= 5) {
-            console.warn('⚠️ Server unreachable after multiple consecutive health checks.');
+let leavingStaffPage = false;
+let sessionChannel;
+function leaveStaffPage(reason) {
+    if (leavingStaffPage) return;
+    leavingStaffPage = true;
+    invalidateEmployeeSelectors();
+    dashboardRequest?.abort();
+    directoryRequest?.abort();
+    reportPreviewRequest?.abort();
+    clearTimeout(directorySearchTimer);
+    clearStaffStorage();
+    document.body.inert = true;
+    document.body.style.visibility = 'hidden';
+    VSA_STATE.currentUser = null;
+    VSA_STATE.employeesById.clear();
+    VSA_STATE.employees = VSA_STATE.allEmployeesPool = VSA_STATE.directoryEmployees = [];
+    VSA_STATE.analyticsOverview = VSA_STATE.summaryMetrics = null;
+    // Only a one-time notice code crosses navigation, never the former user.
+    try { sessionStorage.setItem('vsa_staff_notice', reason); } catch {}
+    if (reason === 'signed-out') sessionChannel?.postMessage('signed-out');
+    sessionChannel?.close();
+    window.location.replace('/login.html');
+}
+
+async function readStaffSession() {
+    const response = await fetch('/api/me', {cache:'no-store'});
+    if (response.status === 401 || response.status === 403) {
+        leaveStaffPage('expired');
+        return null;
+    }
+    if (!response.ok) throw new Error('Session unavailable');
+    const data = await response.json();
+    if (!data.success || !data.user?.email || !Array.isArray(data.user.permissions)) {
+        throw new Error('Session unavailable');
+    }
+    return data.user;
+}
+
+function startServerStatusHeartbeat() {
+    // Recheck the session when returning from another tab, including a role
+    // change. Do not discard edits on a temporary network outage.
+    let checking = false;
+    async function recheck() {
+        if (checking || leavingStaffPage || document.hidden) return;
+        checking = true;
+        try {
+            const user = await readStaffSession();
+            const previous = VSA_STATE.currentUser;
+            if (user && previous && (user.id !== previous.id || user.email !== previous.email ||
+                user.canonicalRole !== previous.canonicalRole)) leaveStaffPage('changed');
+        } catch {
+            // The next visibility event or heartbeat retries the check.
+        } finally {
+            checking = false;
         }
-    }, 60000); // Check every 60 seconds (calmed from 15s)
+    }
+    document.addEventListener('visibilitychange', recheck);
+    setInterval(recheck, 60000);
+}
+
+function monitorStaffSession() {
+    // All dashboard features share this boundary, including downloads and
+    // background polling. Public QR failures and role denials are independent.
+    const request = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+        const response = await request(...args);
+        if (response.status === 401 && response.url) {
+            const url = new URL(response.url);
+            if (url.origin === location.origin && url.pathname.startsWith('/api/') &&
+                !/^\/api\/(?:public\/|auth\/|login$|verify-card$|cards\/verify$)/.test(url.pathname)) {
+                leaveStaffPage('expired');
+            }
+        }
+        return response;
+    };
+    try {
+        sessionChannel = new BroadcastChannel('vsa-staff-session');
+        sessionChannel.onmessage = event => {
+            if (event.data === 'signed-out') leaveStaffPage('other-tab');
+            if (event.data === 'signed-in') leaveStaffPage('changed');
+        };
+    } catch {
+        // Browsers without cross-tab messaging still recheck on visibility and heartbeat.
+    }
 }
 
 // System Auto-Updates Checking Logic
@@ -557,17 +628,25 @@ function showUpdateBanner(newVersion) {
 
 // Document Ready Bootstrap
 document.addEventListener('DOMContentLoaded', async () => {
+    clearStaffStorage();
+    monitorStaffSession();
     try {
-        const response = await fetch('/api/me', {cache:'no-store'});
-        if (!response.ok) throw new Error('Session unavailable');
-        VSA_STATE.currentUser = (await response.json()).user;
-        sessionStorage.setItem('currentUser',JSON.stringify(VSA_STATE.currentUser));
+        const user = await readStaffSession();
+        if (!user || leavingStaffPage) return;
+        VSA_STATE.currentUser = user;
     } catch {
-        sessionStorage.removeItem('currentUser');
-        window.location.replace('/login.html');
+        // A temporary outage does not establish that the user has signed out.
+        const retry = document.createElement('button');
+        retry.className = 'btn btn-primary';
+        retry.type = 'button';
+        retry.textContent = 'Unable to check your session. Retry';
+        retry.addEventListener('click', () => location.reload());
+        document.body.replaceChildren(retry);
+        retry.focus();
         return;
     }
     updateUserHeader();
+    document.dispatchEvent(new Event('vsa:staff-ready'));
 
     // Set max DOB date constraint to today's date
     const dobInput = document.getElementById('form-dob');
@@ -613,17 +692,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!document.hidden) checkForUpdates();
     }, 120000);
     
-    // Bind afterprint event to clean print classes
-    window.addEventListener('afterprint', () => {
-        document.body.classList.remove('bulk-print-active');
-        document.body.classList.remove('record-print-active');
-        const bulkContainer = document.getElementById('printable-id-bulk');
-        if (bulkContainer) {
-            bulkContainer.innerHTML = '';
-            bulkContainer.classList.add('hidden');
-        }
-    });
-    
+    // Some browsers dispatch afterprint before window.print() returns.
+    window.addEventListener('afterprint', clearBrowserPrint);
+    window.addEventListener('pagehide', clearBrowserPrint);
+
     if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
 });
 
@@ -643,7 +715,8 @@ function initThemeSwitch() {
     if (!themeBtn) return;
 
     // Check saved theme or default to dark
-    const savedTheme = localStorage.getItem('vsa-theme') || 'dark';
+    let savedTheme = 'dark';
+    try { savedTheme = localStorage.getItem('vsa-theme') || 'dark'; } catch {}
     if (savedTheme === 'dark') {
         document.body.classList.add('dark-theme');
         const darkIcon = themeBtn.querySelector('.theme-icon-dark');
@@ -655,7 +728,7 @@ function initThemeSwitch() {
     themeBtn.addEventListener('click', () => {
         document.body.classList.toggle('dark-theme');
         const isDark = document.body.classList.contains('dark-theme');
-        localStorage.setItem('vsa-theme', isDark ? 'dark' : 'light');
+        try { localStorage.setItem('vsa-theme', isDark ? 'dark' : 'light'); } catch {}
 
         const darkIcon = themeBtn.querySelector('.theme-icon-dark');
         const lightIcon = themeBtn.querySelector('.theme-icon-light');
@@ -722,21 +795,49 @@ function updateUserHeader() {
     }
 }
 
+let signingOut = false;
 async function logoutUser() {
-    if (await vsaConfirm('Sign out on all devices?', { title: 'Confirm Sign Out', confirmText: 'Logout', danger: true })) {
-        try {
-            const response = await fetch('/api/logout',{method:'POST'});
-            if (!response.ok) throw new Error('Logout unavailable');
-            sessionStorage.removeItem('currentUser');
-            window.location.replace('/login.html');
-        } catch { showToast('Sign-out could not be confirmed. Check your connection and try again.', 'error'); }
+    if (signingOut || leavingStaffPage) return;
+    signingOut = true;
+    const button = document.querySelector('.logout-btn');
+    try {
+        if (!await vsaConfirm('Sign out on all devices?', { title: 'Confirm Sign Out', confirmText: 'Logout', danger: true })) return;
+        if (button) button.disabled = true;
+        const response = await fetch('/api/logout', {method:'POST'});
+        const data = await response.json();
+        if (response.ok && data.success === true) {
+            leaveStaffPage('signed-out');
+        } else if (response.status === 503 && !data.offline) {
+            // Do not claim that any session ended when the response is ambiguous.
+            leaveStaffPage('unconfirmed');
+        } else {
+            throw new Error('Logout unavailable');
+        }
+    } catch {
+        showToast('Sign-out could not be confirmed. Check your connection and try again.', 'error');
+    } finally {
+        signingOut = false;
+        if (button) button.disabled = false;
     }
 }
 
 /* ==========================================================================
    2. SPA ROUTER & API SYNCING
    ========================================================================== */
+let requestedCardEmployee = '';
+function openEmployeeCard(empId) {
+    requestedCardEmployee = empId;
+    document.getElementById('id-search-employee').value = '';
+    for (const select of document.querySelectorAll('#view-id-cards select[id^="id-filter-"]')) select.value = '';
+    document.getElementById('id-select-employee').value = '';
+    loadIdCardDetails('');
+    if (location.hash === '#id-cards') switchToView('id-cards');
+    else location.hash = 'id-cards';
+}
+
 function switchToView(targetView) {
+    if (targetView !== 'id-cards') requestedCardEmployee = '';
+    if (targetView !== 'emp-registration' && registrationEditor) resetRegistrationForm();
     const navItems = document.querySelectorAll('.nav-item');
     const views = document.querySelectorAll('.app-view');
 
@@ -765,6 +866,7 @@ function switchToView(targetView) {
 
     // Update Headers Text
     updateHeaderTitles(targetView);
+    if (!selectorViews.includes(targetView)) showSelectorState('ready');
 
     // Lazy view data loading so startup never fetches full unpaginated DB
     if (targetView === 'dashboard' && VSA_STATE._initialFetchDone && typeof refreshDashboardAnalytics === 'function') {
@@ -772,11 +874,12 @@ function switchToView(targetView) {
     } else if (targetView === 'settings' && typeof window.refreshAdminConsoleFeeds === 'function') {
         window.refreshAdminConsoleFeeds();
     } else if (targetView === 'employees' && typeof renderEmployeeDirectory === 'function') {
-        if (VSA_STATE._initialFetchDone) {
-            VSA_STATE._directoryDirty = false;
-            renderEmployeeDirectory(VSA_STATE.directoryPagination?.page || 1);
-        }
-    } else if ((targetView === 'id-cards' || targetView === 'emp-record' || targetView === 'reports' || targetView === 'templates') && typeof ensureSummarySelectorPool === 'function') {
+        renderEmployeeDirectory(VSA_STATE.directoryPagination?.page || 1);
+    } else if (targetView === 'reports') {
+        populateReportDepartments();
+        clearReportPreview();
+        document.getElementById('report-export-status').textContent = '';
+    } else if ((targetView === 'id-cards' || targetView === 'emp-record' || targetView === 'templates') && typeof ensureSummarySelectorPool === 'function') {
         if (typeof ensureHeavyLibs === 'function') {
             const viewLibs = targetView === 'id-cards'
                 ? ['html2canvas', 'jszip', 'jsbarcode']
@@ -790,22 +893,33 @@ function switchToView(targetView) {
                 });
             }
         }
-        ensureSummarySelectorPool().then(() => {
-            const pool = typeof getEmployeePool === 'function' ? getEmployeePool() : (VSA_STATE.employees || []);
+        ensureSummarySelectorPool().then(pool => {
+            if (!pool || document.getElementById('view-' + targetView).classList.contains('hidden')) return;
             if (targetView === 'id-cards') {
                 if (typeof populateIdEmployeeSelect === 'function') {
                     populateIdEmployeeSelect(document.getElementById('id-search-employee')?.value || '');
                 }
                 const idSel = document.getElementById('id-select-employee');
-                if (idSel && !idSel.value && pool.length > 0 && typeof loadIdCardDetails === 'function') {
-                    idSel.value = pool[0].id;
+                if (requestedCardEmployee) {
+                    idSel.value = requestedCardEmployee;
+                    requestedCardEmployee = '';
+                    if (!idSel.value) {
+                        loadIdCardDetails('');
+                        document.getElementById('id-preview-status').textContent = 'Employee unavailable. Choose another employee.';
+                        return;
+                    }
+                    populateIdEmployeeChecklist();
+                    loadIdCardDetails(idSel.value);
+                } else if (!idSel.value && idSel.options.length > 1) {
+                    idSel.selectedIndex = 1;
+                    populateIdEmployeeChecklist();
                     loadIdCardDetails(idSel.value);
                 }
             } else if (targetView === 'emp-record') {
                 if (typeof populateRecEmployeeSelect === 'function') {
                     populateRecEmployeeSelect(document.getElementById('rec-search-employee')?.value || '');
                 }
-            } else if (targetView === 'reports' || targetView === 'templates') {
+            } else if (targetView === 'templates') {
                 if (typeof populateSelectors === 'function') populateSelectors();
             }
         });
@@ -912,28 +1026,33 @@ function updateHeaderTitles(view) {
 }
 
 // On-demand single full-employee loader so edits/renewals/ID cards work for any record across all pages
-async function ensureEmployeeLoaded(empId) {
+const employeeRevisions = new WeakMap();
+async function ensureEmployeeLoaded(empId, editor = null, requireRevision = false) {
     if (!empId) return null;
     const cachedFull = VSA_STATE.employeesById.get(empId);
-    if (cachedFull && cachedFull._isFullRecord) {
+    if (!editor && cachedFull?._isFullRecord && (!requireRevision || employeeRevisions.has(cachedFull))) {
         return cachedFull;
     }
+    const version = selectorVersion;
     try {
-        const res = await fetch(`/api/employees/${encodeURIComponent(empId)}`);
-        if (!res.ok) return VSA_STATE.employeesById.get(empId) || getEmployeePool().find(e => e.id === empId) || null;
+        const res = await fetch(`/api/employees/${encodeURIComponent(empId)}`, {cache:'no-store'});
+        if (!res.ok) return null;
         const fullEmp = await res.json();
+        if (leavingStaffPage || version !== selectorVersion || fullEmp?.id !== empId) return null;
+        const tag = res.headers.get('ETag');
+        if (/^"employee-[a-f0-9]{64}"$/.test(tag || '')) employeeRevisions.set(fullEmp, tag);
+        if ((editor || requireRevision) && !employeeRevisions.has(fullEmp)) return null;
+        if (editor) editor.tag = tag;
         fullEmp._isFullRecord = true;
         VSA_STATE.employeesById.set(empId, fullEmp);
         [VSA_STATE.allEmployeesPool, VSA_STATE.employees, VSA_STATE.directoryEmployees].forEach(arr => {
             if (!Array.isArray(arr)) return;
             const idx = arr.findIndex(e => e && e.id === empId);
             if (idx !== -1) arr[idx] = fullEmp;
-            else if (arr !== VSA_STATE.directoryEmployees) arr.push(fullEmp);
         });
         return fullEmp;
-    } catch (err) {
-        console.warn('On-demand employee fetch failed:', err);
-        return VSA_STATE.employeesById.get(empId) || getEmployeePool().find(e => e.id === empId) || null;
+    } catch {
+        return null;
     }
 }
 
@@ -970,144 +1089,122 @@ function matchesEmployeeSearchTokens(emp, query) {
     return tokens.every(tok => haystack.includes(tok) || compactHaystack.includes(tok.replace(/[\s\-+]/g, '')));
 }
 
-// Complete selector pool loader for ID Card Studio / Employee Record / Global Search / Templates
-let _selectorPoolPromise = null;
+// A shared list is usable only after every page of the same result set was read.
+let selectorRequest = null;
+let selectorVersion = 0;
+const selectorViews = ['id-cards', 'emp-record', 'templates'];
+
+function invalidateEmployeeSelectors() {
+    selectorVersion++;
+    for (const kind of ['id','rec']) {
+        const select = document.getElementById(kind + '-select-employee');
+        if (select) select.value = '';
+    }
+    resetEmployeeRecord();
+    loadIdCardDetails('');
+    selectorRequest?.controller.abort();
+    selectorRequest = null;
+    VSA_STATE.selectorLoaded = false;
+    VSA_STATE.employees = VSA_STATE.allEmployeesPool = [];
+    document.getElementById('search-results-dropdown')?.classList.add('hidden');
+}
+
+function showSelectorState(state) {
+    const view = selectorViews.find(id => !document.getElementById('view-' + id).classList.contains('hidden'));
+    const notice = document.getElementById('selector-recovery');
+    notice.hidden = !view || state === 'ready';
+    document.getElementById('selector-message').textContent = state === 'error'
+        ? 'Could not load the complete employee list. Try again before choosing staff.'
+        : 'Loading employees…';
+    const retry = document.getElementById('selector-retry');
+    retry.hidden = state !== 'error';
+    retry.onclick = () => { if (view) switchToView(view); };
+    for (const id of selectorViews) {
+        document.getElementById('view-' + id).classList.toggle('selector-unavailable', !notice.hidden && id === view);
+    }
+}
+
 async function ensureSummarySelectorPool(forceRefresh = false) {
-    if (VSA_STATE.selectorLoaded && !forceRefresh && Array.isArray(VSA_STATE.allEmployeesPool) && VSA_STATE.allEmployeesPool.length > 0) {
+    if (leavingStaffPage) return null;
+    if (forceRefresh) invalidateEmployeeSelectors();
+    if (VSA_STATE.selectorLoaded) {
+        showSelectorState('ready');
         return VSA_STATE.allEmployeesPool;
     }
-    if (_selectorPoolPromise && !forceRefresh) {
-        return _selectorPoolPromise;
-    }
+    showSelectorState('loading');
+    if (selectorRequest) return selectorRequest.promise;
 
-    _selectorPoolPromise = (async () => {
+    const controller = new AbortController();
+    const request = { controller };
+    selectorRequest = request;
+    request.promise = (async () => {
+        const collected = new Map();
+        let total;
         try {
-            const collected = [];
-            let page = 1;
-            let hasMore = true;
-
-            while (hasMore && page <= 20) {
-                const res = await fetch(`/api/employees?page=${page}&limit=5000&fields=summary`);
-                if (!res.ok) break;
-                const payload = await res.json();
-                const items = Array.isArray(payload?.employees) ? payload.employees : (Array.isArray(payload) ? payload : []);
-                if (items.length === 0) break;
-                collected.push(...items);
-                hasMore = Boolean(payload?.hasMore);
-                page++;
-            }
-
-            if (collected.length > 0 || forceRefresh) {
-                const mergedMap = new Map();
-                // Keep any previously known items only if not forceRefresh, otherwise rebuild cleanly from complete fetch
-                if (!forceRefresh && Array.isArray(VSA_STATE.allEmployeesPool)) {
-                    VSA_STATE.allEmployeesPool.forEach(item => {
-                        if (item && item.id) mergedMap.set(item.id, item);
-                    });
+            for (let page = 1; ; page++) {
+                const timeout = setTimeout(() => controller.abort(), 20000);
+                let payload;
+                try {
+                    const response = await fetch(`/api/employees?page=${page}&limit=500&fields=summary`,
+                        { cache:'no-store', signal:controller.signal });
+                    if (!response.ok) throw new Error('Employee list unavailable');
+                    payload = await response.json();
+                } finally {
+                    clearTimeout(timeout);
                 }
-                collected.forEach(item => {
-                    if (!item || !item.id) return;
-                    const existingFull = VSA_STATE.employeesById.get(item.id);
-                    if (existingFull && existingFull._isFullRecord) {
-                        mergedMap.set(item.id, existingFull);
-                    } else {
-                        VSA_STATE.employeesById.set(item.id, item);
-                        mergedMap.set(item.id, item);
-                    }
-                });
-                const pool = Array.from(mergedMap.values());
-                VSA_STATE.allEmployeesPool = pool;
-                VSA_STATE.employees = pool;
-                VSA_STATE.selectorLoaded = true;
+                if (request !== selectorRequest || leavingStaffPage) return null;
+                total ??= payload.total;
+                const rows = payload.employees;
+                if (!Number.isSafeInteger(total) || total < 0 || total !== payload.total ||
+                    payload.page !== page || payload.limit !== 500 || !Array.isArray(rows) ||
+                    rows.length !== Math.min(500, total - collected.size)) throw new Error('Inconsistent list');
+                for (const row of rows) {
+                    if (!row?.id || collected.has(row.id)) throw new Error('Invalid employee page');
+                    collected.set(row.id, row);
+                }
+                if (payload.hasMore !== (collected.size < total)) throw new Error('Incomplete employee list');
+                if (!payload.hasMore) break;
             }
 
-            if (typeof populateIdEmployeeSelect === 'function') {
-                populateIdEmployeeSelect(document.getElementById('id-search-employee')?.value || '');
-            }
-            if (typeof populateRecEmployeeSelect === 'function') {
-                populateRecEmployeeSelect(document.getElementById('rec-search-employee')?.value || '');
-            }
-            const tplPreviewEmpSel = document.getElementById('tpl-preview-emp-select');
-            if (tplPreviewEmpSel && typeof populateSelectors === 'function') populateSelectors();
-        } catch (err) {
-            console.warn('Lazy summary selector load skipped:', err.message);
+            // Replace the old snapshot. Merging would reintroduce removed records.
+            const pool = [...collected.values()];
+            VSA_STATE.employeesById = collected;
+            VSA_STATE.allEmployeesPool = VSA_STATE.employees = pool;
+            VSA_STATE.selectorLoaded = true;
+            populateSelectors();
+            populateIdEmployeeSelect(document.getElementById('id-search-employee')?.value || '');
+            populateRecEmployeeSelect(document.getElementById('rec-search-employee')?.value || '');
+            showSelectorState('ready');
+            return pool;
+        } catch {
+            if (request !== selectorRequest || leavingStaffPage) return null;
+            VSA_STATE.selectorLoaded = false;
+            VSA_STATE.employees = VSA_STATE.allEmployeesPool = [];
+            showSelectorState('error');
+            return null;
         } finally {
-            _selectorPoolPromise = null;
+            if (selectorRequest === request) selectorRequest = null;
         }
-        return getEmployeePool();
     })();
-
-    return _selectorPoolPromise;
+    return request.promise;
 }
 
 // Fetch lightweight startup state (summary KPIs + paginated page 1 summaries + classifications — zero unbounded /api/db dump)
 async function fetchData() {
     try {
         let classifications = {};
-        let initialPageRows = null;
-        const activeView = (window.location.hash || '#dashboard').slice(1).split('?')[0] || 'dashboard';
-        const shouldFetchDirPage = activeView === 'employees';
+        const refreshDirectory = VSA_STATE._initialFetchDone;
 
         try {
-            const pageLimit = VSA_STATE.directoryPagination?.limit || 50;
-            const pageNum = VSA_STATE.directoryPagination?.page || 1;
-            const [analyticsRes, pageRes, classRes, templatesRes] = await Promise.all([
-                fetch('/api/analytics/overview'),
-                shouldFetchDirPage
-                    ? fetch(`/api/employees?page=${pageNum}&limit=${pageLimit}&excludePending=true&fields=summary`)
-                    : Promise.resolve(null),
-                fetch('/api/classifications'),
+            const [, classRes, templatesRes] = await Promise.all([
+                refreshDashboardAnalytics(),
+                fetch('/api/classifications').catch(() => null),
                 fetch('/api/templates').catch(() => null)
             ]);
 
-            if (analyticsRes.status === 401 || (pageRes && pageRes.status === 401)) {
-                sessionStorage.removeItem('currentUser');
-                window.location.href = '/login.html';
-                return;
-            }
+            if (leavingStaffPage) return;
 
-            if (analyticsRes.ok) {
-                const overview = await analyticsRes.json();
-                VSA_STATE.analyticsOverview = overview;
-                VSA_STATE.summaryMetrics = {
-                    ...(overview.kpis || {}),
-                    departmentBreakdown: overview.breakdowns?.department || [],
-                    statusBreakdown: overview.breakdowns?.status || [],
-                    cardsSummary: overview.cards || null,
-                    documentsSummary: overview.documents || null,
-                    bulkJobsSummary: overview.bulkJobs || null,
-                    recentEmployees: overview.recentEmployees || [],
-                    alerts: overview.alerts || [],
-                    filterOptions: overview.filterOptions || {}
-                };
-            }
-
-            const dupCount = Number(
-                VSA_STATE.analyticsOverview?.kpis?.duplicateFlagsOpen
-                ?? VSA_STATE.summaryMetrics?.duplicateFlagsOpen
-                ?? 0
-            );
-            const dupBadge = document.getElementById('dup-queue-badge');
-            if (dupBadge && (VSA_STATE.analyticsOverview || VSA_STATE.summaryMetrics)) {
-                dupBadge.textContent = String(dupCount);
-                dupBadge.className = dupCount > 0 ? 'badge badge-pending' : 'badge badge-active';
-            }
-
-            if (pageRes && pageRes.ok) {
-                const paged = await pageRes.json();
-                initialPageRows = Array.isArray(paged.employees) ? paged.employees : (Array.isArray(paged) ? paged : []);
-                VSA_STATE.directoryPagination = {
-                    page: Number(paged.page || 1),
-                    limit: Number(paged.limit || 50),
-                    total: Number(paged.total ?? initialPageRows.length),
-                    totalPages: Math.max(1, Number(paged.totalPages || 1)),
-                    nextCursor: paged.nextCursor || null,
-                    hasMore: Boolean(paged.hasMore),
-                    queryTimeMs: Number(paged.queryTimeMs || 0)
-                };
-            }
-
-            if (classRes.ok) {
+            if (classRes?.ok) {
                 classifications = await classRes.json();
             }
             VSA_STATE.templates = (templatesRes && templatesRes.ok) ? await templatesRes.json() : [];
@@ -1117,35 +1214,14 @@ async function fetchData() {
             console.warn('⚡ Transient network error during lightweight startup fetch:', fetchErr);
         }
 
-        if (Array.isArray(initialPageRows)) {
-            const normalizedRows = initialPageRows.map(emp => {
-                if (!emp || !emp.id) return emp;
-                const cached = VSA_STATE.employeesById.get(emp.id);
-                if (cached && cached._isFullRecord) return cached;
-                VSA_STATE.employeesById.set(emp.id, emp);
-                return emp;
-            }).filter(Boolean);
-            VSA_STATE.directoryEmployees = normalizedRows;
-            if (!VSA_STATE.selectorLoaded || normalizedRows.length >= (VSA_STATE.allEmployeesPool?.length || 0)) {
-                VSA_STATE.allEmployeesPool = normalizedRows.slice();
-                VSA_STATE.employees = normalizedRows.slice();
-            }
-            try { localStorage.removeItem('vsa_last_employees_cache'); } catch (_) {}
-        } else {
-            VSA_STATE._directoryDirty = true;
-        }
-
         VSA_STATE.clients = [];
         VSA_STATE.departments = classifications.departments || VSA_STATE.summaryMetrics?.filterOptions?.departments || [];
         VSA_STATE.designations = classifications.designations || VSA_STATE.summaryMetrics?.filterOptions?.designations || [];
         VSA_STATE.manpowerTypes = classifications.manpowerTypes || [];
 
-        // Paint critical KPIs, selectors, and templates immediately; defer directory rendering until tab is active
-        renderDashboard();
         populateSelectors();
-        if (shouldFetchDirPage && typeof renderEmployeeDirectory === 'function') {
-            VSA_STATE._directoryDirty = false;
-            renderEmployeeDirectory(VSA_STATE.directoryPagination?.page || 1, { usePreloadedPage: Array.isArray(initialPageRows) });
+        if (refreshDirectory && !document.getElementById('view-employees')?.classList.contains('hidden')) {
+            await renderEmployeeDirectory();
         }
         renderClassificationsManager();
         renderTemplatesList();
@@ -1211,38 +1287,92 @@ async function fetchData() {
 // A. Dashboard Rendering (Backed strictly by server SQL /api/analytics/overview & summary-metrics — zero client-cache estimates)
 let _dashboardDimTabsBound = false;
 
+let dashboardRequest;
+const dashboardMetrics = {
+    kpis: ['totalEmployees', 'activeEmployees', 'pendingEmployees', 'inactiveEmployees', 'suspendedEmployees',
+        'activeRate', 'expiredOrExpiring', 'duplicateFlagsOpen'],
+    cards: ['activeCards', 'expiringSoonCards', 'expiredCards', 'revokedCards', 'replacedCards',
+        'verificationsLast30d', 'verificationsTotal', 'renewalsTotal'],
+    documents: ['verified', 'pendingReview', 'uploaded', 'rejected', 'expired', 'missing', 'totalCurrent', 'totalVersions'],
+    bulkJobs: ['totalJobs', 'totalCardsRendered', 'totalCardFailures']
+};
+
+function validDashboardOverview(data) {
+    const count = n => Number.isSafeInteger(n) && n >= 0;
+    return Object.entries(dashboardMetrics).every(([section, keys]) =>
+        keys.every(key => count(data?.[section]?.[key]))) &&
+        data.kpis.activeRate <= 100 && data.kpis.activeEmployees <= data.kpis.totalEmployees &&
+        ['department','designation','district','state','location','status'].every(dim => {
+            const rows = data.breakdowns?.[dim];
+            return Array.isArray(rows) && rows.every(row => typeof row?.name === 'string' && count(row.count));
+        }) &&
+        Array.isArray(data.recentEmployees) && data.recentEmployees.every(row => row?.id) &&
+        Array.isArray(data.alerts) && data.alerts.every(row => row?.title);
+}
+
+function setDashboardState(state, message) {
+    const view = document.getElementById('view-dashboard');
+    view.dataset.state = state;
+    document.getElementById('dashboard-status').textContent = message;
+    const refresh = document.getElementById('dashboard-refresh');
+    refresh.disabled = state === 'loading';
+    refresh.textContent = state === 'error' ? 'Try again' : 'Refresh';
+}
+
 async function refreshDashboardAnalytics() {
+    if (leavingStaffPage) return;
+    dashboardRequest?.abort();
+    const request = new AbortController();
+    dashboardRequest = request;
+    const timeout = setTimeout(() => request.abort(), 15000);
+    const badge = document.getElementById('dup-queue-badge');
+    setDashboardState('loading', VSA_STATE.analyticsOverview ? 'Refreshing dashboard…' : 'Loading dashboard…');
     try {
-        const res = await fetch('/api/analytics/overview');
-        if (res.status === 401) {
-            sessionStorage.removeItem('currentUser');
-            window.location.href = '/login.html';
-            return;
+        const res = await fetch('/api/analytics/overview', { cache: 'no-store', signal: request.signal });
+        if (!res.ok) throw new Error('Dashboard unavailable');
+        const overview = await res.json();
+        if (leavingStaffPage || dashboardRequest !== request) return;
+        if (!validDashboardOverview(overview)) throw new Error('Incomplete dashboard');
+        VSA_STATE.analyticsOverview = overview;
+        VSA_STATE.summaryMetrics = {
+            ...overview.kpis,
+            departmentBreakdown: overview.breakdowns.department,
+            statusBreakdown: overview.breakdowns.status,
+            cardsSummary: overview.cards,
+            documentsSummary: overview.documents,
+            bulkJobsSummary: overview.bulkJobs,
+            recentEmployees: overview.recentEmployees,
+            alerts: overview.alerts,
+            filterOptions: overview.filterOptions || {}
+        };
+        if (badge) {
+            const count = overview.kpis.duplicateFlagsOpen;
+            badge.textContent = String(count);
+            badge.className = count > 0 ? 'badge badge-pending' : 'badge badge-active';
         }
-        if (res.ok) {
-            const overview = await res.json();
-            VSA_STATE.analyticsOverview = overview;
-            VSA_STATE.summaryMetrics = {
-                ...(overview.kpis || {}),
-                departmentBreakdown: overview.breakdowns?.department || [],
-                statusBreakdown: overview.breakdowns?.status || [],
-                cardsSummary: overview.cards || null,
-                documentsSummary: overview.documents || null,
-                bulkJobsSummary: overview.bulkJobs || null,
-                recentEmployees: overview.recentEmployees || [],
-                alerts: overview.alerts || [],
-                filterOptions: overview.filterOptions || {}
-            };
-            const dupBadge = document.getElementById('dup-queue-badge');
-            if (dupBadge) {
-                const cnt = Number(overview.kpis?.duplicateFlagsOpen || 0);
-                dupBadge.textContent = String(cnt);
-                dupBadge.className = cnt > 0 ? 'badge badge-pending' : 'badge badge-active';
-            }
-            renderDashboard();
+        renderDashboard();
+        const time = new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+        setDashboardState('ready', 'Updated at ' + time);
+    } catch {
+        if (leavingStaffPage || dashboardRequest !== request) return;
+        VSA_STATE.analyticsOverview = VSA_STATE.summaryMetrics = null;
+        if (badge) badge.textContent = '—';
+        document.getElementById('pending-approval-alert').classList.add('hidden');
+        document.getElementById('ai-advisor-row').classList.add('hidden');
+        document.getElementById('gauge-active-path').setAttribute('stroke-dashoffset', '251.3');
+        document.getElementById('distribution-chart-container').replaceChildren();
+        document.getElementById('dashboard-alerts').replaceChildren();
+        document.querySelectorAll('#view-dashboard .stat-card-value, #kpi-docs-total-badge, #gauge-percentage-text, .gauge-legend strong')
+            .forEach(el => { el.textContent = '—'; });
+        document.getElementById('recent-employees-table').innerHTML =
+            '<tr><td colspan="6" class="text-center">Recent records unavailable.</td></tr>';
+        setDashboardState('error', 'Dashboard data unavailable. Check your connection and try again.');
+    } finally {
+        clearTimeout(timeout);
+        if (dashboardRequest === request && !leavingStaffPage) {
+            dashboardRequest = null;
+            updateInboxBadgeCounter();
         }
-    } catch (err) {
-        console.warn('Analytics overview refresh skipped:', err.message);
     }
 }
 
@@ -1259,7 +1389,7 @@ function bindAnalyticsDimensionTabs() {
         tabContainer.querySelectorAll('.analytics-dim-btn').forEach((b) => {
             const active = b.getAttribute('data-dim') === dim;
             b.className = active ? 'btn btn-primary analytics-dim-btn' : 'btn btn-outline analytics-dim-btn';
-            b.setAttribute('aria-selected', active ? 'true' : 'false');
+            b.setAttribute('aria-pressed', active ? 'true' : 'false');
         });
         renderDistributionChart();
     });
@@ -1268,98 +1398,44 @@ function bindAnalyticsDimensionTabs() {
 function renderDashboard() {
     bindAnalyticsDimensionTabs();
 
-    const overview = VSA_STATE.analyticsOverview;
-    const kpis = overview?.kpis || VSA_STATE.summaryMetrics;
+    // Only complete, validated snapshots reach the renderer.
+    const { kpis, cards, documents: docs, bulkJobs: bulk } = VSA_STATE.analyticsOverview;
+    const { totalEmployees, activeEmployees, pendingEmployees, activeRate } = kpis;
+    const setText = (id, value) => { document.getElementById(id).textContent = value; };
+    const rate = totalEmployees ? activeRate + '%' : '—';
+    document.getElementById('pending-approval-alert').classList.toggle('hidden', !pendingEmployees);
+    setText('review-submissions', window.hasClientPerm('employees:status') ? 'Review submissions' : 'View submissions');
+    setText('pending-approval-alert-text', pendingEmployees
+        ? `${pendingEmployees} pending employee registration${pendingEmployees > 1 ? 's' : ''} awaiting review.`
+        : '');
+    setText('stat-total-employees', totalEmployees);
+    setText('stat-active-employees', activeEmployees);
+    setText('stat-expired-ids', kpis.expiredOrExpiring);
+    setText('stat-active-rate', rate);
+    setText('status-active', activeEmployees);
+    setText('status-inactive', kpis.inactiveEmployees);
+    setText('status-suspended', kpis.suspendedEmployees);
+    setText('gauge-percentage-text', rate);
+    document.getElementById('gauge-active-path').setAttribute('stroke-dashoffset', 251.3 * (1 - activeRate / 100));
 
-    const totalEl = document.getElementById('stat-total-employees');
-    const activeEl = document.getElementById('stat-active-employees');
-    const expiredEl = document.getElementById('stat-expired-ids');
-    const rateEl = document.getElementById('stat-active-rate');
+    setText('kpi-cards-active', cards.activeCards);
+    setText('kpi-cards-expiring', cards.expiringSoonCards);
+    setText('kpi-cards-expired', cards.expiredCards);
+    setText('kpi-cards-revoked', `${cards.revokedCards} / ${cards.replacedCards}`);
+    setText('kpi-cards-scans', `${cards.verificationsLast30d} (${cards.verificationsTotal})`);
+    setText('kpi-cards-renewals', cards.renewalsTotal);
+    setText('kpi-docs-verified', docs.verified);
+    setText('kpi-docs-pending', docs.pendingReview);
+    setText('kpi-docs-uploaded', docs.uploaded);
+    setText('kpi-docs-flagged', docs.rejected + docs.expired + docs.missing);
+    setText('kpi-docs-total-badge', `${docs.totalCurrent} current / ${docs.totalVersions} versions`);
+    setText('kpi-bulk-total', bulk.totalJobs);
+    setText('kpi-bulk-rendered', `${bulk.totalCardsRendered} (${bulk.totalCardFailures} err)`);
 
-    if (!kpis) {
-        if (totalEl) totalEl.textContent = '—';
-        if (activeEl) activeEl.textContent = '—';
-        if (expiredEl) expiredEl.textContent = '—';
-        if (rateEl) rateEl.textContent = '—';
-    } else {
-        const totalGuards = Number(kpis.totalEmployees || 0);
-        const activeGuards = Number(kpis.activeEmployees || 0);
-        const pendingGuards = Number(kpis.pendingEmployees || 0);
-        const expiredOrExpiring = Number(kpis.expiredOrExpiring || 0);
-        const activeRate = Number(kpis.activeRate || 0);
-
-        const alertBanner = document.getElementById('pending-approval-alert');
-        const alertText = document.getElementById('pending-approval-alert-text');
-        if (alertBanner && alertText) {
-            if (pendingGuards > 0) {
-                alertText.textContent = `You have ${pendingGuards} pending employee registration${pendingGuards > 1 ? 's' : ''} awaiting review.`;
-                alertBanner.classList.remove('hidden');
-            } else {
-                alertBanner.classList.add('hidden');
-            }
-        }
-
-        if (totalEl) totalEl.textContent = totalGuards;
-        if (activeEl) activeEl.textContent = activeGuards;
-        if (expiredEl) expiredEl.textContent = expiredOrExpiring;
-        if (rateEl) rateEl.textContent = activeRate + '%';
-
-        const gaugePath = document.getElementById('gauge-active-path');
-        const gaugeText = document.getElementById('gauge-percentage-text');
-        if (gaugePath && gaugeText) {
-            const offset = 251.3 * (1 - activeRate / 100);
-            gaugePath.setAttribute('stroke-dashoffset', offset);
-            gaugeText.textContent = activeRate + '%';
-        }
-    }
-
-    // Populate Card Lifecycle, Verifications, Documents & Bulk Job SQL KPIs
-    const cards = overview?.cards || kpis?.cardsSummary || null;
-    const docs = overview?.documents || kpis?.documentsSummary || null;
-    const bulk = overview?.bulkJobs || kpis?.bulkJobsSummary || null;
-    const setText = (id, value) => {
-        const el = document.getElementById(id);
-        if (el) el.textContent = value;
-    };
-
-    if (cards) {
-        setText('kpi-cards-active', String(cards.activeCards ?? 0));
-        setText('kpi-cards-expiring', String(cards.expiringSoonCards ?? 0));
-        setText('kpi-cards-expired', String(cards.expiredCards ?? 0));
-        setText('kpi-cards-revoked', `${cards.revokedCards ?? 0} / ${cards.replacedCards ?? 0}`);
-        setText('kpi-cards-scans', `${cards.verificationsLast30d ?? 0} (${cards.verificationsTotal ?? 0})`);
-        setText('kpi-cards-renewals', String(cards.renewalsTotal ?? 0));
-    }
-    if (docs) {
-        const flaggedDocs = Number(docs.rejected || 0) + Number(docs.expired || 0) + Number(docs.missing || 0);
-        setText('kpi-docs-verified', String(docs.verified ?? 0));
-        setText('kpi-docs-pending', String(docs.pendingReview ?? 0));
-        setText('kpi-docs-uploaded', String(docs.uploaded ?? 0));
-        setText('kpi-docs-flagged', String(flaggedDocs));
-        setText('kpi-docs-total-badge', `${docs.totalCurrent ?? 0} current / ${docs.totalVersions ?? 0} versions`);
-    }
-    if (bulk) {
-        setText('kpi-bulk-total', String(bulk.totalJobs ?? 0));
-        setText('kpi-bulk-rendered', `${bulk.totalCardsRendered ?? 0} (${bulk.totalCardFailures ?? 0} err)`);
-    }
-
-    const srcBadge = document.getElementById('analytics-sql-source-badge');
-    if (srcBadge && overview?.source) {
-        srcBadge.textContent = overview.source === 'postgresql_sql'
-            ? `Live PostgreSQL SQL (${overview.queryTimeMs || 0}ms)`
-            : `Isolated SQL/DB Parity (${overview.queryTimeMs || 0}ms)`;
-    }
-
-    // Render multi-dimension chart using authoritative server breakdowns
     renderDistributionChart();
-
-    // Render Alerts
     renderDashboardAlerts();
-
-    // Render Recent Personnel
     renderRecentEmployeesTable();
-
-    // Load AI Dashboard Insights
+    if (typeof lucide !== 'undefined') lucide.createIcons({ root: document.getElementById('view-dashboard') });
     fetchAiDashboardInsights();
 }
 
@@ -1372,6 +1448,7 @@ async function fetchAiDashboardInsights() {
     if (!container) return;
 
     if (CACHED_AI_INSIGHTS) {
+        document.getElementById('ai-advisor-row')?.classList.remove('hidden');
         renderAiInsightsList(CACHED_AI_INSIGHTS);
         return;
     }
@@ -1397,7 +1474,7 @@ async function fetchAiDashboardInsights() {
         }
 
         const data = await response.json();
-        if (data.configured === false) {
+        if (!VSA_STATE.analyticsOverview || data.configured === false) {
             document.getElementById('ai-advisor-row')?.classList.add('hidden');
             return;
         }
@@ -1489,113 +1566,97 @@ function renderAiInsightsList(insights) {
     });
 }
 
-window.showPendingApprovals = function() {
-    window.location.hash = 'employees';
-    setTimeout(() => {
-        const statusFilter = document.getElementById('emp-filter-status');
-        if (statusFilter) {
-            statusFilter.value = 'Pending';
-        }
-        renderEmployeeDirectory();
-    }, 50);
-};
+function resetDirectoryFilters({ status = 'all', cardStatus = '' } = {}) {
+    const setVal = (id, val = '') => {
+        const el = document.getElementById(id);
+        if (el) el.value = val;
+    };
+    setVal('emp-filter-designation', '');
+    setVal('emp-filter-department', '');
+    setVal('emp-filter-location', '');
+    setVal('emp-filter-status', status);
+    setVal('emp-filter-search', '');
+    setVal('emp-filter-district', '');
+    setVal('emp-filter-state', '');
+    setVal('emp-filter-doc-complete', '');
+    setVal('emp-filter-card-status', cardStatus);
+    setVal('emp-filter-date-from', '');
+    setVal('emp-filter-date-to', '');
+    if (VSA_STATE.directoryPagination) VSA_STATE.directoryPagination.page = 1;
+}
+
+function openDashboardDirectory() {
+    if (window.location.hash !== '#employees') history.pushState(null, '', '#employees');
+    switchToView('employees');
+    document.getElementById('emp-filter-search')?.focus({ preventScroll: true });
+    document.getElementById('view-viewport')?.scrollTo(0, 0);
+}
 
 function renderDistributionChart() {
     const container = document.getElementById('distribution-chart-container');
     if (!container) return;
-    container.innerHTML = '';
-
+    container.replaceChildren();
     const dim = VSA_STATE.activeAnalyticsDimension || 'department';
-    const dimMeta = {
-        department: { title: 'Department-wise Guard Distribution', filterId: 'emp-filter-department' },
-        designation: { title: 'Designation-wise Guard Distribution', filterId: 'emp-filter-designation' },
-        district: { title: 'District-wise Guard Distribution', filterId: 'emp-filter-district' },
-        state: { title: 'State-wise Guard Distribution', filterId: 'emp-filter-state' },
-        location: { title: 'Work Location Guard Distribution', filterId: 'emp-filter-location' },
-        status: { title: 'Status-wise Guard Distribution', filterId: 'emp-filter-status' }
+    const titles = {
+        department: 'Department', designation: 'Designation', district: 'District',
+        state: 'State', location: 'Work location', status: 'Status'
     };
-    const meta = dimMeta[dim] || dimMeta.department;
-    const titleEl = document.getElementById('analytics-chart-title');
-    if (titleEl) titleEl.textContent = meta.title;
-
-    const breakdownRows = VSA_STATE.analyticsOverview?.breakdowns?.[dim]
-        || (dim === 'department' ? VSA_STATE.summaryMetrics?.departmentBreakdown : null)
-        || (dim === 'status' ? VSA_STATE.summaryMetrics?.statusBreakdown : null);
-
-    if (!Array.isArray(breakdownRows)) {
-        container.innerHTML = '<div class="placeholder-message">Loading authoritative SQL breakdown...</div>';
+    const rows = VSA_STATE.analyticsOverview?.breakdowns[dim] || [];
+    document.getElementById('analytics-chart-title').textContent =
+        titles[dim] + ' breakdown' + (rows.length > 12 ? ' · Top 12' : '');
+    if (!rows.length) {
+        container.textContent = 'No staff records to group yet.';
         return;
     }
 
-    const entries = breakdownRows.slice(0, 12).map((b) => [b.name, Number(b.count || 0), Number(b.activeCount ?? b.count ?? 0)]);
-
-    if (entries.length === 0) {
-        container.innerHTML = `<div class="placeholder-message">No ${escapeHtml(dim)} breakdown data available.</div>`;
-        return;
-    }
-
-    const maxCount = Math.max(...entries.map((e) => e[1]));
-    const maxBarContainerWidth = 400;
-
-    let svgHtml = `<svg width="100%" height="100%" viewBox="0 0 600 ${entries.length * 40 + 30}" xmlns="http://www.w3.org/2000/svg">`;
-
-    for (let i = 0; i <= 4; i++) {
-        const pct = i * 0.25;
-        const x = 160 + pct * maxBarContainerWidth;
-        const guideValue = Math.round(pct * maxCount);
-        svgHtml += `
-            <line x1="${x}" y1="10" x2="${x}" y2="${entries.length * 40 + 10}" stroke="var(--vs-border-subtle)" stroke-width="1" stroke-dasharray="3 3"/>
-            <text x="${x}" y="${entries.length * 40 + 25}" fill="var(--vs-text-muted)" font-size="9" font-family="var(--vs-font-mono)" font-weight="600" text-anchor="middle">${guideValue}</text>
-        `;
-    }
-
-    entries.forEach(([label, count, activeCount], idx) => {
-        const y = 18 + idx * 40;
-        const barWidth = maxCount > 0 ? (count / maxCount) * maxBarContainerWidth : 0;
-        const fullLabel = toTitleCase(label);
-        const displayLabel = fullLabel.length > 20 ? fullLabel.substring(0, 18) + '..' : fullLabel;
-
-        svgHtml += `
-            <g class="chart-bar-group" data-dim="${escapeHtml(dim)}" data-value="${escapeHtml(label)}" style="cursor: pointer;">
-                <title>${escapeHtml(fullLabel)} (${count} total / ${activeCount} active)</title>
-                <text x="10" y="${y + 11}" fill="var(--vs-text-primary)" font-size="12px" font-family="inherit" font-weight="500">${escapeHtml(displayLabel)}</text>
-                <rect x="160" y="${y}" width="${maxBarContainerWidth}" height="14" rx="7" fill="var(--vs-surface-3)" stroke="var(--vs-border-subtle)" stroke-width="0.5"/>
-                <rect x="160" y="${y}" width="${barWidth}" height="14" rx="7" fill="url(#barGoldGradient)"/>
-                <text x="580" y="${y + 11}" fill="var(--vs-accent-emerald)" font-size="11px" font-family="var(--vs-font-mono)" font-weight="700" text-anchor="end">${count}</text>
-            </g>
-        `;
-    });
-
-    svgHtml += `
-        <defs>
-            <linearGradient id="barGoldGradient" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stop-color="#059669"/>
-                <stop offset="100%" stop-color="#10b981"/>
-            </linearGradient>
-        </defs>
-    </svg>`;
-
-    container.innerHTML = svgHtml;
-
-    container.querySelectorAll('.chart-bar-group').forEach((group) => {
-        group.addEventListener('click', function() {
-            const val = this.getAttribute('data-value') || '';
-            const filterIds = [
-                'emp-filter-designation', 'emp-filter-department', 'emp-filter-location',
-                'emp-filter-status', 'emp-filter-search', 'emp-filter-district', 'emp-filter-state'
-            ];
-            filterIds.forEach((id) => {
-                const el = document.getElementById(id);
-                if (el) el.value = '';
+    const entries = rows.slice(0, 12);
+    const max = Math.max(1, ...entries.map(row => row.count));
+    for (const { name, count } of entries) {
+        // Reserved directory filters have different semantics from a literal bucket.
+        const canFilter = !['unassigned', 'unspecified', 'all'].includes(name.toLowerCase()) &&
+            !(dim === 'status' && ['expired', 'archived'].includes(name.toLowerCase()));
+        const bar = document.createElement(canFilter ? 'button' : 'div');
+        bar.className = 'chart-bar-group';
+        const label = document.createElement('span');
+        label.textContent = name;
+        const total = document.createElement('strong');
+        total.textContent = count;
+        const track = document.createElement('span');
+        track.className = 'distribution-track';
+        track.style.setProperty('--share', (count / max * 100) + '%');
+        bar.append(label, total, track);
+        if (canFilter) {
+            bar.type = 'button';
+            bar.dataset.value = name;
+            bar.setAttribute('aria-label', name + ', ' + count + ' records. Open in directory');
+            bar.addEventListener('click', () => {
+                resetDirectoryFilters();
+                const filter = document.getElementById('emp-filter-' + dim);
+                // Historical labels may no longer appear in the registration choices.
+                if (![...filter.options].some(option => option.value === name)) filter.add(new Option(name, name));
+                filter.value = name;
+                openDashboardDirectory();
             });
-            const targetFilter = document.getElementById(meta.filterId);
-            if (targetFilter && val !== 'Unassigned' && val !== 'Unspecified') {
-                targetFilter.value = val;
-            }
-            switchToView('employees');
-            renderEmployeeDirectory(1);
-        });
-    });
+        }
+        container.appendChild(bar);
+    }
+}
+
+function canGenerateEmployeeCard(emp) {
+    return window.hasClientPerm('cards:generate') && emp?.status === 'Active' && !emp.isArchived &&
+        (!emp.canonicalStatus || emp.canonicalStatus === 'ACTIVE');
+}
+
+function dashboardAlertAction(label) {
+    const required = label === 'Renew ID' ? 'cards:renew' : 'employees:update';
+    return window.hasClientPerm(required) ? label : 'View profile';
+}
+
+function openDashboardAlert(empId, label) {
+    const action = dashboardAlertAction(label);
+    if (action === 'View profile') return openEmployeeProfile(empId);
+    if (action === 'Renew ID') return openCardRenewalModal(empId);
+    window.location.hash = `emp-registration?mode=edit&id=${encodeURIComponent(empId)}`;
 }
 
 function renderDashboardAlerts() {
@@ -1605,7 +1666,7 @@ function renderDashboardAlerts() {
 
     const alerts = VSA_STATE.analyticsOverview?.alerts || VSA_STATE.summaryMetrics?.alerts || null;
     if (!Array.isArray(alerts)) {
-        container.innerHTML = '<div class="placeholder-message">Loading SQL alerts...</div>';
+        container.innerHTML = '<div class="placeholder-message">Alerts unavailable.</div>';
         return;
     }
 
@@ -1613,7 +1674,7 @@ function renderDashboardAlerts() {
         container.innerHTML = `
             <div class="placeholder-message">
                 <i data-lucide="check-circle" class="gold-text" style="font-size: 24px;"></i>
-                <p class="text-muted mt-2">All personnel records are verified and up-to-date.</p>
+                <p class="text-muted mt-2">No urgent ID or document alerts.</p>
             </div>
         `;
         return;
@@ -1642,7 +1703,7 @@ function renderDashboardAlerts() {
             </div>
             ${alert.empId ? `
             <button class="alert-action-btn" data-id="${escapeHtml(alert.empId)}">
-                ${escapeHtml(alert.actionLabel)}
+                ${escapeHtml(dashboardAlertAction(alert.actionLabel))}
             </button>
             ` : ''}
         `;
@@ -1654,15 +1715,10 @@ function renderDashboardAlerts() {
             e.stopPropagation();
             const empId = this.getAttribute('data-id');
             const label = this.textContent.trim();
-            if (label === 'Renew ID') {
-                openCardRenewalModal(empId);
-            } else {
-                window.location.hash = `emp-registration?mode=edit&id=${empId}`;
-            }
+            openDashboardAlert(empId, label);
         });
     });
 
-    if (typeof refreshNotificationsPopover === 'function') refreshNotificationsPopover();
 }
 
 function renderRecentEmployeesTable() {
@@ -1672,12 +1728,12 @@ function renderRecentEmployeesTable() {
 
     const recent = VSA_STATE.analyticsOverview?.recentEmployees || VSA_STATE.summaryMetrics?.recentEmployees || null;
     if (!Array.isArray(recent)) {
-        tbody.innerHTML = '<tr><td colspan="6" class="text-center">Loading recent SQL records...</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center">Recent records unavailable.</td></tr>';
         return;
     }
 
     if (recent.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" class="text-center">No employees found.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center">No records yet.</td></tr>';
         return;
     }
 
@@ -1705,8 +1761,8 @@ function renderRecentEmployeesTable() {
                     <span class="badge ${emp.status === 'Active' ? 'badge-active' : (emp.status === 'Pending' ? 'badge-pending' : 'badge-suspended')}">${escapeHtml(emp.status)}</span>
                     <div style="display: flex; gap: 6px;">
                         <button class="btn-recent-profile" data-id="${escapeHtml(emp.id)}" title="View Full Profile"><i data-lucide="user-check" style="width: 13px; height: 13px;"></i></button>
-                        <button class="btn-recent-edit" data-id="${escapeHtml(emp.id)}" title="Edit details"><i data-lucide="edit-3" style="width: 13px; height: 13px;"></i></button>
-                        <button class="btn-recent-card" data-id="${escapeHtml(emp.id)}" title="Download ID"><i data-lucide="credit-card" style="width: 13px; height: 13px;"></i></button>
+                        ${window.hasClientPerm('employees:update') ? `<button class="btn-recent-edit" data-id="${escapeHtml(emp.id)}" title="Edit details"><i data-lucide="edit-3" style="width: 13px; height: 13px;"></i></button>` : ''}
+                        ${canGenerateEmployeeCard(emp) ? `<button class="btn-recent-card" data-id="${escapeHtml(emp.id)}" title="Download ID"><i data-lucide="credit-card" style="width: 13px; height: 13px;"></i></button>` : ''}
                     </div>
                 </div>
             </td>
@@ -1777,7 +1833,38 @@ function updateDirectoryPaginationUI() {
 }
 
 // B. Employee Directory (Server-Side Multi-Filter & Pagination Engine)
-let directoryFetchSeq = 0;
+let directoryRequest;
+let directorySearchTimer;
+let directoryFailurePage = 0;
+
+function setDirectoryPending(message = 'Loading employees…', failedPage = 0) {
+    directoryFailurePage = failedPage;
+    VSA_STATE.directoryEmployees = [];
+    document.getElementById('employees-list-tbody').replaceChildren();
+    document.getElementById('employees-card-grid').replaceChildren();
+    document.getElementById('employees-list-table-container').classList.add('hidden');
+    document.getElementById('bulk-action-banner').classList.add('hidden');
+    document.getElementById('directory-feedback').textContent = message;
+    document.getElementById('directory-retry').hidden = !failedPage;
+    document.getElementById('dir-page-summary').textContent = '';
+    document.getElementById('dir-page-indicator').textContent = '—';
+    document.getElementById('btn-dir-prev').disabled = true;
+    document.getElementById('btn-dir-next').disabled = true;
+}
+
+function directoryStatusControl(emp) {
+    const current = emp.isArchived ? 'Archived' : emp.status;
+    if (!window.hasClientPerm('employees:status')) return `<span class="badge">${escapeHtml(current)}</span>`;
+    const statuses = ['Active','Suspended','Fired','Left','On Leave','Inactive','Archived'];
+    // A registration state can be displayed without making it a general reassignment option.
+    const choices = statuses.includes(current) ? statuses : [current, ...statuses];
+    const options = choices.map(value =>
+        `<option value="${escapeHtml(value)}" ${value === current ? 'selected' : ''} ${statuses.includes(value) ? '' : 'disabled'}>${escapeHtml(value)}</option>`
+    ).join('');
+    return `<select class="directory-status-select" data-id="${escapeHtml(emp.id)}" data-status="${escapeHtml(current)}"
+        aria-label="Change employee status for ${escapeHtml(emp.id)}">${options}</select>`;
+}
+
 async function renderEmployeeDirectory(targetPage = null, options = {}) {
     const tbody = document.getElementById('employees-list-tbody');
     const cardGrid = document.getElementById('employees-card-grid');
@@ -1789,7 +1876,10 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
     const limitElVal = Number(document.getElementById('dir-page-limit')?.value || 0);
     const limitToLoad = limitElVal > 0 ? limitElVal : (VSA_STATE.directoryPagination?.limit || 50);
 
+    if (options.usePreloadedPage && (directoryRequest || directoryFailurePage || directorySearchTimer)) return;
     if (!options.usePreloadedPage) {
+        clearTimeout(directorySearchTimer);
+        directorySearchTimer = null;
         const searchVal = (document.getElementById('emp-filter-search')?.value || '').trim();
         const designationVal = document.getElementById('emp-filter-designation')?.value || '';
         const departmentVal = document.getElementById('emp-filter-department')?.value || '';
@@ -1818,44 +1908,51 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
         if (dateToVal) qs.set('dateTo', dateToVal);
 
         if (statusVal) {
-            qs.set('status', statusVal);
+            if (statusVal !== 'all') qs.set('status', statusVal);
         } else {
             // Directory default excludes Pending Inbox & Rejected items
             qs.set('excludePending', 'true');
         }
 
-        const seq = ++directoryFetchSeq;
+        directoryRequest?.abort();
+        const request = new AbortController();
+        directoryRequest = request;
+        const timeout = setTimeout(() => request.abort(), 20000);
+        setDirectoryPending();
         try {
-            const res = await fetch(`/api/employees?${qs.toString()}`);
-            if (seq !== directoryFetchSeq) return; // Stale response discarded
-            if (res.status === 401) {
-                sessionStorage.removeItem('currentUser');
-                window.location.href = '/login.html';
+            const res = await fetch(`/api/employees?${qs}`, { cache: 'no-store', signal: request.signal });
+            if (directoryRequest !== request || leavingStaffPage) return;
+            if (res.status === 400) {
+                setDirectoryPending('Check your filters, search length and date range, then try again.', pageToLoad);
                 return;
             }
-            if (res.ok) {
-                const payload = await res.json();
-                const rows = Array.isArray(payload.employees) ? payload.employees : (Array.isArray(payload) ? payload : []);
-                const normalizedRows = rows.map(emp => {
-                    if (!emp || !emp.id) return emp;
-                    const cached = VSA_STATE.employeesById.get(emp.id);
-                    if (cached && cached._isFullRecord) return cached;
-                    VSA_STATE.employeesById.set(emp.id, emp);
-                    return emp;
-                }).filter(Boolean);
-                VSA_STATE.directoryEmployees = normalizedRows;
-                VSA_STATE.directoryPagination = {
-                    page: Number(payload.page || pageToLoad),
-                    limit: Number(payload.limit || limitToLoad),
-                    total: Number(payload.total ?? normalizedRows.length),
-                    totalPages: Math.max(1, Number(payload.totalPages || 1)),
-                    nextCursor: payload.nextCursor || null,
-                    hasMore: Boolean(payload.hasMore),
-                    queryTimeMs: Number(payload.queryTimeMs || 0)
-                };
+            if (!res.ok) throw new Error('Directory unavailable');
+            const payload = await res.json();
+            if (directoryRequest !== request || leavingStaffPage) return;
+            const { employees: rows, total, page, limit, totalPages } = payload;
+            if (!Array.isArray(rows) || !rows.every(emp => emp?.id && emp.status) ||
+                !Number.isSafeInteger(total) || total < 0 || page !== pageToLoad || limit !== limitToLoad ||
+                totalPages !== Math.max(1, Math.ceil(total / limit)) || rows.length > limit ||
+                new Set(rows.map(emp => emp.id)).size !== rows.length) {
+                throw new Error('Invalid directory page');
             }
-        } catch (err) {
-            console.warn('Directory server filter request failed, rendering current view:', err.message);
+            if (page > totalPages) return renderEmployeeDirectory(totalPages);
+            if (rows.length !== Math.min(limit, total - (page - 1) * limit)) throw new Error('Incomplete page');
+            // Cached full details can predate changes by another operator.
+            for (const emp of rows) VSA_STATE.employeesById.set(emp.id, emp);
+            VSA_STATE.directoryEmployees = rows;
+            VSA_STATE.directoryPagination = {
+                page, limit, total, totalPages, nextCursor: payload.nextCursor || null,
+                hasMore: Boolean(payload.hasMore), queryTimeMs: Number(payload.queryTimeMs || 0)
+            };
+            document.getElementById('directory-feedback').textContent = '';
+        } catch {
+            if (directoryRequest !== request || leavingStaffPage) return;
+            setDirectoryPending('Could not load employees. Your filters are unchanged.', pageToLoad);
+            return;
+        } finally {
+            clearTimeout(timeout);
+            if (directoryRequest === request) directoryRequest = null;
         }
     }
 
@@ -1874,6 +1971,7 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
     }
 
     if (filtered.length === 0) {
+        updateBulkActionBanner();
         if (directoryViewMode === 'card') {
             cardGrid.innerHTML = '<div class="text-center placeholder-message col-12" style="grid-column: 1 / -1; padding: 40px; text-align: center; width: 100%;">No matching security personnel located in directory.</div>';
         } else {
@@ -1892,7 +1990,7 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
         }
 
         const isExpired = emp.cardStatus === 'EXPIRED' || emp.cardStatus === 'EXPIRING_SOON' || (!emp.cardStatus && getCardExpirationDate(emp) <= new Date(Date.now() + 30 * 86400 * 1000));
-        const renewBtnHtml = isExpired ? `<button class="btn btn-xs btn-outline btn-renew-card-img" data-id="${escapeHtml(emp.id)}">Renew ID</button>` : '';
+        const renewBtnHtml = isExpired && window.hasClientPerm('cards:renew') ? `<button class="btn btn-xs btn-outline btn-renew-card-img" data-id="${escapeHtml(emp.id)}">Renew ID</button>` : '';
         const dupBadgeHtml = emp.duplicateFlag ? `<span class="badge badge-pending" style="font-size: 10px; margin-left: 4px;" title="Duplicate review flag open">DUP</span>` : '';
         const archBadgeHtml = emp.isArchived ? `<span class="badge badge-suspended" style="font-size: 10px; margin-left: 4px;" title="Archived record">ARCHIVED</span>` : '';
 
@@ -1918,22 +2016,14 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
                     <div class="directory-card-client" title="${escapeHtml(toTitleCase(emp.department || '-'))}">${escapeHtml(toTitleCase(emp.department || '-'))}${emp.workLocation ? ` • ${escapeHtml(emp.workLocation)}` : ''}</div>
                     <div class="directory-card-chips">
                         <span class="directory-card-chip">${escapeHtml(emp.manpowerType || 'Security')}</span>
-                        <select class="directory-status-select" data-id="${escapeHtml(emp.id)}" data-status="${escapeHtml(emp.status)}" aria-label="Change employee status">
-                            <option value="Active" ${emp.status === 'Active' ? 'selected' : ''}>Active</option>
-                            <option value="Suspended" ${emp.status === 'Suspended' ? 'selected' : ''}>Suspended</option>
-                            <option value="Fired" ${emp.status === 'Fired' ? 'selected' : ''}>Fired</option>
-                            <option value="Left" ${emp.status === 'Left' ? 'selected' : ''}>Left</option>
-                            <option value="On Leave" ${emp.status === 'On Leave' ? 'selected' : ''}>On Leave</option>
-                            <option value="Inactive" ${emp.status === 'Inactive' ? 'selected' : ''}>Inactive</option>
-                            <option value="Archived" ${emp.isArchived ? 'selected' : ''}>Archive</option>
-                        </select>
+                        ${directoryStatusControl(emp)}
                     </div>
                     <div class="directory-card-actions">
                         <button class="btn btn-xs btn-outline btn-profile-emp" data-id="${escapeHtml(emp.id)}" title="Open Full Employee Profile">Profile</button>
                         ${renewBtnHtml}
-                        <button class="btn btn-xs btn-outline btn-generate-card-img" data-id="${escapeHtml(emp.id)}">ID Card</button>
-                        <button class="btn btn-xs btn-outline btn-edit-emp" data-id="${escapeHtml(emp.id)}">Edit</button>
-                        <button class="btn btn-xs btn-outline btn-delete-emp" data-id="${escapeHtml(emp.id)}">Delete</button>
+                        ${canGenerateEmployeeCard(emp) ? `<button class="btn btn-xs btn-outline btn-generate-card-img" data-id="${escapeHtml(emp.id)}">ID Card</button>` : ''}
+                        ${window.hasClientPerm('employees:update') ? `<button class="btn btn-xs btn-outline btn-edit-emp" data-id="${escapeHtml(emp.id)}">Edit</button>` : ''}
+                        ${window.hasClientPerm('employees:delete') ? `<button class="btn btn-xs btn-outline btn-delete-emp" data-id="${escapeHtml(emp.id)}">Delete</button>` : ''}
                     </div>
                 </div>
             `;
@@ -1956,23 +2046,15 @@ async function renderEmployeeDirectory(targetPage = null, options = {}) {
                 <td>${escapeHtml(emp.mobile || '-')}</td>
                 <td><span class="directory-list-docs">${escapeHtml(docsText)}</span></td>
                 <td>
-                    <select class="directory-status-select" data-id="${escapeHtml(emp.id)}" data-status="${escapeHtml(emp.status)}" aria-label="Change employee status">
-                        <option value="Active" ${emp.status === 'Active' ? 'selected' : ''}>Active</option>
-                        <option value="Suspended" ${emp.status === 'Suspended' ? 'selected' : ''}>Suspended</option>
-                        <option value="Fired" ${emp.status === 'Fired' ? 'selected' : ''}>Fired</option>
-                        <option value="Left" ${emp.status === 'Left' ? 'selected' : ''}>Left</option>
-                        <option value="On Leave" ${emp.status === 'On Leave' ? 'selected' : ''}>On Leave</option>
-                        <option value="Inactive" ${emp.status === 'Inactive' ? 'selected' : ''}>Inactive</option>
-                        <option value="Archived" ${emp.isArchived ? 'selected' : ''}>Archive</option>
-                    </select>
+                    ${directoryStatusControl(emp)}
                 </td>
                 <td>
                     <div class="d-flex gap-2">
                         <button class="btn btn-xs btn-outline btn-profile-emp" data-id="${escapeHtml(emp.id)}">Profile</button>
                         ${renewBtnHtml}
-                        <button class="btn btn-xs btn-outline btn-generate-card-img" data-id="${escapeHtml(emp.id)}">ID Card</button>
-                        <button class="btn btn-xs btn-outline btn-edit-emp" data-id="${escapeHtml(emp.id)}">Edit</button>
-                        <button class="btn btn-xs btn-outline btn-delete-emp" data-id="${escapeHtml(emp.id)}">Delete</button>
+                        ${canGenerateEmployeeCard(emp) ? `<button class="btn btn-xs btn-outline btn-generate-card-img" data-id="${escapeHtml(emp.id)}">ID Card</button>` : ''}
+                        ${window.hasClientPerm('employees:update') ? `<button class="btn btn-xs btn-outline btn-edit-emp" data-id="${escapeHtml(emp.id)}">Edit</button>` : ''}
+                        ${window.hasClientPerm('employees:delete') ? `<button class="btn btn-xs btn-outline btn-delete-emp" data-id="${escapeHtml(emp.id)}">Delete</button>` : ''}
                     </div>
                 </td>
             `;
@@ -2047,7 +2129,7 @@ function bindDirectoryDelegatedEvents(cardGrid, tbody) {
             e.stopPropagation();
             const empId = statusSel.getAttribute('data-id');
             const newStatus = statusSel.value;
-            statusSel.setAttribute('data-status', newStatus);
+            statusSel.value = statusSel.dataset.status;
             if (newStatus === 'Archived' && typeof archiveEmployeeRecordUi === 'function') {
                 await archiveEmployeeRecordUi(empId, 'Archived via Directory');
             } else {
@@ -2083,16 +2165,19 @@ function bindDirectoryDelegatedEvents(cardGrid, tbody) {
 
 
 // E. Selectors Populate
-function populateSelectors() {
-    // 2. Report Department filter
-    const repDeptSel = document.getElementById('rep-department');
-    if (repDeptSel) {
-        let repDeptHtml = '<option value="">All Departments</option>';
-        VSA_STATE.departments.forEach(d => {
-            repDeptHtml += `<option value="${d}">${d}</option>`;
-        });
-        repDeptSel.innerHTML = repDeptHtml;
+function populateReportDepartments() {
+    const field = document.getElementById('rep-department');
+    const previous = field.value;
+    const departments = new Set([...VSA_STATE.departments, ...(VSA_STATE.summaryMetrics?.filterOptions?.departments || []), previous]);
+    field.replaceChildren(new Option('All Departments', ''));
+    for (const name of departments) {
+        if (name) field.add(new Option(name, name));
     }
+    field.value = previous;
+}
+
+function populateSelectors() {
+    populateReportDepartments();
 
     // 4. ID Card Employee Select & Filters
     const idFilterDeptSel = document.getElementById('id-filter-department');
@@ -2224,18 +2309,22 @@ function populateSelectors() {
 
     const empFilterDesigSel = document.getElementById('emp-filter-designation');
     if (empFilterDesigSel) {
-        empFilterDesigSel.innerHTML = '<option value="">Select Role</option>';
-        VSA_STATE.designations.forEach(d => {
-            empFilterDesigSel.innerHTML += `<option value="${d}">${d}</option>`;
-        });
+        const prev = empFilterDesigSel.value;
+        empFilterDesigSel.replaceChildren(new Option('Select Role', ''));
+        for (const name of new Set([...VSA_STATE.designations, prev])) {
+            if (name) empFilterDesigSel.add(new Option(name, name));
+        }
+        empFilterDesigSel.value = prev;
     }
 
     const empFilterDeptSel = document.getElementById('emp-filter-department');
     if (empFilterDeptSel) {
-        empFilterDeptSel.innerHTML = '<option value="">All Departments</option>';
-        VSA_STATE.departments.forEach(d => {
-            empFilterDeptSel.innerHTML += `<option value="${d}">${d}</option>`;
-        });
+        const prev = empFilterDeptSel.value;
+        empFilterDeptSel.replaceChildren(new Option('All Departments', ''));
+        for (const name of new Set([...VSA_STATE.departments, prev])) {
+            if (name) empFilterDeptSel.add(new Option(name, name));
+        }
+        empFilterDeptSel.value = prev;
     }
 
     const empFilterLocSel = document.getElementById('emp-filter-location');
@@ -2291,6 +2380,8 @@ function populateIdEmployeeSelect(filterQuery = '') {
 
     if (prevSelectedValue && Array.from(idEmpSel.options).some(o => o.value === prevSelectedValue)) {
         idEmpSel.value = prevSelectedValue;
+    } else if (prevSelectedValue) {
+        loadIdCardDetails('');
     }
 
     populateIdEmployeeChecklist();
@@ -2429,177 +2520,244 @@ function populateIdEmployeeChecklist() {
     }
 }
 
-async function triggerIdBulkPrint() {
-    if (VSA_STATE.idSelectedEmployeeIds.length === 0) {
-        alert('Please select at least one employee from the checklist.');
-        return;
+// Only the latest request may open the print dialog. A slow previous job
+// must never reopen after the user switches to another card or record.
+let browserPrintJob = 0;
+
+function clearBrowserPrint() {
+    browserPrintJob++;
+    document.body.classList.remove('bulk-print-active', 'record-print-active', 'uice-sheet-print-active');
+    for (const id of ['printable-id-bulk', 'printable-uice-sheet']) {
+        const container = document.getElementById(id);
+        if (!container) continue;
+        container.classList.add('hidden');
+        container.replaceChildren();
     }
-
-    const templateId = document.getElementById('id-select-template').value;
-    const template = VSA_STATE.templates.find(t => t.id === templateId) || VSA_STATE.templates[0];
-    const validity = document.getElementById('id-validity-years').value;
-    const targetSurface = typeof getSelectedCardSurface === 'function'
-        ? getSelectedCardSurface()
-        : (VSA_STATE.singleCardPreviewSurface || 'front');
-
-    const printContainer = document.getElementById('printable-id-bulk');
-    if (!printContainer) return;
-
-    if (typeof ensureSignatureAssetsReady === 'function') {
-        await ensureSignatureAssetsReady();
-    }
-
-    printContainer.innerHTML = '';
-    printContainer.classList.remove('hidden');
-
-    let bulkHtml = '';
-    const cardsPerPage = template.layout === 'vertical' ? 9 : 8;
-    const issueDateVal = document.getElementById('id-card-issue-date')?.value || null;
-    const resolvedEmps = [];
-    for (const empId of VSA_STATE.idSelectedEmployeeIds) {
-        const cached = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
-        const emp = (cached && cached._isFullRecord) ? cached : await ensureEmployeeLoaded(empId);
-        if (emp) resolvedEmps.push(emp);
-    }
-
-    const sidesToPrint = targetSurface === 'duplex' ? ['front', 'back'] : [targetSurface === 'back' ? 'back' : 'front'];
-    for (let i = 0; i < resolvedEmps.length; i += cardsPerPage) {
-        const pageItems = resolvedEmps.slice(i, i + cardsPerPage);
-        for (const printSide of sidesToPrint) {
-            let pageHtml = `<div class="a4-print-page print-layout-${template.layout}">`;
-            for (const emp of pageItems) {
-                pageHtml += generateIdCardHtml(emp, template, emp.cardValidity || validity, issueDateVal, printSide);
-            }
-            pageHtml += `</div>`;
-            bulkHtml += pageHtml;
-        }
-    }
-
-    printContainer.innerHTML = bulkHtml;
-    renderQrsInContainer(printContainer);
-
-    setTimeout(() => {
-        window.print();
-        printContainer.classList.add('hidden');
-        printContainer.innerHTML = '';
-    }, 500);
 }
 
-async function triggerIdBulkDownload() {
-    if (VSA_STATE.idSelectedEmployeeIds.length === 0) {
-        alert('Please select at least one employee from the checklist.');
+async function launchBrowserSheet(bulkContainer, job) {
+    let timeout;
+    try {
+        const firstPage = bulkContainer.firstElementChild;
+        const ready = async () => {
+            if (bulkContainer.querySelector('.barcode-canvas-rendered') && typeof JsBarcode === 'undefined') {
+                await VSA_LOAD_LIB('jsbarcode');
+            }
+            if (job !== browserPrintJob) return;
+            renderQrsInContainer(bulkContainer);
+            const images = Array.from(bulkContainer.querySelectorAll('img[src]'));
+            await Promise.all([document.fonts.ready, ...images.map(img => img.decode())]);
+            if (bulkContainer.querySelector('.barcode-canvas-rendered, .qr-canvas-rendered, [data-print-error]')) {
+                throw Error('Card codes unavailable');
+            }
+        };
+        await Promise.race([ready(), new Promise((_, reject) => {
+            timeout = setTimeout(() => reject(Error('Print assets timed out')), 15000);
+        })]);
+        if (job !== browserPrintJob) return;
+        if (!firstPage || firstPage !== bulkContainer.firstElementChild) throw Error('Sheet replaced');
+        adjustCardTextSizes(bulkContainer);
+        window.print();
+    } catch {
+        if (job !== browserPrintJob) return;
+        clearBrowserPrint();
+        showToast('The sheet could not be prepared. Check the card images and codes, then retry.');
+    } finally {
+        clearTimeout(timeout);
+    }
+}
+
+async function loadPrintEmployees(selected, template, job) {
+    if (!window.hasClientPerm('cards:print')) return;
+    try {
+        const resolved = [];
+        // Fetch only the named records and preserve input order. A missing row
+        // cancels the whole job rather than silently producing a partial sheet.
+        for (let start = 0; start < selected.length; start += 6) {
+            const batch = await Promise.all(selected.slice(start, start + 6).map(async id => {
+                const employee = await readCurrentCardEmployee(id);
+                if (!employee) throw Error('Selection changed or ineligible');
+                return employee;
+            }));
+            if (job !== browserPrintJob) return;
+            resolved.push(...batch);
+        }
+        await ensureSignatureAssetsReady(template.signatureDataUrl ? [template.signatureDataUrl] : []);
+        if (job !== browserPrintJob) return;
+        return resolved;
+    } catch {
+        if (job === browserPrintJob) {
+            clearBrowserPrint();
+            showToast('Could not load every selected employee. Refresh the selection and retry.');
+        }
+    }
+}
+
+async function printCheckedCards(ids, template, surface, validity) {
+    clearBrowserPrint();
+    if (!ids.length || !template) {
+        showToast('Select at least one employee and a card template.');
         return;
     }
+    const selected = [...new Set(ids)];
+    const issueDateVal = document.getElementById('id-card-issue-date')?.value || null;
+    const bulkContainer = document.getElementById('printable-id-bulk');
+    const job = browserPrintJob;
+    try {
+        const resolved = await loadPrintEmployees(selected, template, job);
+        if (!resolved || job !== browserPrintJob) return;
+        const vertical = template.layout === 'vertical';
+        const cols = vertical ? 3 : 2;
+        const rows = vertical ? 3 : 4;
+        const gridClass = vertical ? 'vertical-grid' : 'horizontal-grid';
+        const pages = calculateDuplexGridPositions(resolved, cols, rows);
+        const backs = surface === 'duplex' ? calculateDuplexGridPositions(resolved, cols, rows, true) : [];
+        const sides = surface === 'duplex' ? ['front', 'back'] : [surface === 'back' ? 'back' : 'front'];
+        const html = [];
+        for (const [index, page] of pages.entries()) {
+            for (const side of sides) {
+                const slots = side === 'back' && backs[index] ? backs[index] : page;
+                html.push(`<div class="print-page ${gridClass}">`);
+                for (const emp of slots) {
+                    html.push(emp ? `<div class="printable-id-card-wrapper">${generateIdCardHtml(
+                        emp, template, emp.cardValidity || validity, issueDateVal, side
+                    )}</div>` : '<div></div>');
+                }
+                html.push('</div>');
+            }
+        }
+        bulkContainer.innerHTML = html.join('');
+        bulkContainer.classList.remove('hidden');
+        document.body.classList.add('bulk-print-active');
+        await launchBrowserSheet(bulkContainer, job);
+    } catch {
+        if (job !== browserPrintJob) return;
+        clearBrowserPrint();
+        showToast('Could not render the selected cards. Check the template and retry.');
+    }
+}
 
+async function triggerIdBulkPrint() {
     const templateId = document.getElementById('id-select-template').value;
     const template = VSA_STATE.templates.find(t => t.id === templateId) || VSA_STATE.templates[0];
-    const validity = document.getElementById('id-validity-years').value;
+    return printCheckedCards(VSA_STATE.idSelectedEmployeeIds, template, getSelectedCardSurface(),
+        document.getElementById('id-validity-years').value || 3);
+}
 
-    const bulkContainer = document.getElementById('printable-id-bulk');
-    if (!bulkContainer) return;
+async function readCurrentCardEmployee(id, expectedRevision = null) {
+    // A cached preview may predate suspension, archival or removal.
+    const response = await fetch('/api/employees/' + encodeURIComponent(id), {
+        cache: 'no-store', signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw new Error('Card data unavailable');
+    if (expectedRevision && response.headers.get('ETag') !== expectedRevision) return null;
+    const employee = await response.json();
+    return employee?.id === id && canGenerateEmployeeCard(employee) ? employee : null;
+}
 
-    const downloadBtn = document.getElementById('btn-id-bulk-download');
-    const originalBtnText = downloadBtn.innerHTML;
-    downloadBtn.disabled = true;
-    downloadBtn.innerHTML = '<i data-lucide="loader" class="animate-spin" style="display:inline-block; vertical-align:middle; width:16px;"></i> Generating Photos...';
-    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons({ root: downloadBtn });
+function triggerIdBulkDownload() {
+    return downloadCardZip('checklist');
+}
 
-    if (typeof VSA_LOAD_LIB === 'function') {
-        await Promise.all([VSA_LOAD_LIB('jszip'), VSA_LOAD_LIB('html2canvas')]);
+function triggerBulkDownload() {
+    return downloadCardZip('directory');
+}
+
+async function downloadCardZip(source) {
+    const directory = source === 'directory';
+    const button = document.getElementById(directory ? 'btn-bulk-download' : 'btn-id-bulk-download');
+    const view = button.closest('.app-view');
+    const templateSelect = document.getElementById(directory ? 'bulk-select-template' : 'id-select-template');
+    const getIds = () => directory ? VSA_STATE.selectedEmployeeIds : VSA_STATE.idSelectedEmployeeIds;
+    const getSurface = () => directory ? VSA_STATE.directoryBulkCardSurface || 'front' : getSelectedCardSurface();
+    const getValidity = () => directory ? 3 : document.getElementById('id-validity-years').value;
+    if (view.classList.contains('hidden') || button.disabled || !window.hasClientPerm('cards:generate')) return;
+    const ids = [...getIds()];
+    const templateId = templateSelect.value;
+    const template = VSA_STATE.templates.find(t => t.id === templateId) || VSA_STATE.templates[0];
+    if (!ids.length || !template || new Set(ids).size !== ids.length) {
+        showToast('Check the employee selection and card template before downloading.');
+        return;
     }
-
-    bulkContainer.classList.remove('hidden');
-    bulkContainer.style.position = 'absolute';
-    bulkContainer.style.left = '-9999px';
-    bulkContainer.style.top = '0';
-    bulkContainer.style.display = 'block';
-
-    const zip = new JSZip();
-    let renderCount = 0;
-
-    if (typeof ensureSignatureAssetsReady === 'function') {
-        await ensureSignatureAssetsReady();
-    }
-
-    const targetSurface = typeof getSelectedCardSurface === 'function'
-        ? getSelectedCardSurface()
-        : (VSA_STATE.singleCardPreviewSurface || 'front');
-    const issueDateVal = document.getElementById('id-card-issue-date')?.value || null;
-
-    for (let i = 0; i < VSA_STATE.idSelectedEmployeeIds.length; i++) {
-        const empId = VSA_STATE.idSelectedEmployeeIds[i];
-        const cached = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
-        const emp = (cached && cached._isFullRecord) ? cached : await ensureEmployeeLoaded(empId);
-        if (!emp) continue;
-
-        bulkContainer.innerHTML = generateIdCardHtml(emp, template, emp.cardValidity || validity, issueDateVal, targetSurface);
-        renderQrsInContainer(bulkContainer);
-
-        try {
-            if (document.fonts && document.fonts.ready) {
-                await document.fonts.ready;
-            }
-        } catch (e) {
-            console.warn('Font loading wait failed:', e);
+    const version = selectorVersion;
+    const validity = getValidity();
+    const surface = getSurface();
+    const issueDate = document.getElementById('id-card-issue-date')?.value || null;
+    const checkSelection = () => {
+        const current = getIds();
+        if (leavingStaffPage || view.classList.contains('hidden') || version !== selectorVersion || !window.hasClientPerm('cards:generate') ||
+            surface !== getSurface() || templateId !== templateSelect.value ||
+            validity !== getValidity() ||
+            issueDate !== (document.getElementById('id-card-issue-date')?.value || null) ||
+            ids.length !== current.length || ids.some((id, index) => id !== current[index])) {
+            throw new Error('Card selection changed');
         }
-        await waitForCardImages(bulkContainer);
-        await new Promise(resolve => setTimeout(resolve, 150));
+    };
 
-        const visualCards = Array.from(bulkContainer.querySelectorAll('.visual-id-card-render'));
-        const targets = visualCards.length > 0
-            ? visualCards
-            : Array.from(bulkContainer.querySelectorAll('.id-card-portrait, .id-card-horizontal'));
-
-        const cleanEmpName = String(emp.name || emp.id || 'Employee').trim().replace(/\s+/g, '_');
-        for (let idx = 0; idx < targets.length; idx++) {
-            const cardElement = targets[idx];
-            const sideSuffix = (targetSurface === 'duplex' && targets.length > 1)
-                ? (idx === 0 ? '_Front' : '_Back')
-                : (targetSurface === 'back' ? '_Back' : '');
-            try {
-                const canvas = await html2canvas(cardElement, {
-                    scale: 4,
-                    useCORS: true,
-                    allowTaint: false,
-                    backgroundColor: '#ffffff',
-                    logging: false,
-                    letterRendering: true
+    // Never share the print sheet. A concurrent print or afterprint can replace its contents.
+    const stage = document.createElement('div');
+    stage.dataset.cardCapture = 'zip';
+    stage.setAttribute('aria-hidden', 'true');
+    stage.style.cssText = 'position:absolute;left:-9999px;top:0';
+    document.body.appendChild(stage);
+    button.disabled = true;
+    button.textContent = 'Preparing cards…';
+    try {
+        await ensureHeavyLibs(['jszip', 'html2canvas', 'jsbarcode']);
+        await ensureSignatureAssetsReady(template.signatureDataUrl ? [template.signatureDataUrl] : []);
+        const zip = new JSZip();
+        for (const id of ids) {
+            checkSelection();
+            const emp = await readCurrentCardEmployee(id);
+            if (!emp) throw new Error('Ineligible employee');
+            checkSelection();
+            stage.innerHTML = generateIdCardHtml(emp, template, emp.cardValidity || validity, issueDate, surface);
+            renderQrsInContainer(stage);
+            const images = Array.from(stage.querySelectorAll('img[src]'));
+            await Promise.all([document.fonts.ready, ...images.map(img => img.decode())]);
+            if (stage.querySelector('.barcode-canvas-rendered, .qr-canvas-rendered, [data-print-error]')) {
+                throw new Error('Card codes unavailable');
+            }
+            adjustCardTextSizes(stage);
+            let targets = stage.querySelectorAll('.visual-id-card-render');
+            if (!targets.length) targets = stage.querySelectorAll('.id-card-portrait, .id-card-horizontal');
+            if (targets.length !== (surface === 'duplex' ? 2 : 1)) throw new Error('Missing card surface');
+            const name = String(emp.name || id).trim().replace(/\s+/g, '_');
+            for (const [index, target] of targets.entries()) {
+                checkSelection();
+                const canvas = await html2canvas(target, {
+                    scale: 4, useCORS: true, allowTaint: false, backgroundColor: '#ffffff',
+                    logging: false, letterRendering: true
                 });
-
-                const dataUrl = canvas.toDataURL('image/png');
-                if (dataUrl && dataUrl.startsWith('data:image/png;base64,')) {
-                    const base64Data = dataUrl.split(',')[1];
-                    const filename = `VSA_ID_${emp.id}_${cleanEmpName}${sideSuffix}.png`;
-                    zip.file(filename, base64Data, { base64: true });
-                    renderCount++;
-                } else {
-                    console.error('Invalid PNG data URL generated for card.');
-                }
-            } catch (err) {
-                console.error('Card image generation failed.');
+                const data = canvas.toDataURL('image/png');
+                if (!data.startsWith('data:image/png;base64,') || !data.split(',')[1]) throw new Error('Empty PNG');
+                const suffix = surface === 'duplex' ? (index === 0 ? '_Front' : '_Back') : (surface === 'back' ? '_Back' : '');
+                const filename = ('VSA_ID_' + id + '_' + name + suffix + '.png').replace(/[\\/:*?"<>|]/g, '_');
+                if (zip.file(filename)) throw new Error('Duplicate card filename');
+                zip.file(filename, data.split(',')[1], {base64:true});
             }
         }
-    }
-
-    if (renderCount > 0) {
+        checkSelection();
+        const content = await zip.generateAsync({type:'blob'});
+        checkSelection();
+        const link = document.createElement('a');
+        const url = URL.createObjectURL(content);
         try {
-            const content = await zip.generateAsync({type: 'blob'});
-            const link = document.createElement('a');
-            link.href = URL.createObjectURL(content);
-            link.download = `VSA_ID_Cards_Batch.zip`;
+            link.href = url;
+            link.download = directory ? 'VSA_Bulk_ID_Cards_' + new Date().toISOString().slice(0, 10) + '.zip'
+                : 'VSA_ID_Cards_Batch.zip';
             link.click();
-        } catch (err) {
-            console.error("Failed to generate ZIP file:", err);
-            alert("Failed to package batch files.");
+        } finally {
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
         }
+    } catch {
+        if (!leavingStaffPage) showToast('No ZIP saved. Check the selection, active employees and card images, then retry.', 'error');
+    } finally {
+        stage.remove();
+        button.disabled = false;
+        if (directory) setDirectoryBulkCardSurface(getSurface());
+        else _syncSingleCardSurfaceButtons(getSurface());
     }
-
-    bulkContainer.innerHTML = '';
-    bulkContainer.classList.add('hidden');
-    bulkContainer.style.display = 'none';
-    downloadBtn.disabled = false;
-    downloadBtn.innerHTML = originalBtnText;
-    lucide.createIcons();
 }
 
 /* ==========================================================================
@@ -2809,14 +2967,16 @@ function handleImageCompression(fileInput, previewBoxId, callback) {
 }
 
 // Unified Employee Persistence Helper (Shared between #employee-modal and #view-emp-registration)
-async function submitEmployeePayload(empData, { isEdit = false, empId = null } = {}) {
+async function submitEmployeePayload(empData, { isEdit = false, empId = null, editor = null } = {}) {
     const endpoint = isEdit && empId ? `/api/employees/${encodeURIComponent(empId)}` : '/api/employees';
     const method = isEdit && empId ? 'PUT' : 'POST';
 
-    const response = await fetch(endpoint, {
+    const headers = { 'Content-Type': 'application/json' };
+    if (isEdit && editor) headers['If-Match'] = editor.tag;
+    const response = await fetch(endpoint + (editor?.pending ? '?pendingOnly=true' : ''), {
         method,
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(empData)
     });
 
@@ -2834,12 +2994,9 @@ async function submitEmployeePayload(empData, { isEdit = false, empId = null } =
             } catch (_) {}
         }
         if (response.status === 401) {
-            alert('Your session has expired. Please log in again.');
-            sessionStorage.removeItem('currentUser');
-            window.location.href = '/login.html';
             return { redirected: true, employee: null };
         }
-        throw new Error(errorMsg);
+        throw Object.assign(new Error(errorMsg), {status:response.status});
     }
 
     let savedEmp = null;
@@ -2847,11 +3004,14 @@ async function submitEmployeePayload(empData, { isEdit = false, empId = null } =
         savedEmp = await response.json();
     } catch (_) {}
 
-    if (savedEmp && savedEmp.id) {
-        savedEmp._isFullRecord = true;
-        VSA_STATE.employeesById.set(savedEmp.id, savedEmp);
+    if (!savedEmp?.id || (isEdit && savedEmp.id !== empId)) {
+        if (empId) VSA_STATE.employeesById.delete(empId);
+        invalidateEmployeeSelectors();
+        throw new Error('Save could not be confirmed. Check the employee list before trying again.');
     }
-    VSA_STATE.selectorLoaded = false;
+    savedEmp._isFullRecord = true;
+    VSA_STATE.employeesById.set(savedEmp.id, savedEmp);
+    invalidateEmployeeSelectors();
     await fetchData();
     return { redirected: false, employee: savedEmp };
 }
@@ -2930,132 +3090,86 @@ async function saveEmployee(event) {
     }
 }
 
-async function deleteEmployeeRecord(empId) {
-    if (!(await vsaConfirm(`Are you sure you want to delete employee record ${empId}?`, { title: 'Delete Employee Record', confirmText: 'Delete', danger: true }))) return;
-
-    // Optimistically remove card or row from DOM immediately in 0ms (no long animation)
-    document.querySelectorAll(`.directory-card`).forEach(c => {
-        if (c.querySelector(`[data-id="${empId}"]`)) {
-            c.classList.add('row-optimistic-deleted');
-            setTimeout(() => c.remove(), 80);
-        }
-    });
-    document.querySelectorAll(`#employees-list-tbody tr, #employee-directory-body tr`).forEach(r => {
-        if (r.querySelector(`[data-id="${empId}"]`)) {
-            r.classList.add('row-optimistic-deleted');
-            setTimeout(() => r.remove(), 80);
-        }
-    });
-
-    VSA_STATE.employees = (VSA_STATE.employees || []).filter(e => e.id !== empId);
-    VSA_STATE.allEmployeesPool = (VSA_STATE.allEmployeesPool || []).filter(e => e.id !== empId);
-    VSA_STATE.directoryEmployees = (VSA_STATE.directoryEmployees || []).filter(e => e.id !== empId);
-    VSA_STATE.employeesById.delete(empId);
-    VSA_STATE.selectorLoaded = false;
-    VSA_STATE.selectedEmployeeIds = VSA_STATE.selectedEmployeeIds.filter(id => id !== empId);
-    updateBulkActionBanner();
-
-    try {
-        const response = await fetch(`/api/employees/${encodeURIComponent(empId)}`, { method: 'DELETE' });
-        if (!response.ok) throw new Error('Deletion failed on server');
-        showToast(`Employee ${empId} deleted successfully.`);
-    } catch (err) {
-        showToast(`Error deleting employee: ${err.message}`);
-        fetchData(); // Rollback if error
+// Keep the displayed rows and selection intact until the server confirms the write.
+// A dropped reply can follow a committed change. Reconcile before allowing another action.
+let directorySaving = false;
+async function saveDirectoryChange(ids, { status, singleDelete = false, confirm = false } = {}) {
+    const removing = !status;
+    if (directorySaving || !window.hasClientPerm(removing ? 'employees:delete' : 'employees:status')) return;
+    const requested = new Set(ids);
+    const employeeIds = [...requested];
+    const count = employeeIds.length;
+    const feedback = document.getElementById('directory-write-feedback');
+    if (!count || count > 500) {
+        feedback.textContent = 'Select between 1 and 500 employees for this action.';
+        return;
     }
+    const visibleIds = new Set(VSA_STATE.directoryEmployees.map(emp => emp.id));
+    const outside = employeeIds.filter(id => !visibleIds.has(id)).length;
+    const scope = singleDelete ? 'employee ' + employeeIds[0] : count + ' selected employee' + (count === 1 ? '' : 's');
+    const message = removing ? `Permanently delete ${scope}? This cannot be undone.` : `Set ${scope} to ${status}?`;
+    const region = document.getElementById('view-employees');
+    directorySaving = true;
+    try {
+        if (confirm && !await vsaConfirm(message + (outside ? ` ${outside} selected outside the current page.` : ''), {
+            title: removing ? 'Delete records' : 'Change employee status',
+            confirmText: removing ? 'Delete' : 'Set to ' + status,
+            danger: removing || status === 'Suspended'
+        })) return;
+        feedback.textContent = removing ? 'Deleting records…' : 'Saving employee status…';
+        region.inert = true;
+        const request = new AbortController();
+        const timeout = setTimeout(() => request.abort(), 30000);
+        let confirmed = [];
+        try {
+            const url = singleDelete ? '/api/employees/' + encodeURIComponent(employeeIds[0]) :
+                removing ? '/api/employees/bulk-delete' : '/api/employees/bulk-status';
+            const options = singleDelete ? { method:'DELETE' } : {
+                method:'POST', headers:{ 'Content-Type':'application/json' },
+                body:JSON.stringify({ employeeIds, status })
+            };
+            const response = await fetch(url, { ...options, signal:request.signal });
+            const result = await response.json();
+            const applied = singleDelete ? [result.employeeId] : result.employeeIds;
+            if (response.ok && result.success === true && (removing || result.status === status) &&
+                Array.isArray(applied) && (singleDelete || result.count === applied.length) &&
+                new Set(applied).size === applied.length && applied.every(id => requested.has(id))) {
+                confirmed = applied;
+            }
+        } catch {
+            // Do not retry a mutation automatically.
+        } finally {
+            clearTimeout(timeout);
+        }
+        if (leavingStaffPage) return;
+        // Discard stale detail and selector entries even if the write outcome is unknown.
+        for (const id of requested) VSA_STATE.employeesById.delete(id);
+        invalidateEmployeeSelectors();
+        const changed = new Set(confirmed);
+        VSA_STATE.selectedEmployeeIds = VSA_STATE.selectedEmployeeIds.filter(id => !changed.has(id));
+        if (removing) VSA_STATE.idSelectedEmployeeIds = VSA_STATE.idSelectedEmployeeIds.filter(id => !changed.has(id));
+        feedback.textContent = !confirmed.length
+            ? 'Could not confirm the change. Check the current records before retrying.'
+            : confirmed.length < count
+                ? `Confirmed ${confirmed.length} of ${count} changes. Review the remaining selection.`
+                : removing ? `Deleted ${scope}.` : `Set ${scope} to ${status}.`;
+        await Promise.allSettled([renderEmployeeDirectory(), refreshDashboardAnalytics()]);
+    } finally {
+        region.inert = false;
+        directorySaving = false;
+    }
+}
+
+async function deleteEmployeeRecord(empId) {
+    return saveDirectoryChange([empId], { singleDelete:true, confirm:true });
 }
 
 async function bulkDeleteEmployees() {
-    const selectedIds = [...VSA_STATE.selectedEmployeeIds];
-    if (selectedIds.length === 0) {
-        showToast("Please select at least one employee to delete.");
-        return;
-    }
-
-    if (!(await vsaConfirm(`Permanently delete ${selectedIds.length} selected employee record(s)? This action cannot be undone.`, { title: 'Bulk Delete Employees', confirmText: 'Delete All', danger: true }))) {
-        return;
-    }
-
-    // Optimistically remove all selected rows/cards from DOM immediately in 0ms
-    selectedIds.forEach(empId => {
-        document.querySelectorAll(`.directory-card`).forEach(c => {
-            if (c.querySelector(`[data-id="${empId}"]`)) {
-                c.classList.add('row-optimistic-deleted');
-                setTimeout(() => c.remove(), 80);
-            }
-        });
-        document.querySelectorAll(`#employees-list-tbody tr, #employee-directory-body tr`).forEach(r => {
-            if (r.querySelector(`[data-id="${empId}"]`)) {
-                r.classList.add('row-optimistic-deleted');
-                setTimeout(() => r.remove(), 80);
-            }
-        });
-    });
-
-    // Update global state and banner immediately
-    VSA_STATE.employees = (VSA_STATE.employees || []).filter(e => !selectedIds.includes(e.id));
-    VSA_STATE.allEmployeesPool = (VSA_STATE.allEmployeesPool || []).filter(e => !selectedIds.includes(e.id));
-    VSA_STATE.directoryEmployees = (VSA_STATE.directoryEmployees || []).filter(e => !selectedIds.includes(e.id));
-    selectedIds.forEach(id => VSA_STATE.employeesById.delete(id));
-    VSA_STATE.selectorLoaded = false;
-    VSA_STATE.selectedEmployeeIds = [];
-    updateBulkActionBanner();
-
-    try {
-        const response = await fetch('/api/employees/bulk-delete', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ employeeIds: selectedIds })
-        });
-        const resData = await response.json();
-        if (!response.ok) throw new Error(resData.error || 'Bulk delete failed');
-        showToast(`Successfully deleted ${resData.count} employee(s).`);
-    } catch (err) {
-        console.error('Bulk delete error:', err);
-        showToast(`Bulk delete error: ${err.message}`);
-        fetchData();
-    }
+    return saveDirectoryChange(VSA_STATE.selectedEmployeeIds, { confirm:true });
 }
 
 async function bulkUpdateEmployeeStatus(targetStatus) {
-    const selectedIds = [...VSA_STATE.selectedEmployeeIds];
-    if (selectedIds.length === 0) {
-        showToast(`Please select at least one employee to set status to ${targetStatus}.`);
-        return;
-    }
-
-    // Optimistically update status on screen immediately in 0ms
-    selectedIds.forEach(empId => {
-        [VSA_STATE.employees, VSA_STATE.allEmployeesPool, VSA_STATE.directoryEmployees].forEach(arr => {
-            const emp = Array.isArray(arr) ? arr.find(e => e && e.id === empId) : null;
-            if (emp) emp.status = targetStatus;
-        });
-        const mapEmp = VSA_STATE.employeesById.get(empId);
-        if (mapEmp) mapEmp.status = targetStatus;
-
-        document.querySelectorAll(`.directory-status-select[data-id="${empId}"]`).forEach(sel => {
-            sel.value = targetStatus;
-            sel.setAttribute('data-status', targetStatus);
-        });
-    });
-
-
-
-    try {
-        const response = await fetch('/api/employees/bulk-status', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ employeeIds: selectedIds, status: targetStatus })
-        });
-        const resData = await response.json();
-        if (!response.ok || !resData.count) throw new Error(resData.error || 'No matching employees');
-        showToast(`Updated ${resData.count} employee(s) to ${targetStatus}.`);
-        await fetchData();
-    } catch (err) {
-        console.error('Bulk status update error:', err);
-        showToast(`Status sync error: ${err.message}`);
-        fetchData();
-    }
+    return saveDirectoryChange(VSA_STATE.selectedEmployeeIds, { status:targetStatus, confirm:true });
 }
 
 // Client addition
@@ -5928,6 +6042,7 @@ function renderQrsInContainer(container) {
                 }
             }
         } catch(e) {
+            canvas.dataset.printError = 'qr';
             console.warn('QR render failed:', e);
         }
         canvas.classList.remove('qr-canvas-rendered');
@@ -5949,6 +6064,7 @@ function renderQrsInContainer(container) {
                 margin: 0
             });
         } catch (e) {
+            canvas.dataset.printError = 'barcode';
             console.error("JsBarcode render error:", e);
         }
         canvas.classList.remove('barcode-canvas-rendered');
@@ -5992,45 +6108,16 @@ async function updateEmployeeValidity(empId, validity) {
 }
 
 async function updateEmployeeStatus(empId, status) {
-    const cached = VSA_STATE.employeesById.get(empId) || getEmployeePool().find(e => e.id === empId);
-    if (cached) {
-        cached.status = status;
-        cached.isArchived = status === 'Archived';
-    }
-    [VSA_STATE.allEmployeesPool, VSA_STATE.employees, VSA_STATE.directoryEmployees].forEach(arr => {
-        const item = Array.isArray(arr) ? arr.find(e => e && e.id === empId) : null;
-        if (item) {
-            item.status = status;
-            item.isArchived = status === 'Archived';
-        }
-    });
-    showToast(`Employee ${empId} status set to ${status}.`);
-    try {
-        const response = await fetch(`/api/employees/${encodeURIComponent(empId)}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ status })
-        });
-        if (!response.ok) throw new Error('Sync failure');
-        const updated = await response.json().catch(() => null);
-        if (updated && updated.id) {
-            updated._isFullRecord = true;
-            VSA_STATE.employeesById.set(updated.id, updated);
-        }
-        VSA_STATE.selectorLoaded = false;
-        await fetchData();
-    } catch (err) {
-        console.error('Error saving card status:', err);
-        showToast('Error updating status on server.');
-    }
+    return saveDirectoryChange([empId], { status });
 }
 
-async function archiveEmployeeRecordUi(empId, reason = 'Archived via Profile Manager') {
+async function archiveEmployeeRecordUi(empId, reason = 'Archived via Profile Manager', stillCurrent = null) {
     if (!empId) return false;
     if (!(await vsaConfirm(`Archive employee ${empId}? Their profile, documents, card history, and audit trail will remain safely preserved.`, { title: 'Archive Employee', confirmText: 'Archive' }))) {
         await renderEmployeeDirectory();
         return false;
     }
+    if (stillCurrent && !stillCurrent()) return false;
     try {
         const response = await fetch(`/api/employees/${encodeURIComponent(empId)}/archive`, {
             method: 'POST',
@@ -6048,7 +6135,7 @@ async function archiveEmployeeRecordUi(empId, reason = 'Archived via Profile Man
                 if (idx !== -1) arr[idx] = data.employee;
             });
         }
-        VSA_STATE.selectorLoaded = false;
+        invalidateEmployeeSelectors();
         showToast(`Employee ${empId} archived safely.`);
         await fetchData();
         if (VSA_STATE.activeProfileState?.employee?.id === empId && !document.getElementById('emp-profile-modal')?.classList.contains('hidden')) {
@@ -6070,6 +6157,7 @@ function formatProfileDateTime(val) {
 }
 
 function setProfileTabActive(tabName) {
+    if (!VSA_STATE.activeProfileState) return;
     if (VSA_STATE.activeProfileState) {
         VSA_STATE.activeProfileState.activeTab = tabName;
     }
@@ -6081,26 +6169,51 @@ function setProfileTabActive(tabName) {
     renderProfileTabContent(tabName);
 }
 
+let profileRequest = 0;
+function clearProfileDialog() {
+    profileRequest++;
+    VSA_STATE.activeProfileState = null;
+    const modal = document.getElementById('emp-profile-modal');
+    const banner = document.getElementById('emp-profile-banner');
+    banner.classList.add('hidden');
+    modal.querySelector('[role="tablist"]').classList.add('hidden');
+    for (const action of banner.querySelectorAll('button')) {
+        action.onclick = null;
+        action.disabled = false;
+    }
+    document.getElementById('emp-profile-header-title').textContent = 'Employee Profile';
+    for (const field of ['name','subtitle','status-badge','card-expiry']) {
+        document.getElementById('emp-profile-' + field).textContent = '';
+    }
+    document.getElementById('emp-profile-dup-badge').textContent = 'Duplicate Flag';
+    const photo = document.getElementById('emp-profile-photo');
+    photo.onerror = null;
+    photo.removeAttribute('src');
+    document.getElementById('emp-profile-tab-content').replaceChildren();
+}
+
+function closeEmployeeProfile() {
+    const modal = document.getElementById('emp-profile-modal');
+    modal.classList.add('hidden');
+    clearProfileDialog();
+}
+
 async function openEmployeeProfile(empId, initialTab = 'overview') {
     const modal = document.getElementById('emp-profile-modal');
     const contentEl = document.getElementById('emp-profile-tab-content');
     if (!modal || !empId) return;
-
+    clearProfileDialog();
+    const request = profileRequest;
+    const current = () => request === profileRequest && !leavingStaffPage && !modal.classList.contains('hidden');
     modal.classList.remove('hidden');
-    if (contentEl) {
-        contentEl.innerHTML = `<p class="text-muted" style="padding: 18px;">Loading profile for ${escapeHtml(empId)}...</p>`;
-    }
+    contentEl.innerHTML = '<p role="status" class="text-muted">Loading employee profile…</p>';
 
     try {
-        const res = await fetch(`/api/employees/${encodeURIComponent(empId)}/profile`);
-        if (res.status === 401) {
-            sessionStorage.removeItem('currentUser');
-            window.location.href = '/login.html';
-            return;
-        }
+        const res = await fetch(`/api/employees/${encodeURIComponent(empId)}/profile`, {cache:'no-store'});
         const profile = await res.json();
-        if (!res.ok || !profile.employee) {
-            throw new Error(profile.error || 'Failed to load employee profile.');
+        if (!current()) return;
+        if (!res.ok || profile?.success !== true || profile.employee?.id !== empId) {
+            throw new Error('Profile unavailable');
         }
 
         const emp = profile.employee;
@@ -6160,39 +6273,37 @@ async function openEmployeeProfile(empId, initialTab = 'overview') {
                 try {
                     const response = await fetch('/api/employees/' + encodeURIComponent(emp.id) + '/photo-invitation',{method:'POST'});
                     const body = await response.json();
+                    if (!current()) return;
                     if (!response.ok || !body.url) throw new Error(body.error || 'No invitation was issued.');
                     try {
                         await navigator.clipboard.writeText(body.url);
-                        showToast('Photo link copied. Share privately. It expires in 24 hours.');
+                        if (current()) showToast('Photo link copied. Share privately. It expires in 24 hours.');
                     } catch {
+                        if (!current()) return;
                         await vsaPrompt('Copy the private photo link. It expires in 24 hours.',body.url,{title:'Private photo link', confirmText:'Done'});
                     }
-                } catch(error) { showToast(error.message,'error'); }
-                finally { invite.disabled = false; }
+                } catch(error) { if (current()) showToast(error.message,'error'); }
+                finally { if (current()) invite.disabled = false; }
             };
         }
         const btnEdit = document.getElementById('btn-profile-edit');
         if (btnEdit) {
             btnEdit.onclick = () => {
-                modal.classList.add('hidden');
+                closeEmployeeProfile();
                 window.location.hash = `emp-registration?mode=edit&id=${encodeURIComponent(emp.id)}`;
             };
         }
         const btnCard = document.getElementById('btn-profile-idcard');
         if (btnCard) {
-            btnCard.onclick = async () => {
-                modal.classList.add('hidden');
-                if (typeof ensureSummarySelectorPool === 'function') await ensureSummarySelectorPool();
-                const sel = document.getElementById('id-select-employee');
-                if (sel) sel.value = emp.id;
-                window.location.hash = 'id-cards';
-                await loadIdCardDetails(emp.id);
+            btnCard.onclick = () => {
+                closeEmployeeProfile();
+                openEmployeeCard(emp.id);
             };
         }
         const btnRenew = document.getElementById('btn-profile-renew');
         if (btnRenew) {
             btnRenew.onclick = () => {
-                modal.classList.add('hidden');
+                closeEmployeeProfile();
                 openCardRenewalModal(emp.id);
             };
         }
@@ -6208,15 +6319,19 @@ async function openEmployeeProfile(empId, initialTab = 'overview') {
         if (btnArchive) {
             btnArchive.disabled = Boolean(emp.isArchived);
             btnArchive.innerHTML = emp.isArchived ? '<i data-lucide="archive"></i> Archived' : '<i data-lucide="archive"></i> Archive';
-            btnArchive.onclick = () => archiveEmployeeRecordUi(emp.id, 'Archived via Employee Profile');
+            btnArchive.onclick = () => archiveEmployeeRecordUi(emp.id, 'Archived via Employee Profile', current);
         }
 
         setProfileTabActive(initialTab);
+        document.getElementById('emp-profile-banner').classList.remove('hidden');
+        modal.querySelector('[role="tablist"]').classList.remove('hidden');
         if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons();
-    } catch (err) {
-        if (contentEl) {
-            contentEl.innerHTML = `<div class="badge badge-suspended" style="padding: 12px 16px;">${escapeHtml(err.message || 'Failed to load profile.')}</div>`;
-        }
+    } catch {
+        if (!current()) return;
+        clearProfileDialog();
+        contentEl.innerHTML = '<p role="status">Could not load this employee profile.</p>' +
+            '<button type="button" class="btn btn-outline" id="profile-load-retry" style="min-height:44px">Retry profile</button>';
+        document.getElementById('profile-load-retry').onclick = () => openEmployeeProfile(empId, initialTab);
     }
 }
 
@@ -6286,7 +6401,7 @@ async function submitCardActionModal() {
         modal?.classList.add('hidden');
         showToast(data.message || 'Card status updated.');
         await fetchData();
-        if (!document.getElementById('emp-profile-modal')?.classList.contains('hidden')) {
+        if (VSA_STATE.activeProfileState?.employee?.id === empId && !document.getElementById('emp-profile-modal')?.classList.contains('hidden')) {
             await openEmployeeProfile(empId, 'history');
         }
     } catch (err) {
@@ -6297,28 +6412,32 @@ async function submitCardActionModal() {
 }
 
 async function updateProfileDocumentStatus(empId, docField, newStatus) {
+    const profile = VSA_STATE.activeProfileState;
+    if (profile?.employee?.id !== empId) return;
+    const current = profile.employeeDocuments?.find(d => d.categoryCode === docField && d.isCurrent);
+    const select = document.getElementById('profile-doc-' + docField);
+    if (select) select.disabled = true;
     try {
-        let res = await fetch(`/api/employees/${encodeURIComponent(empId)}/documents/${encodeURIComponent(docField)}/status`, {
+        const res = await fetch(`/api/employees/${encodeURIComponent(empId)}/documents/${encodeURIComponent(docField)}/status`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ status: newStatus })
+            body: JSON.stringify({
+                status: newStatus, expectedDocUid: current?.docUid ?? null, expectedStatus: current?.status
+            })
         });
-        if (res.status === 404 || res.status === 400) {
-            res = await fetch(`/api/employees/${encodeURIComponent(empId)}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ documents: { [docField]: newStatus } })
-            });
-        }
-        if (!res.ok) {
-            const err = await res.json().catch(() => ({}));
-            throw new Error(err.error || 'Failed to update document status');
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.document) {
+            throw new Error(data.error || 'Could not confirm the new document status.');
         }
         showToast(`Document verification updated (${docField}: ${newStatus}).`);
         await fetchData();
-        await openEmployeeProfile(empId, 'documents');
     } catch (err) {
-        alert(err.message);
+        showToast(err.message, 'error');
+    } finally {
+        if (select) select.disabled = false;
+        if (profile === VSA_STATE.activeProfileState && !document.getElementById('emp-profile-modal')?.classList.contains('hidden')) {
+            await openEmployeeProfile(empId, 'documents');
+        }
     }
 }
 
@@ -6338,8 +6457,13 @@ async function uploadEmployeeProfileDocument(empId) {
     }
 
     const file = fileInput.files[0];
+    const profile = VSA_STATE.activeProfileState;
+    if (profile?.employee?.id !== empId || uploadBtn?.disabled) return;
+    const category = catSel?.value || 'other';
+    const current = profile.employeeDocuments?.find(d => d.categoryCode === category && d.isCurrent);
     const formData = new FormData();
-    formData.append('categoryCode', catSel?.value || 'other');
+    formData.append('categoryCode', category);
+    formData.append('expectedDocUid', current?.docUid || '');
     if (expiryInput?.value) formData.append('expiresAt', expiryInput.value);
     if (notesInput?.value?.trim()) formData.append('notes', notesInput.value.trim());
     formData.append('file', file, file.name);
@@ -6359,8 +6483,12 @@ async function uploadEmployeeProfileDocument(empId) {
             body: formData
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-            throw new Error(data.error || 'Document upload failed validation.');
+        if (!res.ok || !data.document?.docUid) {
+            if (res.status === 409 && profile === VSA_STATE.activeProfileState && fileInput.isConnected &&
+                !document.getElementById('emp-profile-modal')?.classList.contains('hidden')) {
+                await openEmployeeProfile(empId, 'documents');
+            }
+            throw new Error(data.error || 'Upload could not be confirmed. Check the current version before retrying.');
         }
         if (feedbackEl) {
             feedbackEl.textContent = `Uploaded ${data.document?.categoryCode} v${data.document?.versionNumber} (${data.document?.detectedFormat?.toUpperCase()}) safely.`;
@@ -6368,7 +6496,9 @@ async function uploadEmployeeProfileDocument(empId) {
         }
         showToast(`Document uploaded (${data.document?.docUid}).`);
         await fetchData();
-        await openEmployeeProfile(empId, 'documents');
+        if (profile === VSA_STATE.activeProfileState && !document.getElementById('emp-profile-modal')?.classList.contains('hidden')) {
+            await openEmployeeProfile(empId, 'documents');
+        }
     } catch (err) {
         if (feedbackEl) {
             feedbackEl.textContent = err.message || 'Upload rejected.';
@@ -6399,6 +6529,9 @@ async function openSignedEmployeeDocument(docUid, disposition = 'inline') {
 }
 
 async function updateDocumentUidStatus(empId, docUid, status) {
+    const profile = VSA_STATE.activeProfileState;
+    const current = profile?.employeeDocuments?.find(d => d.docUid === docUid && d.isCurrent);
+    if (profile?.employee?.id !== empId || !current) return;
     let rejectionReason = null;
     if (status === 'REJECTED') {
         rejectionReason = document.getElementById('doc-action-reason')?.value?.trim() || 'Rejected during verification review';
@@ -6407,13 +6540,20 @@ async function updateDocumentUidStatus(empId, docUid, status) {
         const res = await fetch(`/api/documents/${encodeURIComponent(docUid)}/status`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ status, rejectionReason })
+            body: JSON.stringify({ status, rejectionReason, expectedStatus: current.status })
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || 'Status update failed.');
-        showToast(`Document ${docUid} marked ${status}.`);
-        await fetchData();
-        await openEmployeeProfile(empId, 'documents');
+        if (res.ok && data.document?.docUid === docUid) {
+            showToast(`Document ${docUid} marked ${status}.`);
+            await fetchData();
+        } else if (res.status === 409) {
+            showToast(data.error || 'Document changed. Review the new version.', 'error');
+        } else {
+            throw new Error(data.error || 'Status update could not be confirmed.');
+        }
+        if (profile === VSA_STATE.activeProfileState && !document.getElementById('emp-profile-modal')?.classList.contains('hidden')) {
+            await openEmployeeProfile(empId, 'documents');
+        }
     } catch (err) {
         if (typeof showToast === 'function') showToast(err.message || 'Failed to update document status.', 'error');
     }
@@ -6694,7 +6834,7 @@ async function resolveDuplicateFlagUi(flagId, resolution = 'RESOLVED', opts = {}
         if (opts.refreshQueue !== false && !document.getElementById('dup-queue-modal')?.classList.contains('hidden')) {
             await loadDuplicateReviewQueue();
         }
-        if (opts.refreshProfileEmpId && !document.getElementById('emp-profile-modal')?.classList.contains('hidden')) {
+        if (opts.refreshProfileEmpId && VSA_STATE.activeProfileState?.employee?.id === opts.refreshProfileEmpId && !document.getElementById('emp-profile-modal')?.classList.contains('hidden')) {
             await openEmployeeProfile(opts.refreshProfileEmpId, 'audit');
         }
     } catch (err) {
@@ -6771,20 +6911,52 @@ function openDuplicateReviewModal(initialStatus = 'OPEN') {
     loadDuplicateReviewQueue(initialStatus);
 }
 
+function previewStatus(kind, state = '') {
+    const message = document.getElementById(kind + '-preview-status');
+    const retry = document.getElementById(kind + '-preview-retry');
+    if (!message || !retry) return;
+    message.textContent = state === 'error' ? 'Could not load this employee. Try again.'
+        : state === 'loading' ? 'Loading preview…' : '';
+    retry.hidden = state !== 'error';
+}
+
+let cardPreviewRequest = 0;
+let cardPreviewRevision = null;
+function cardPreviewMatches(container, empId) {
+    return !!empId && container?.dataset.printEmployee === empId &&
+        document.getElementById('id-select-employee').value === empId;
+}
+
 async function loadIdCardDetails(empId) {
+    const request = ++cardPreviewRequest;
+    cardPreviewRevision = null;
     const container = document.getElementById('printable-id-single');
     if (!container) return;
 
-    if (!empId) {
-        container.innerHTML = `<div class="placeholder-card-preview" style="color: var(--text-muted); text-align: center; padding: 40px; font-style: italic;">Please select an employee profile first</div>`;
+    delete container.dataset.printEmployee;
+    container.replaceChildren();
+    const isCurrent = () => request === cardPreviewRequest &&
+        document.getElementById('id-select-employee').value === empId;
+    if (!empId || !isCurrent()) {
+        previewStatus('id');
+        container.textContent = 'Please select an employee profile first';
         return;
     }
 
-    let emp = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
-    if (!emp || !emp._isFullRecord) {
-        emp = await ensureEmployeeLoaded(empId);
+    if (!window.hasClientPerm('cards:generate')) {
+        previewStatus('id');
+        container.textContent = 'Your role cannot generate ID cards.';
+        return;
     }
-    if (!emp) return;
+    previewStatus('id', 'loading');
+    const emp = await ensureEmployeeLoaded(empId, null, true);
+    if (!isCurrent()) return;
+    if (emp?.id !== empId || !canGenerateEmployeeCard(emp)) {
+        VSA_STATE.employeesById.delete(empId);
+        previewStatus('id', 'error');
+        if (emp) document.getElementById('id-preview-status').textContent = 'Choose an active employee to generate a card.';
+        return;
+    }
 
     if (emp.cardValidity) {
         document.getElementById('id-validity-years').value = emp.cardValidity;
@@ -6805,8 +6977,12 @@ async function loadIdCardDetails(empId) {
     const activeSurface = typeof getSelectedCardSurface === 'function'
         ? getSelectedCardSurface()
         : (VSA_STATE.singleCardPreviewSurface || 'front');
+    if (!isCurrent()) return;
     container.innerHTML = generateIdCardHtml(emp, template, validityYears, issueDateVal, activeSurface);
     renderQrsInContainer(container);
+    cardPreviewRevision = employeeRevisions.get(emp);
+    container.dataset.printEmployee = empId;
+    previewStatus('id');
 }
 
 function formatDateDDMMYYYY(date) {
@@ -6816,110 +6992,149 @@ function formatDateDDMMYYYY(date) {
     return `${d}-${m}-${y}`;
 }
 
-// Print Handler
-function triggerIDCardPrint() {
+// Browser print and PNG use already rendered pixels. Verify the same row is still current.
+async function verifyCardPreview(container, selectedId) {
+    if (!cardPreviewMatches(container, selectedId) || !cardPreviewRevision) {
+        showToast('Wait for the selected card preview to finish loading.');
+        return false;
+    }
+    const request = cardPreviewRequest;
+    let employee = null;
+    try {
+        employee = await readCurrentCardEmployee(selectedId, cardPreviewRevision);
+    } catch {
+        // An unavailable record cannot authorize output of an old preview.
+    }
+    if (leavingStaffPage || request !== cardPreviewRequest || !cardPreviewMatches(container, selectedId)) return false;
+    if (employee) return true;
+    VSA_STATE.employeesById.delete(selectedId);
+    loadIdCardDetails('');
+    previewStatus('id', 'error');
+    document.getElementById('id-preview-status').textContent = 'Employee changed or unavailable. Reload the preview before continuing.';
+    return false;
+}
+
+async function triggerIDCardPrint() {
+    if (!window.hasClientPerm('cards:print')) return;
     const selectedId = document.getElementById('id-select-employee').value;
     if (!selectedId) {
         alert("Please select a security guard profile first.");
         return;
     }
-    // Set view to print
-    window.print();
+    clearBrowserPrint();
+    const job = browserPrintJob;
+    if (!await verifyCardPreview(document.getElementById('printable-id-single'), selectedId)) return;
+    if (job === browserPrintJob) window.print();
 }
 
 /* ==========================================================================
    6. REPORTING SYSTEM
    ========================================================================== */
-function compileOperationalReport(e) {
-    if (e) e.preventDefault();
-
-    const type = document.getElementById('rep-type').value;
-    const deptFilter = document.getElementById('rep-department').value;
-
-    const headersRow = document.getElementById('report-headers');
-    const tbody = document.getElementById('report-tbody');
-
-    headersRow.innerHTML = '';
-    tbody.innerHTML = '';
-
-    let reportHeaders = [];
-    let reportData = [];
-
-    // Filter employees by status and department
-    let dataset = [...VSA_STATE.employees];
-    if (deptFilter) {
-        dataset = dataset.filter(emp => emp.department === deptFilter);
-    }
-
-    if (type === 'master') {
-        reportHeaders = ["S.No", "ID", "Name", "Designation", "Joining Date", "Department", "Mobile Number", "Category", "Status"];
-        dataset.forEach((emp, idx) => {
-            reportData.push([
-                idx + 1, emp.id, emp.name, emp.designation, emp.joiningDate, 
-                emp.department || "-", emp.mobile, emp.category, emp.status
-            ]);
-        });
-    } else if (type === 'active') {
-        reportHeaders = ["S.No", "ID", "Name", "Designation", "Joining Date", "Department", "Mobile"];
-        dataset.filter(emp => emp.status === 'Active').forEach((emp, idx) => {
-            reportData.push([
-                idx + 1, emp.id, emp.name, emp.designation, emp.joiningDate, 
-                emp.department || "-", emp.mobile
-            ]);
-        });
-    } else if (type === 'inactive') {
-        reportHeaders = ["S.No", "ID", "Name", "Designation", "Joining Date", "Mobile", "Status"];
-        dataset.filter(emp => emp.status !== 'Active').forEach((emp, idx) => {
-            reportData.push([
-                idx + 1, emp.id, emp.name, emp.designation, emp.joiningDate, emp.mobile, emp.status
-            ]);
-        });
-    }
-
-    // Render Headers
-    reportHeaders.forEach(h => {
-        headersRow.innerHTML += `<th>${escapeHtml(h)}</th>`;
-    });
-
-    // Render Body Rows
-    if (reportData.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="${reportHeaders.length}" class="text-center placeholder-message">No matching operational records compiled.</td></tr>`;
-        return;
-    }
-
-    reportData.forEach(row => {
-        const tr = document.createElement('tr');
-        row.forEach(val => {
-            tr.innerHTML += `<td>${escapeHtml(val === null || val === undefined ? '' : val)}</td>`;
-        });
-        tbody.appendChild(tr);
+let reportPreviewRequest;
+function currentReportFilters() {
+    return new URLSearchParams({
+        type: document.getElementById('rep-type').value,
+        department: document.getElementById('rep-department').value
     });
 }
 
-function exportReportToCSV() {
-    const table = document.getElementById('report-result-table');
-    const rows = table.querySelectorAll('tr');
-    
-    let csvContent = '';
-    
-    rows.forEach(row => {
-        const cols = row.querySelectorAll('th, td');
-        const rowData = [];
-        cols.forEach(c => {
-            rowData.push(`"${c.textContent.replace(/"/g, '""')}"`);
-        });
-        csvContent += rowData.join(",") + "\r\n";
-    });
+function clearReportPreview() {
+    reportPreviewRequest?.abort();
+    reportPreviewRequest = null;
+    document.getElementById('report-headers').replaceChildren();
+    document.getElementById('report-tbody').replaceChildren();
+    document.getElementById('report-pagination').hidden = true;
+    document.getElementById('report-status').textContent = 'Compile to preview the current filters.';
+}
 
-    // Keep reserved URL characters such as # inside the downloaded data.
-    const csvUrl = URL.createObjectURL(new Blob([csvContent], { type: 'text/csv;charset=utf-8' }));
-    const link = document.createElement("a");
-    link.setAttribute("href", csvUrl);
-    link.setAttribute("download", `VSA_Operational_Report_${new Date().toISOString().substring(0,10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(csvUrl), 1000);
+async function compileOperationalReport(event, page = 1) {
+    event?.preventDefault();
+    clearReportPreview();
+    const request = new AbortController();
+    reportPreviewRequest = request;
+    const timeout = setTimeout(() => request.abort(), 20000);
+    const filters = currentReportFilters();
+    filters.set('page', page);
+    const status = document.getElementById('report-status');
+    status.textContent = 'Loading records…';
+    try {
+        const response = await fetch('/api/reports/employees?' + filters, { cache:'no-store', signal:request.signal });
+        if (!response.ok) throw new Error('Report unavailable');
+        const report = await response.json();
+        if (request !== reportPreviewRequest || leavingStaffPage) return;
+        const headings = document.getElementById('report-headers');
+        const body = document.getElementById('report-tbody');
+        for (const name of report.headers) {
+            const heading = document.createElement('th');
+            heading.scope = 'col';
+            heading.textContent = name;
+            headings.append(heading);
+        }
+        for (const values of report.rows) {
+            const row = body.insertRow();
+            for (const value of values) row.insertCell().textContent = value;
+        }
+        const pages = Math.ceil(report.total / report.pageSize);
+        status.textContent = report.total
+            ? `${report.total} matching record${report.total === 1 ? '' : 's'} · Page ${page} of ${pages}`
+            : 'No matching records.';
+        document.getElementById('report-pagination').hidden = pages <= 1;
+        const prev = document.getElementById('report-prev');
+        const next = document.getElementById('report-next');
+        prev.disabled = page <= 1;
+        next.disabled = page >= pages;
+        prev.onclick = () => compileOperationalReport(null, page - 1);
+        next.onclick = () => compileOperationalReport(null, page + 1);
+        const table = document.querySelector('.reports-table-container');
+        table.scrollTo(0, 0);
+        if (report.rows.length) table.focus({ preventScroll: true });
+    } catch {
+        if (request !== reportPreviewRequest || leavingStaffPage) return;
+        clearReportPreview();
+        status.textContent = 'Could not load these records. Compile the report again.';
+    } finally {
+        clearTimeout(timeout);
+        if (request === reportPreviewRequest) reportPreviewRequest = null;
+    }
+}
+
+async function exportReportToCSV(event) {
+    const button = event.currentTarget;
+    if (button.disabled || !window.hasClientPerm('employees:export')) return;
+    const all = button.id === 'qa-export-csv';
+    const filters = all ? new URLSearchParams({ type:'master' }) : currentReportFilters();
+    const status = document.getElementById(all ? 'dashboard-export-status' : 'report-export-status');
+    const controls = all ? [] : document.querySelectorAll('#report-filter-form select');
+    button.disabled = true;
+    controls.forEach(field => { field.disabled = true; });
+    status.textContent = 'Preparing CSV…';
+    const request = new AbortController();
+    const timeout = setTimeout(() => request.abort(), 60000);
+    try {
+        const response = await fetch('/api/reports/employees/export?' + filters, { cache:'no-store', signal:request.signal });
+        if (response.status === 204) {
+            status.textContent = 'No matching records to export.';
+            return;
+        }
+        if (!response.ok || !response.headers.get('content-type')?.startsWith('text/csv')) throw new Error('Export unavailable');
+        const file = await response.blob();
+        if (leavingStaffPage || !file.size) throw new Error('Empty export');
+        const link = document.createElement('a');
+        const csvUrl = URL.createObjectURL(file);
+        link.href = csvUrl;
+        link.download = `VSA_Operational_Report_${new Date().toISOString().slice(0,10)}.csv`;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(csvUrl), 1000);
+        status.textContent = 'CSV download started.';
+    } catch {
+        if (!leavingStaffPage) status.textContent = 'CSV unavailable. Try the export again.';
+    } finally {
+        clearTimeout(timeout);
+        controls.forEach(field => { field.disabled = false; });
+        button.disabled = false;
+    }
 }
 
 /* ==========================================================================
@@ -7151,33 +7366,25 @@ function setupEventHandlers() {
     setupLiveTitleCaseInput('form-curr-address');
     setupLiveTitleCaseInput('form-perm-address');
 
+    document.getElementById('dashboard-refresh')?.addEventListener('click', refreshDashboardAnalytics);
+    document.getElementById('review-submissions')?.addEventListener('click', () => {
+        document.getElementById('inbox-filter-location').value = '';
+        document.getElementById('tab-inbox-pending').click();
+        document.getElementById('btn-header-inbox').click();
+        lastFocusedElementBeforeModal = document.getElementById('review-submissions');
+    });
+
     // Setup nav shortcuts globally (e.g. "View All Personnel" dashboard button)
     document.querySelectorAll('.nav-shortcut').forEach(btn => {
         btn.addEventListener('click', function(e) {
             e.preventDefault();
             const target = this.getAttribute('data-target');
-            switchToView(target);
+            if (target === 'employees') {
+                resetDirectoryFilters();
+                openDashboardDirectory();
+            } else switchToView(target);
         });
     });
-
-    const resetDirectoryFilters = ({ status = '', cardStatus = '' } = {}) => {
-        const setVal = (id, val = '') => {
-            const el = document.getElementById(id);
-            if (el) el.value = val;
-        };
-        setVal('emp-filter-designation', '');
-        setVal('emp-filter-department', '');
-        setVal('emp-filter-location', '');
-        setVal('emp-filter-status', status);
-        setVal('emp-filter-search', '');
-        setVal('emp-filter-district', '');
-        setVal('emp-filter-state', '');
-        setVal('emp-filter-doc-complete', '');
-        setVal('emp-filter-card-status', cardStatus);
-        setVal('emp-filter-date-from', '');
-        setVal('emp-filter-date-to', '');
-        if (VSA_STATE.directoryPagination) VSA_STATE.directoryPagination.page = 1;
-    };
 
     // Delegate keyboard activation to the existing filter and view handlers.
     document.querySelectorAll('.stats-grid .stat-card[role="button"]').forEach(card => {
@@ -7185,7 +7392,6 @@ function setupEventHandlers() {
             if (event.key !== 'Enter' && event.key !== ' ') return;
             event.preventDefault();
             card.click();
-            document.getElementById('emp-filter-search')?.focus();
         });
     });
 
@@ -7194,7 +7400,7 @@ function setupEventHandlers() {
     if (kpiTotal) {
         kpiTotal.addEventListener('click', () => {
             resetDirectoryFilters();
-            switchToView('employees');
+            openDashboardDirectory();
         });
     }
 
@@ -7202,7 +7408,7 @@ function setupEventHandlers() {
     if (kpiActive) {
         kpiActive.addEventListener('click', () => {
             resetDirectoryFilters({ status: 'Active' });
-            switchToView('employees');
+            openDashboardDirectory();
         });
     }
 
@@ -7210,7 +7416,7 @@ function setupEventHandlers() {
     if (kpiExpirations) {
         kpiExpirations.addEventListener('click', () => {
             resetDirectoryFilters({ status: 'Active', cardStatus: 'expiring' });
-            switchToView('employees');
+            openDashboardDirectory();
         });
     }
 
@@ -7218,7 +7424,7 @@ function setupEventHandlers() {
     if (kpiRate) {
         kpiRate.addEventListener('click', () => {
             resetDirectoryFilters({ status: 'Active' });
-            switchToView('employees');
+            openDashboardDirectory();
         });
     }
 
@@ -7232,9 +7438,7 @@ function setupEventHandlers() {
 
     const qaExport = document.getElementById('qa-export-csv');
     if (qaExport) {
-        qaExport.addEventListener('click', () => {
-            exportReportToCSV();
-        });
+        qaExport.addEventListener('click', exportReportToCSV);
     }
 
     const qaTemplates = document.getElementById('qa-manage-templates');
@@ -7273,6 +7477,9 @@ function setupEventHandlers() {
             populateRecEmployeeChecklist();
         });
     }
+    document.getElementById('rec-preview-retry').addEventListener('click', () => {
+        loadEmployeeRecord(document.getElementById('rec-select-employee').value);
+    });
     document.getElementById('btn-print-employee-record').addEventListener('click', printEmployeeRecord);
 
     // === EMPLOYEE REGISTRATION FORM HANDLERS ===
@@ -7289,43 +7496,54 @@ function setupEventHandlers() {
         resetRegistrationForm();
     });
 
-    const regApproveBtn = document.getElementById('btn-reg-approve');
-    if (regApproveBtn) {
-        regApproveBtn.addEventListener('click', async () => {
-            const empId = document.getElementById('reg-emp-id').value;
-            if (!empId) return;
+    document.getElementById('reg-load-retry').addEventListener('click', () => {
+        if (registrationEditor?.route === location.hash) handleHashRoute();
+    });
 
-            const confirmApprove = await vsaConfirm(`Are you sure you want to APPROVE and ACTIVATE guard ${empId}?`, { title: 'Approve Guard Registration', confirmText: 'Approve & Activate' });
-            if (!confirmApprove) return;
-
-            isApprovalAction = true;
-            // Submit form to save edits and set status to Active
+    document.getElementById('btn-reg-approve').addEventListener('click', async () => {
+        const editor = registrationEditor;
+        if (!registrationReady(editor) || !editor.pending || !window.hasClientPerm('employees:status')) return;
+        const confirmed = await vsaConfirm(`Approve and activate guard ${editor.id}?`,
+            { title: 'Approve Guard Registration', confirmText: 'Approve & Activate' });
+        if (!confirmed || !registrationReady(editor)) return;
+        // Native validation can cancel submission. Approval lasts only for this requestSubmit call.
+        editor.approving = true;
+        try {
             document.getElementById('employee-registration-form').requestSubmit();
-        });
-    }
+        } finally {
+            editor.approving = false;
+        }
+    });
 
-    const regRejectBtn = document.getElementById('btn-reg-reject');
-    if (regRejectBtn) {
-        regRejectBtn.addEventListener('click', async () => {
-            const empId = document.getElementById('reg-emp-id').value;
-            if (!empId) return;
-
-            const confirmReject = await vsaConfirm(`Are you sure you want to REJECT and DELETE guard registration ${empId}?`, { title: 'Reject Registration', confirmText: 'Reject & Delete', danger: true });
-            if (!confirmReject) return;
-
-            try {
-                const response = await fetch(`/api/employees/${empId}`, { method: 'DELETE' });
-                if (!response.ok) throw new Error('Rejection failed');
-                alert('Registration rejected and deleted.');
-                
-                window.location.hash = 'employees';
-                resetRegistrationForm();
-                fetchData();
-            } catch (err) {
-                alert(err.message);
+    document.getElementById('btn-reg-reject').addEventListener('click', async () => {
+        const editor = registrationEditor;
+        if (!registrationReady(editor) || !editor.pending || !window.hasClientPerm('employees:delete')) return;
+        const confirmed = await vsaConfirm(`Reject and delete guard registration ${editor.id}?`,
+            { title: 'Reject Registration', confirmText: 'Reject & Delete', danger: true });
+        if (!confirmed || !registrationReady(editor)) return;
+        setRegistrationWriting(editor, true);
+        try {
+            const response = await fetch(`/api/employees/${encodeURIComponent(editor.id)}?pendingOnly=true`, {
+                method: 'DELETE', headers: { 'If-Match': editor.tag }
+            });
+            if (registrationConflict(editor, response.status)) return;
+            const result = await response.json();
+            if (!response.ok || result.success !== true || result.employeeId !== editor.id) {
+                throw new Error('Rejection could not be confirmed. Check the employee list.');
             }
-        });
-    }
+            VSA_STATE.employeesById.delete(editor.id);
+            invalidateEmployeeSelectors();
+            if (!registrationCurrent(editor)) return;
+            alert('Registration rejected and deleted.');
+            window.location.hash = 'employees';
+            resetRegistrationForm();
+            fetchData();
+        } catch (err) {
+            if (registrationCurrent(editor)) alert(err.message);
+        } finally {
+            if (registrationCurrent(editor)) setRegistrationWriting(editor, false);
+        }
+    });
 
     // Photo and Signature upload handlers
     document.getElementById('reg-photo').addEventListener('change', function(e) {
@@ -7415,6 +7633,7 @@ function setupEventHandlers() {
 
     // === OLD EMPLOYEE MODAL HANDLERS (KEEPING FOR BACKWARD COMPATIBILITY) ===
     // A. Employee Directory server-side multi-filtering, pagination & Phase 3 modals
+    document.getElementById('directory-retry').addEventListener('click', () => renderEmployeeDirectory(directoryFailurePage || 1));
     const triggerDirectorySearchResetPage = () => renderEmployeeDirectory(1);
     const criteriaFormEl = document.getElementById('employees-criteria-form');
     if (criteriaFormEl) {
@@ -7424,7 +7643,13 @@ function setupEventHandlers() {
         });
     }
     const dirSearchEl = document.getElementById('emp-filter-search');
-    if (dirSearchEl) dirSearchEl.addEventListener('input', debounce(triggerDirectorySearchResetPage, 300));
+    if (dirSearchEl) dirSearchEl.addEventListener('input', () => {
+        clearTimeout(directorySearchTimer);
+        directoryRequest?.abort();
+        directoryRequest = null;
+        setDirectoryPending('Searching…');
+        directorySearchTimer = setTimeout(triggerDirectorySearchResetPage, 300);
+    });
 
     [
         'emp-filter-designation',
@@ -7445,7 +7670,7 @@ function setupEventHandlers() {
     const btnResetCriteria = document.getElementById('btn-criteria-reset');
     if (btnResetCriteria) {
         btnResetCriteria.addEventListener('click', () => {
-            resetDirectoryFilters();
+            resetDirectoryFilters({ status: '' });
             renderEmployeeDirectory(1);
         });
     }
@@ -7496,7 +7721,7 @@ function setupEventHandlers() {
     const btnCloseProfile = document.getElementById('btn-close-emp-profile');
     if (btnCloseProfile) {
         btnCloseProfile.addEventListener('click', () => {
-            document.getElementById('emp-profile-modal')?.classList.add('hidden');
+            closeEmployeeProfile();
         });
     }
 
@@ -7508,7 +7733,7 @@ function setupEventHandlers() {
 
     document.addEventListener('keydown', (evt) => {
         if (evt.key === 'Escape') {
-            document.getElementById('emp-profile-modal')?.classList.add('hidden');
+            closeEmployeeProfile();
             document.getElementById('dup-queue-modal')?.classList.add('hidden');
         }
     });
@@ -7722,6 +7947,9 @@ function setupEventHandlers() {
     }
 
     // Print handler
+    document.getElementById('id-preview-retry').addEventListener('click', () => {
+        loadIdCardDetails(document.getElementById('id-select-employee').value);
+    });
     document.getElementById('btn-print-id-card').addEventListener('click', triggerIDCardPrint);
     document.getElementById('btn-download-id-card').addEventListener('click', downloadIdCardImage);
     const btnDownloadPdf = document.getElementById('btn-download-id-pdf');
@@ -7782,6 +8010,10 @@ function setupEventHandlers() {
 
     // F. Reports compiles
     document.getElementById('report-filter-form').addEventListener('submit', compileOperationalReport);
+    document.getElementById('report-filter-form').addEventListener('change', () => {
+        clearReportPreview();
+        document.getElementById('report-export-status').textContent = '';
+    });
     document.getElementById('btn-export-csv').addEventListener('click', exportReportToCSV);
 
     // G. Settings/Backups
@@ -7854,9 +8086,18 @@ async function handleGlobalSearchInput() {
     }
 
     if (!VSA_STATE.selectorLoaded && typeof ensureSummarySelectorPool === 'function') {
-        await ensureSummarySelectorPool();
-        // If input changed while awaiting, only evaluate latest query
-        if (String(inputEl?.value || '').trim() !== rawVal) return;
+        const loaded = await ensureSummarySelectorPool();
+        if (String(inputEl?.value || '').trim() !== rawVal || leavingStaffPage) return;
+        if (!loaded) {
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.className = 'search-dropdown-item';
+            retry.textContent = 'Employee search unavailable. Try again';
+            retry.onclick = () => handleGlobalSearchInput.call(inputEl);
+            dropdown.replaceChildren(retry);
+            dropdown.classList.remove('hidden');
+            return;
+        }
     }
 
     const matches = getEmployeePool().filter(emp => matchesEmployeeSearchTokens(emp, rawVal)).slice(0, 8);
@@ -7878,8 +8119,11 @@ async function handleGlobalSearchInput() {
                 dropdown.classList.add('hidden');
                 const globalInput = document.getElementById('global-search');
                 if (globalInput) globalInput.value = '';
-                // Jump routing trigger to Employee Details registration edit
-                window.location.hash = `emp-registration?mode=edit&id=${empId}`;
+                if (window.hasClientPerm('employees:update')) {
+                    window.location.hash = `emp-registration?mode=edit&id=${encodeURIComponent(empId)}`;
+                } else {
+                    openEmployeeProfile(empId);
+                }
             });
         });
     }
@@ -7947,50 +8191,107 @@ function importFullDatabase(e) {
    8. NEW REGISTRATION FORM SYSTEM
    ========================================================================== */
 
-async function showRegistrationForm(mode = 'add', empId = null) {
-    currentRegistrationMode = mode;
-    currentRegistrationEmpId = empId;
+function registrationCurrent(editor) {
+    return !!editor && editor === registrationEditor && !leavingStaffPage && editor.route === location.hash;
+}
 
-    document.getElementById('view-employees').classList.add('hidden');
-    document.getElementById('view-emp-registration').classList.remove('hidden');
-    updateNavActive('emp-registration');
+function registrationReady(editor) {
+    return registrationCurrent(editor) && editor.ready && !editor.writing &&
+        document.getElementById('reg-emp-id').value === editor.id;
+}
 
-    const approveBtn = document.getElementById('btn-reg-approve');
-    const rejectBtn = document.getElementById('btn-reg-reject');
-    const saveBtn = document.getElementById('btn-reg-save');
-    const headerTitle = document.querySelector('#view-emp-registration .section-header h1');
+// File reads, scans and portrait cleanup can finish after a route or file change.
+function startRegistrationTask(field) {
+    const editor = registrationEditor;
+    if (!registrationReady(editor)) return () => false;
+    const task = Symbol();
+    editor.tasks.set(field, task);
+    return () => registrationReady(editor) && editor.tasks.get(field) === task;
+}
 
-    if (mode === 'edit' && empId) {
-        let emp = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
-        if (!emp || !emp._isFullRecord) {
-            emp = await ensureEmployeeLoaded(empId);
-        }
-        if (emp) {
-            populateRegistrationForm(emp);
-            if (headerTitle) headerTitle.textContent = 'Edit Employee Record';
-
-            if (emp.status === 'Pending') {
-                if (approveBtn) approveBtn.classList.remove('hidden');
-                if (rejectBtn) rejectBtn.classList.remove('hidden');
-                if (saveBtn) saveBtn.classList.add('hidden');
-            } else {
-                if (approveBtn) approveBtn.classList.add('hidden');
-                if (rejectBtn) rejectBtn.classList.add('hidden');
-                if (saveBtn) saveBtn.classList.remove('hidden');
-            }
-        }
-    } else {
-        resetRegistrationForm();
-        if (headerTitle) headerTitle.textContent = 'Register New Employee';
-        if (approveBtn) approveBtn.classList.add('hidden');
-        if (rejectBtn) rejectBtn.classList.add('hidden');
-        if (saveBtn) saveBtn.classList.remove('hidden');
+function clearRegistrationScans() {
+    for (const id of ['ocr-scanning-overlay', 'form-scanning-overlay']) {
+        document.getElementById(id)?.classList.add('hidden');
     }
 }
 
+function registrationConflict(editor, status) {
+    if (!editor.id || ![404, 409, 412, 428].includes(status)) return false;
+    VSA_STATE.employeesById.delete(editor.id);
+    invalidateEmployeeSelectors();
+    if (registrationCurrent(editor)) {
+        editor.ready = false;
+        document.getElementById('reg-load-status').textContent =
+            'This record changed or is unavailable. Your changes were not saved. Reloading will discard this draft.';
+        const retry = document.getElementById('reg-load-retry');
+        retry.textContent = 'Reload employee';
+        retry.hidden = false;
+        retry.focus();
+    }
+    return true;
+}
+
+function setRegistrationWriting(editor, writing) {
+    if (writing) {
+        editor.tasks.clear();
+        clearRegistrationScans();
+    }
+    editor.writing = writing;
+    const form = document.getElementById('employee-registration-form');
+    form.inert = writing || !editor.ready;
+    form.setAttribute('aria-busy', String(writing));
+    if (editor.ready) document.getElementById('reg-load-status').textContent = writing ? 'Saving changes…' : '';
+}
+
+async function showRegistrationForm(mode = 'add', empId = null) {
+    resetRegistrationForm();
+    const editor = registrationEditor = {route:location.hash, id:empId || '', ready:false, tasks:new Map()};
+    const wrapper = document.querySelector('#view-emp-registration .registration-form-wrapper');
+    const message = document.getElementById('reg-load-status');
+    const retry = document.getElementById('reg-load-retry');
+    const header = document.querySelector('#view-emp-registration .section-header h1');
+    const editing = mode === 'edit';
+    wrapper.classList.add('hidden');
+    header.textContent = editing ? 'Edit Employee Record' : 'Register New Employee';
+    if ((editing && !empId) || (!editing && (mode !== 'add' || empId))) {
+        message.textContent = 'Invalid registration link. Return to Employees and select a record.';
+        return;
+    }
+    if (!window.hasClientPerm(editing ? 'employees:update' : 'employees:create')) {
+        message.textContent = 'Your role cannot make this change.';
+        return;
+    }
+    if (editing) {
+        message.textContent = 'Loading employee…';
+        const emp = await ensureEmployeeLoaded(empId, editor);
+        if (!registrationCurrent(editor)) return;
+        if (emp?.id !== empId) {
+            message.textContent = 'Could not load this employee. Try again or return to Employees.';
+            retry.hidden = false;
+            return;
+        }
+        editor.employee = emp;
+        editor.pending = emp.status === 'Pending';
+        populateRegistrationForm(emp);
+    }
+    document.getElementById('btn-reg-approve').classList.toggle('hidden', !editor.pending || !window.hasClientPerm('employees:status'));
+    document.getElementById('btn-reg-reject').classList.toggle('hidden', !editor.pending || !window.hasClientPerm('employees:delete'));
+    document.getElementById('btn-reg-save').classList.toggle('hidden', !!editor.pending);
+    message.textContent = '';
+    editor.ready = true;
+    wrapper.classList.remove('hidden');
+}
+
 function resetRegistrationForm() {
-    currentRegistrationMode = 'add';
-    currentRegistrationEmpId = null;
+    registrationEditor = null;
+    document.getElementById('reg-load-retry').hidden = true;
+    document.getElementById('reg-load-retry').textContent = 'Retry employee';
+    document.getElementById('reg-load-status').textContent = '';
+    const form = document.getElementById('employee-registration-form');
+    form.inert = false;
+    form.removeAttribute('aria-busy');
+    clearRegistrationScans();
+    if (cropperTriggerInputId === 'reg-photo') document.getElementById('btn-cancel-cropper')?.click();
     document.getElementById('employee-registration-form').reset();
     document.getElementById('reg-emp-id').value = '';
     const customIdEl = document.getElementById('reg-custom-emp-id');
@@ -8121,7 +8422,7 @@ function populateRegistrationForm(emp) {
         document.getElementById('reg-photo-preview').innerHTML = '<span class="preview-placeholder">Click to upload photo</span>';
     }
     if (emp.documents?.signature) {
-        document.getElementById('reg-signature-preview').innerHTML = `<img src="${getProcessedSignature(emp.documents.signature)}" alt="Registration Signature Preview" style="max-height: 100px;">`;
+        document.getElementById('reg-signature-preview').innerHTML = `<img src="${escapeHtml(getProcessedSignature(emp.documents.signature))}" alt="Registration Signature Preview" style="max-height: 100px;">`;
     } else {
         document.getElementById('reg-signature-preview').innerHTML = '<span class="preview-placeholder">Click to upload signature</span>';
     }
@@ -8150,8 +8451,10 @@ function handleImageUpload(e, previewBoxId) {
     const file = e.target.files[0];
     if (!file) return;
     
+    const current = startRegistrationTask(e.target.id);
     const reader = new FileReader();
     reader.onload = function(event) {
+        if (!current()) return;
         const rawBase64 = event.target.result;
         const input = e.target;
         
@@ -8161,6 +8464,7 @@ function handleImageUpload(e, previewBoxId) {
             previewBox.innerHTML = '<span class="preview-placeholder" style="color: var(--theme-accent); font-weight: 500;">✨ Auto-cleaning background to white...</span>';
             
             removePortraitBackground(rawBase64, 55).then(processedBase64 => {
+                if (!current()) return;
                 const img = document.createElement('img');
                 img.src = processedBase64;
                 img.style.maxHeight = '100px';
@@ -8170,6 +8474,7 @@ function handleImageUpload(e, previewBoxId) {
                 input.dataset.imageData = processedBase64;
             }).catch(err => {
                 console.error("Failed auto-cleaning photo background:", err);
+                if (!current()) return;
                 const img = document.createElement('img');
                 img.src = rawBase64;
                 img.style.maxHeight = '100px';
@@ -8206,20 +8511,14 @@ function updateNavActive(viewName) {
 
 async function saveEmployeeFromRegistration(e) {
     e.preventDefault();
-
+    const editor = registrationEditor;
+    if (!registrationReady(editor) || (editor.pending && !editor.approving)) return;
+    const existingEmp = editor.employee;
+    const empId = editor.id;
+    const isEdit = !!existingEmp;
     const newPhotoData = document.getElementById('reg-photo')?.dataset.imageData || '';
     const newSignatureData = document.getElementById('reg-signature')?.dataset.imageData || '';
-    const empId = document.getElementById('reg-emp-id').value;
-    const isEdit = (currentRegistrationMode === 'edit' && Boolean(empId));
     const customEmpId = !isEdit ? (document.getElementById('reg-custom-emp-id')?.value || '').trim() : '';
-
-    let existingEmp = null;
-    if (isEdit) {
-        existingEmp = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(emp => emp.id === empId);
-        if (!existingEmp || !existingEmp._isFullRecord) {
-            existingEmp = await ensureEmployeeLoaded(empId);
-        }
-    }
 
     const relationType = document.getElementById('reg-relation-type').value;
     const fatherName = document.getElementById('reg-father').value;
@@ -8267,7 +8566,7 @@ async function saveEmployeeFromRegistration(e) {
         cardValidity,
         cardIssueDate: cardIssueDateVal,
         reportingManager: existingEmp?.reportingManager || '',
-        status: isApprovalAction ? 'Active' : (regStatusVal || existingEmp?.status || 'Active'),
+        status: editor.approving ? 'Active' : (regStatusVal || existingEmp?.status || 'Active'),
         emergencyContactName: fatherName,
         emergencyContactRelation: relationType,
         emergencyContactMobile: mobile,
@@ -8292,33 +8591,24 @@ async function saveEmployeeFromRegistration(e) {
         assets: existingEmp?.assets || []
     };
 
+    setRegistrationWriting(editor, true);
     try {
-        const res = await submitEmployeePayload(empData, { isEdit, empId });
-        if (res.redirected) return;
-        const effectiveId = res.employee?.id || empId;
+        const res = await submitEmployeePayload(empData, { isEdit, empId, editor });
+        if (res.redirected || !registrationCurrent(editor)) return;
+        const effectiveId = res.employee.id;
 
         alert(`Employee ${isEdit ? 'updated' : 'registered'} successfully!`);
 
         if (!isEdit) {
             resetRegistrationForm();
-            if (typeof ensureSummarySelectorPool === 'function') {
-                await ensureSummarySelectorPool();
-            }
-            const selectEl = document.getElementById('id-select-employee');
-            if (selectEl && effectiveId) {
-                selectEl.value = effectiveId;
-            }
-            window.location.hash = 'id-cards';
-            if (effectiveId && typeof loadIdCardDetails === 'function') {
-                await loadIdCardDetails(effectiveId);
-            }
+            openEmployeeCard(effectiveId);
         } else {
             window.location.hash = 'employees';
         }
     } catch (err) {
-        alert('Error: ' + err.message);
+        if (!registrationConflict(editor, err.status) && registrationCurrent(editor)) alert('Error: ' + err.message);
     } finally {
-        isApprovalAction = false;
+        if (registrationCurrent(editor)) setRegistrationWriting(editor, false);
     }
 }
 
@@ -8334,9 +8624,14 @@ function generateEmployeeId() {
 // Phase 4: Duplicate formatDateDDMMYYYY & triggerIDCardPrint removed (canonical definitions at line ~4856)
 
 async function downloadSingleCardPdf(empIdOpt, sideOpt) {
+    if (!window.hasClientPerm('cards:print')) return;
     const selectedId = empIdOpt || (document.getElementById('id-select-employee') && document.getElementById('id-select-employee').value);
     if (!selectedId) {
         alert('Please select an employee first');
+        return;
+    }
+    if (!empIdOpt && !cardPreviewMatches(document.getElementById('printable-id-single'), selectedId)) {
+        showToast('Wait for the selected card preview to finish loading.');
         return;
     }
     const emp = VSA_STATE.employeesById.get(selectedId) || getEmployeePool().find(e => e.id === selectedId);
@@ -8352,6 +8647,9 @@ async function downloadSingleCardPdf(empIdOpt, sideOpt) {
     const side = sideOpt || (typeof getSelectedCardSurface === 'function' ? getSelectedCardSurface() : (VSA_STATE.singleCardPreviewSurface || 'front'));
 
     const btn = document.getElementById('btn-download-id-pdf');
+    const generation = cardPreviewRequest;
+    const current = () => !leavingStaffPage && (empIdOpt || (generation === cardPreviewRequest &&
+        cardPreviewMatches(document.getElementById('printable-id-single'), selectedId)));
     const prevHtml = btn ? btn.innerHTML : null;
     if (btn) {
         btn.disabled = true;
@@ -8363,7 +8661,6 @@ async function downloadSingleCardPdf(empIdOpt, sideOpt) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 employeeId: emp.id,
-                employee: emp,
                 templateId: tpl.id,
                 template: tpl,
                 validityYears,
@@ -8377,6 +8674,10 @@ async function downloadSingleCardPdf(empIdOpt, sideOpt) {
             throw new Error(errJson.error || `PDF export failed (${res.status})`);
         }
         const blob = await res.blob();
+        if (!current()) {
+            if (!leavingStaffPage) showToast('Preview changed. Select the card and download again.');
+            return;
+        }
         const url = URL.createObjectURL(blob);
         const safeName = String(emp.name || 'guard').replace(/[^a-z0-9-_]+/gi, '_');
         const sideSuffix = side === 'duplex' ? 'Front_Back' : (side === 'back' ? 'Back' : 'Front');
@@ -8388,12 +8689,14 @@ async function downloadSingleCardPdf(empIdOpt, sideOpt) {
         link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
+        if (!current()) return;
         console.error('PDF export error:', err);
         alert('PDF export failed: ' + err.message);
     } finally {
         if (btn && prevHtml !== null) {
             btn.disabled = false;
             btn.innerHTML = prevHtml;
+            if (generation !== cardPreviewRequest) _syncSingleCardSurfaceButtons(getSelectedCardSurface());
         }
     }
 }
@@ -8604,6 +8907,11 @@ async function waitForCardImages(element, timeoutMs = 3500) {
 
 async function captureCardContainerAsPng(containerEl, empId, surfaceOpt = null) {
     if (!containerEl) return 0;
+    // A detached card generated for an explicit employee has no live selector.
+    const request = cardPreviewRequest;
+    const isCurrent = () => containerEl.id !== 'printable-id-single' ||
+        (request === cardPreviewRequest && cardPreviewMatches(containerEl, empId));
+    if (!isCurrent()) return 0;
     if (typeof html2canvas === 'undefined' && typeof VSA_LOAD_LIB === 'function') {
         await VSA_LOAD_LIB('html2canvas');
     }
@@ -8620,6 +8928,7 @@ async function captureCardContainerAsPng(containerEl, empId, surfaceOpt = null) 
     await waitForCardImages(containerEl);
     await new Promise(resolve => setTimeout(resolve, 180));
 
+    if (!isCurrent()) return 0;
     const visualCards = containerEl.querySelectorAll('.visual-id-card-render');
     const targets = visualCards.length > 0
         ? Array.from(visualCards)
@@ -8635,6 +8944,7 @@ async function captureCardContainerAsPng(containerEl, empId, surfaceOpt = null) 
             ? (idx === 0 ? '_Front' : '_Back')
             : (isBackFace ? '_Back' : '');
         await waitForCardImages(cardEl);
+        if (!isCurrent() || !containerEl.contains(cardEl)) return successCount;
         const canvas = await html2canvas(cardEl, {
             scale: 4,
             useCORS: true,
@@ -8644,6 +8954,7 @@ async function captureCardContainerAsPng(containerEl, empId, surfaceOpt = null) 
             letterRendering: true
         });
         const link = document.createElement('a');
+        if (!isCurrent() || !containerEl.contains(cardEl)) return successCount;
         link.download = `VSA_ID_Card${sideLabel}_${empId}.png`;
         link.href = canvas.toDataURL('image/png');
         link.click();
@@ -8653,6 +8964,7 @@ async function captureCardContainerAsPng(containerEl, empId, surfaceOpt = null) 
 }
 
 async function downloadIdCardImage() {
+    if (!window.hasClientPerm('cards:generate')) return;
     const selectedId = document.getElementById('id-select-employee')?.value;
     if (!selectedId) {
         alert('Please select an employee first');
@@ -8660,19 +8972,14 @@ async function downloadIdCardImage() {
     }
 
     const container = document.getElementById('printable-id-single');
-    if (!container) {
-        alert('ID Card element not found.');
-        return;
-    }
+    if (!await verifyCardPreview(container, selectedId)) return;
 
     try {
         const activeSurface = typeof getSelectedCardSurface === 'function'
             ? getSelectedCardSurface()
             : (VSA_STATE.singleCardPreviewSurface || 'front');
         const count = await captureCardContainerAsPng(container, selectedId, activeSurface);
-        if (count === 0) {
-            alert('ID Card element not found.');
-        }
+        if (count === 0) showToast('Preview changed or unavailable. Check the card and retry.');
     } catch (err) {
         console.error('Error generating ID card image:', err);
         alert('Failed to save ID card as image.');
@@ -8680,11 +8987,19 @@ async function downloadIdCardImage() {
 }
 
 async function downloadIndividualCardImage(empId, sideOpt = null) {
-    let emp = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
-    if (!emp || !emp._isFullRecord) {
-        emp = await ensureEmployeeLoaded(empId);
+    if (!window.hasClientPerm('cards:generate')) return;
+    let emp;
+    try {
+        emp = await readCurrentCardEmployee(empId);
+        if (!emp) {
+            showToast('This employee is no longer eligible. Refresh the directory.');
+            return;
+        }
+        await ensureHeavyLibs(['html2canvas', 'jsbarcode']);
+    } catch {
+        if (!leavingStaffPage) showToast('Could not load the current record. Try again.');
+        return;
     }
-    if (!emp) return;
 
     if (typeof ensureSignatureAssetsReady === 'function') {
         await ensureSignatureAssetsReady();
@@ -8740,6 +9055,8 @@ function populateRecEmployeeSelect(filterQuery = '') {
 
     if (prevSelectedValue && Array.from(recEmpSel.options).some(o => o.value === prevSelectedValue)) {
         recEmpSel.value = prevSelectedValue;
+    } else if (prevSelectedValue) {
+        resetEmployeeRecord();
     }
 
     populateRecEmployeeChecklist();
@@ -8806,17 +9123,18 @@ function populateRecEmployeeChecklist() {
     });
 }
 
+let recordPreviewRequest = 0;
 async function loadEmployeeRecord(empId) {
-    if (!empId) {
-        resetEmployeeRecord();
+    resetEmployeeRecord();
+    if (!empId) return;
+    const request = recordPreviewRequest;
+    previewStatus('rec', 'loading');
+    const emp = await ensureEmployeeLoaded(empId);
+    if (request !== recordPreviewRequest || document.getElementById('rec-select-employee').value !== empId) return;
+    if (emp?.id !== empId) {
+        previewStatus('rec', 'error');
         return;
     }
-
-    let emp = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
-    if (!emp || !emp._isFullRecord) {
-        emp = await ensureEmployeeLoaded(empId);
-    }
-    if (!emp) return;
 
     // Helper function to safely set text content if element exists
     const setSafeText = (id, val) => {
@@ -8916,9 +9234,15 @@ async function loadEmployeeRecord(empId) {
             sigPlaceholder.style.display = 'block';
         }
     }
+    document.getElementById('printable-letterhead').dataset.printEmployee = empId;
+    previewStatus('rec');
 }
 
 function resetEmployeeRecord() {
+    recordPreviewRequest++;
+    previewStatus('rec');
+    const preview = document.getElementById('printable-letterhead');
+    if (preview) delete preview.dataset.printEmployee;
     // Reset all fields to default
     const fields = [
         'rec-empid', 'rec-name', 'rec-father', 'rec-dob', 'rec-gender',
@@ -8927,7 +9251,7 @@ function resetEmployeeRecord() {
         'rec-age', 'rec-ifsc', 'rec-bank-account', 'rec-guardian-name', 'rec-guardian-mobile',
         'rec-verification-by', 'rec-verification-validity', 'rec-aadhaar-no',
         'rec-documents-received', 'rec-reference-by', 'rec-company', 'rec-salary', 'rec-remarks',
-        'rec-agreement-name'
+        'rec-agreement-name', 'rec-generated-date'
     ];
     
     fields.forEach(id => {
@@ -8950,11 +9274,13 @@ function resetEmployeeRecord() {
     
     const photoEl = document.getElementById('rec-photo');
     const photoPlaceholder = document.getElementById('rec-photo-placeholder');
+    photoEl?.removeAttribute('src');
     if (photoEl) photoEl.style.display = 'none';
     if (photoPlaceholder) photoPlaceholder.style.display = 'flex';
 
     const sigEl = document.getElementById('rec-signature-img');
     const sigPlaceholder = document.getElementById('rec-sig-placeholder');
+    sigEl?.removeAttribute('src');
     if (sigEl) sigEl.style.display = 'none';
     if (sigPlaceholder) sigPlaceholder.style.display = 'block';
 }
@@ -8965,10 +9291,13 @@ function printEmployeeRecord() {
         alert('Please select an employee first');
         return;
     }
+    if (document.getElementById('printable-letterhead')?.dataset.printEmployee !== selectedId) {
+        showToast('Wait for the selected employee record to finish loading.');
+        return;
+    }
+    clearBrowserPrint();
     document.body.classList.add('record-print-active');
-    setTimeout(() => {
-        window.print();
-    }, 100);
+    window.print();
 }
 
 /* ==========================================================================
@@ -9356,7 +9685,10 @@ function updateBulkActionBanner() {
     const selectedCount = VSA_STATE.selectedEmployeeIds.length;
     countEl.textContent = selectedCount;
 
-    if (selectedCount > 0) {
+    const visible = new Set(VSA_STATE.directoryEmployees.map(emp => emp.id));
+    const elsewhere = VSA_STATE.selectedEmployeeIds.filter(id => !visible.has(id)).length;
+    document.getElementById('bulk-outside-count').textContent = elsewhere ? `(${elsewhere} outside this page)` : '';
+    if (selectedCount > 0 && !directoryRequest && !directoryFailurePage && !directorySearchTimer) {
         banner.classList.remove('hidden');
     } else {
         banner.classList.add('hidden');
@@ -9393,182 +9725,8 @@ function updateBulkActionBanner() {
 async function triggerBulkPrint() {
     const selectedTemplateId = document.getElementById('bulk-select-template').value;
     const template = VSA_STATE.templates.find(t => t.id === selectedTemplateId) || VSA_STATE.templates[0];
-    
-    if (VSA_STATE.selectedEmployeeIds.length === 0) {
-        alert('Please select at least one employee from the directory.');
-        return;
-    }
-
-    const bulkContainer = document.getElementById('printable-id-bulk');
-    if (!bulkContainer) return;
-
-    // Group cards by page size depending on layout
-    const isHorizontal = template.layout === 'horizontal';
-    const cardsPerPage = isHorizontal ? 8 : 9; // 8 cards for horizontal (2x4), 9 cards for vertical (3x3)
-    const gridClass = isHorizontal ? 'horizontal-grid' : 'vertical-grid';
-    
-    let bulkHtml = '';
-    const selectedEmps = [];
-    for (const empId of VSA_STATE.selectedEmployeeIds) {
-        const cached = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
-        const emp = (cached && cached._isFullRecord) ? cached : await ensureEmployeeLoaded(empId);
-        if (emp) selectedEmps.push(emp);
-    }
-
-    if (typeof ensureSignatureAssetsReady === 'function') {
-        await ensureSignatureAssetsReady();
-    }
-
-    const bulkSurface = VSA_STATE.directoryBulkCardSurface || 'front';
-
-    for (let i = 0; i < selectedEmps.length; i += cardsPerPage) {
-        const pageCards = selectedEmps.slice(i, i + cardsPerPage);
-
-        bulkHtml += `<div class="print-page ${gridClass}">`;
-        const issueDateVal = document.getElementById('id-card-issue-date')?.value || null;
-        pageCards.forEach(emp => {
-            bulkHtml += `
-            <div class="printable-id-card-wrapper">
-                ${generateIdCardHtml(emp, template, emp.cardValidity || 3, issueDateVal, bulkSurface)}
-            </div>
-            `;
-        });
-        bulkHtml += `</div>`;
-    }
-
-    bulkContainer.innerHTML = bulkHtml;
-    renderQrsInContainer(bulkContainer);
-
-    bulkContainer.classList.remove('hidden');
-    document.body.classList.add('bulk-print-active');
-
-    setTimeout(() => {
-        window.print();
-    }, 300);
+    return printCheckedCards(VSA_STATE.selectedEmployeeIds, template, VSA_STATE.directoryBulkCardSurface, 3);
 }
-
-async function triggerBulkDownload() {
-    const selectedTemplateId = document.getElementById('bulk-select-template').value;
-    const template = VSA_STATE.templates.find(t => t.id === selectedTemplateId) || VSA_STATE.templates[0];
-
-    if (VSA_STATE.selectedEmployeeIds.length === 0) {
-        alert('Please select at least one employee.');
-        return;
-    }
-
-    const bulkContainer = document.getElementById('printable-id-bulk');
-    if (!bulkContainer) return;
-
-    const bulkBtnEl = document.getElementById('btn-bulk-download');
-    const originalBtnText = bulkBtnEl.innerHTML;
-    bulkBtnEl.disabled = true;
-    bulkBtnEl.innerHTML = '<i data-lucide="loader" class="animate-spin" style="display:inline-block; vertical-align:middle; width:16px;"></i> Generating Photos...';
-    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons({ root: bulkBtnEl });
-
-    if (typeof VSA_LOAD_LIB === 'function') {
-        await Promise.all([VSA_LOAD_LIB('jszip'), VSA_LOAD_LIB('html2canvas')]);
-    }
-
-    bulkContainer.classList.remove('hidden');
-    bulkContainer.style.position = 'absolute';
-    bulkContainer.style.left = '-9999px';
-    bulkContainer.style.top = '0';
-    bulkContainer.style.display = 'block';
-
-    const zip = new JSZip();
-    let renderCount = 0;
-
-    if (typeof ensureSignatureAssetsReady === 'function') {
-        await ensureSignatureAssetsReady();
-    }
-
-    const bulkIssueDateVal = document.getElementById('id-card-issue-date')?.value || null;
-    const bulkSurface = VSA_STATE.directoryBulkCardSurface || 'front';
-
-    for (let i = 0; i < VSA_STATE.selectedEmployeeIds.length; i++) {
-        const empId = VSA_STATE.selectedEmployeeIds[i];
-        const cached = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
-        const emp = (cached && cached._isFullRecord) ? cached : await ensureEmployeeLoaded(empId);
-        if (!emp) continue;
-
-        bulkContainer.innerHTML = generateIdCardHtml(emp, template, emp.cardValidity || 3, bulkIssueDateVal, bulkSurface);
-        renderQrsInContainer(bulkContainer);
-
-        try {
-            if (document.fonts && document.fonts.ready) {
-                await document.fonts.ready;
-            }
-        } catch (e) {
-            console.warn('Font loading wait failed:', e);
-        }
-        await waitForCardImages(bulkContainer);
-        await new Promise(resolve => setTimeout(resolve, 150));
-
-        const visualCards = Array.from(bulkContainer.querySelectorAll('.visual-id-card-render'));
-        const targets = visualCards.length > 0
-            ? visualCards
-            : Array.from(bulkContainer.querySelectorAll('.id-card-portrait, .id-card-horizontal'));
-
-        const cleanEmpName = String(emp.name || emp.id || 'Employee').trim().replace(/\s+/g, '_');
-        for (let idx = 0; idx < targets.length; idx++) {
-            const cardElement = targets[idx];
-            const sideSuffix = (bulkSurface === 'duplex' && targets.length > 1)
-                ? (idx === 0 ? '_Front' : '_Back')
-                : (bulkSurface === 'back' ? '_Back' : '');
-            try {
-                const canvas = await html2canvas(cardElement, {
-                    scale: 4,
-                    useCORS: true,
-                    allowTaint: false,
-                    backgroundColor: '#ffffff',
-                    logging: false,
-                    letterRendering: true
-                });
-
-                const dataUrl = canvas.toDataURL('image/png');
-                if (dataUrl && dataUrl.startsWith('data:image/png;base64,')) {
-                    const base64Data = dataUrl.split(',')[1];
-                    const filename = `VSA_ID_${emp.id}_${cleanEmpName}${sideSuffix}.png`;
-                    zip.file(filename, base64Data, { base64: true });
-                    renderCount++;
-                } else {
-                    console.error('Invalid PNG data URL generated for card.');
-                }
-            } catch (err) {
-                console.error('Card image generation failed.');
-            }
-        }
-    }
-
-    if (renderCount > 0) {
-        try {
-            const content = await zip.generateAsync({type: 'blob'});
-            const link = document.createElement('a');
-            link.href = URL.createObjectURL(content);
-            link.download = `VSA_Bulk_ID_Cards_${new Date().toISOString().substring(0, 10)}.zip`;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-        } catch (err) {
-            console.error("ZIP packaging error:", err);
-            alert("Failed to build ZIP archive. Please retry.");
-        }
-    } else {
-        alert("No ID Cards could be successfully rendered.");
-    }
-
-    bulkContainer.innerHTML = '';
-    bulkContainer.style.position = '';
-    bulkContainer.style.left = '';
-    bulkContainer.style.top = '';
-    bulkContainer.style.display = '';
-    bulkContainer.classList.add('hidden');
-
-    document.getElementById('btn-bulk-download').disabled = false;
-    document.getElementById('btn-bulk-download').innerHTML = originalBtnText;
-    lucide.createIcons();
-}
-
 
 let STUDIO_STATE = {
     activeTemplate: null,
@@ -15908,6 +16066,7 @@ function setupUiceListeners() {
         btnNewTpl.addEventListener('click', function() {
             promptAndCreateNewTemplate('visual');
         });
+        btnNewTpl.disabled = false;
     }
 
     const btnDupTpl = document.getElementById('btn-tpl-duplicate');
@@ -17325,7 +17484,6 @@ async function exportUiceCardWithResolution(options = {}) {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                employee: emp,
                 employeeId: emp.id,
                 template: UICE_STATE.template,
                 templateId: UICE_STATE.template && UICE_STATE.template.id,
@@ -17591,7 +17749,8 @@ function handleUiceSheetSubmit(e) {
 /**
  * Generates printable A4 multi-up card sheet HTML and launches browser print preview.
  */
-function printUiceSheet(options = {}) {
+async function printUiceSheet(options = {}) {
+    clearBrowserPrint();
     const {
         layoutType = '8up',
         duplexMode = 'front-only',
@@ -17608,26 +17767,36 @@ function printUiceSheet(options = {}) {
         return;
     }
 
-    // Resolve target guard candidates
-    let guards = [];
-    if (candidates && candidates.length > 0) {
-        guards = candidates;
-    } else if (source && source !== 'preview') {
-        guards = resolveBatchTargetGuards(source);
+    if (!['1up', '4up', '8up', '9up', '10up'].includes(layoutType) ||
+        !['front-only', 'back-only', 'duplex-mirrored'].includes(duplexMode)) {
+        showToast('Choose a supported A4 layout and card side.');
+        return;
     }
-
-    // Fallback: fill full sheet with current preview employee or mock guard
-    if (guards.length === 0) {
-        const previewGuard = UICE_STATE.previewEmp || (typeof VSA_STATE !== 'undefined' && VSA_STATE.employees && VSA_STATE.employees[0]) || { id: 'VSA-0042', name: 'Rajesh Kumar' };
-        const capacity = layoutType === '10up' ? 10 : (layoutType === '9up' ? 9 : (layoutType === '4up' ? 4 : (layoutType === '1up' ? 1 : 8)));
-        guards = Array.from({ length: capacity }, () => ({ ...previewGuard }));
+    const explicit = Object.hasOwn(options, 'candidates');
+    const roster = explicit ? candidates : resolveBatchTargetGuards(source);
+    if (!Array.isArray(roster) || !roster.length || roster.some(guard => !guard?.id)) {
+        showToast('No matching employees. Check the selected roster and try again.');
+        return;
     }
-
-    const tpl = UICE_STATE.template || { font: "'Plus Jakarta Sans', sans-serif" };
-    const prefersVertical = (tpl.layout === 'vertical' || UICE_STATE.orientation === 'vertical');
-    const orientation = (layoutType === '9up') ? 'vertical' : ((layoutType === '1up' || layoutType === '4up' || layoutType === '8up') && prefersVertical ? 'vertical' : 'horizontal');
-    const cardLayout = (tpl.layouts && tpl.layouts[orientation]) || (tpl.layouts && (tpl.layouts.horizontal || tpl.layouts.vertical)) || { width: 500, height: 320, elements: [] };
-
+    const tpl = UICE_STATE.template || VSA_STATE.templates.find(t => t.id === document.getElementById('id-select-template')?.value);
+    const orientation = layoutType === '9up' ? 'vertical' :
+        ['8up','10up'].includes(layoutType) ? 'horizontal' : UICE_STATE.orientation || tpl?.layout || 'horizontal';
+    const cardLayout = tpl?.layouts?.[orientation];
+    if (!cardLayout || (cardLayout.width < cardLayout.height) !== (orientation === 'vertical')) {
+        showToast('Choose a sheet that fits an available template orientation.');
+        return;
+    }
+    const job = browserPrintJob;
+    const guards = await loadPrintEmployees(roster.map(emp => emp.id), tpl, job);
+    if (!guards || job !== browserPrintJob) return;
+    // A row may have moved out of a project or filter since the list loaded.
+    if (!explicit || options.source) {
+        const current = resolveBatchTargetGuards(source, guards);
+        if (current.length !== guards.length || current.some((emp, i) => emp.id !== guards[i].id)) {
+            showToast('The roster changed. Review the current selection before printing.');
+            return;
+        }
+    }
     const gridClass = `uice-sheet-grid-${layoutType}`;
     let cols = 2, rows = 4;
     if (layoutType === '10up') { cols = 2; rows = 5; }
@@ -17635,104 +17804,44 @@ function printUiceSheet(options = {}) {
     else if (layoutType === '4up') { cols = 2; rows = 2; }
     else if (layoutType === '1up') { cols = 1; rows = 1; }
 
-    let sheetHtml = '';
-
-    // Generate Front Pages
-    if (duplexMode === 'front-only' || duplexMode === 'duplex-mirrored') {
-        const frontPages = calculateDuplexGridPositions(guards, cols, rows, false);
-        frontPages.forEach((pageSlots, pageIdx) => {
-            sheetHtml += `<div class="uice-print-sheet-page">`;
-            if (crosshairs) sheetHtml += getRegistrationCrosshairsSvgHtml();
-            sheetHtml += `<div class="${gridClass}">`;
-
-            pageSlots.forEach(guard => {
-                if (!guard) {
-                    sheetHtml += `<div class="uice-sheet-card-cell"></div>`;
-                } else {
-                    const cardHtml = generateUiceCardHtml(guard, cardLayout, tpl);
-                    sheetHtml += `
-                        <div class="uice-sheet-card-cell">
-                            ${cropMarks ? getCropMarksSvgHtml() : ''}
-                            ${holePunch ? '<div class="uice-hole-punch-guide"></div>' : ''}
-                            ${cardHtml}
-                        </div>
-                    `;
-                }
-            });
-
-            sheetHtml += `</div></div>`;
-
-            // If duplex-mirrored, generate corresponding Back Page with geometrically mirrored columns
-            if (duplexMode === 'duplex-mirrored') {
-                const backPageCards = guards.slice(pageIdx * (cols * rows), (pageIdx + 1) * (cols * rows));
-                const backPageSlots = calculateDuplexGridPositions(backPageCards, cols, rows, true)[0] || [];
-                sheetHtml += `<div class="uice-print-sheet-page">`;
-                if (crosshairs) sheetHtml += getRegistrationCrosshairsSvgHtml();
-                sheetHtml += `<div class="${gridClass}">`;
-
-                backPageSlots.forEach(guard => {
-                    if (!guard) {
-                        sheetHtml += `<div class="uice-sheet-card-cell"></div>`;
-                    } else {
-                        const backCardHtml = generateUiceCardHtml(guard, cardLayout, tpl, 3, null, 'back');
-                        sheetHtml += `
-                            <div class="uice-sheet-card-cell">
-                                ${cropMarks ? getCropMarksSvgHtml() : ''}
-                                ${holePunch ? '<div class="uice-hole-punch-guide"></div>' : ''}
-                                ${backCardHtml}
-                            </div>
-                        `;
-                    }
-                });
-
-                sheetHtml += `</div></div>`;
-            }
-        });
-    } else if (duplexMode === 'back-only') {
-        const backPages = calculateDuplexGridPositions(guards, cols, rows, true);
-        backPages.forEach(pageSlots => {
-            sheetHtml += `<div class="uice-print-sheet-page">`;
-            if (crosshairs) sheetHtml += getRegistrationCrosshairsSvgHtml();
-            sheetHtml += `<div class="${gridClass}">`;
-
-            pageSlots.forEach(guard => {
-                if (!guard) {
-                    sheetHtml += `<div class="uice-sheet-card-cell"></div>`;
-                } else {
-                    const cardHtml = generateUiceCardHtml(guard, cardLayout, tpl, 3, null, 'back');
-                    sheetHtml += `
-                        <div class="uice-sheet-card-cell">
-                            ${cropMarks ? getCropMarksSvgHtml() : ''}
-                            ${holePunch ? '<div class="uice-hole-punch-guide"></div>' : ''}
-                            ${cardHtml}
-                        </div>
-                    `;
-                }
-            });
-
-            sheetHtml += `</div></div>`;
-        });
+    if (!explicit && source === 'preview') {
+        while (guards.length < cols * rows) guards.push(guards[0]);
     }
-
-    sheetContainer.innerHTML = sheetHtml;
-
-    // Render QR codes if present in DOM
-    if (typeof renderQrsInContainer === 'function') {
-        renderQrsInContainer(sheetContainer);
+    // Mirroring per sheet retains the empty slots of a partial final row.
+    const fronts = calculateDuplexGridPositions(guards, cols, rows);
+    const backs = duplexMode === 'front-only' ? [] : calculateDuplexGridPositions(guards, cols, rows, true);
+    const pages = [];
+    const addPage = (slots, back) => {
+        const cells = slots.map(guard => {
+            if (!guard) return '<div class="uice-sheet-card-cell"></div>';
+            const card = back
+                ? generateUiceCardHtml(guard, cardLayout, tpl, 3, null, 'back')
+                : generateUiceCardHtml(guard, cardLayout, tpl);
+            return `<div class="uice-sheet-card-cell">
+                ${cropMarks ? getCropMarksSvgHtml() : ''}
+                ${holePunch ? '<div class="uice-hole-punch-guide"></div>' : ''}
+                ${card}
+            </div>`;
+        });
+        pages.push(`<div class="uice-print-sheet-page">
+            ${crosshairs ? getRegistrationCrosshairsSvgHtml() : ''}
+            <div class="${gridClass}">${cells.join('')}</div>
+        </div>`);
+    };
+    for (const [index, front] of fronts.entries()) {
+        if (duplexMode !== 'back-only') addPage(front, false);
+        if (duplexMode !== 'front-only') addPage(backs[index], true);
     }
-
-    // Activate print mode
+    sheetContainer.innerHTML = pages.join('');
+    if (orientation === 'vertical' && ['1up','4up'].includes(layoutType)) {
+        for (const grid of sheetContainer.querySelectorAll('.' + gridClass)) {
+            grid.style.setProperty('grid-template-columns', `repeat(${cols}, 54mm)`, 'important');
+            grid.style.setProperty('grid-template-rows', `repeat(${rows}, 85.6mm)`, 'important');
+        }
+    }
     sheetContainer.classList.remove('hidden');
     document.body.classList.add('uice-sheet-print-active');
-
-    // Launch print dialog after brief rendering delay
-    setTimeout(() => {
-        window.print();
-        window.addEventListener('afterprint', () => {
-            document.body.classList.remove('uice-sheet-print-active');
-            sheetContainer.classList.add('hidden');
-        }, { once: true });
-    }, 400);
+    await launchBrowserSheet(sheetContainer, job);
 
     return { totalGuards: guards.length, layoutType, duplexMode };
 }
@@ -17822,11 +17931,7 @@ function runUicePreFlightValidation(layout, employees = []) {
  */
 function refreshUiceBatchPreflight() {
     const targetSel = document.getElementById('uice-batch-target')?.value || 'project';
-    let targetGuards = resolveBatchTargetGuards(targetSel);
-
-    if (targetGuards.length === 0) {
-        targetGuards = (VSA_STATE.employees || []).slice(0, 10);
-    }
+    const targetGuards = resolveBatchTargetGuards(targetSel);
 
     const layout = UICE_STATE.template && UICE_STATE.template.layouts
         ? UICE_STATE.template.layouts[UICE_STATE.orientation]
@@ -17854,7 +17959,11 @@ function refreshUiceBatchPreflight() {
 
     const issuesEl = document.getElementById('uice-batch-issues-list');
     if (issuesEl) {
-        if (report.critical.length === 0 && report.warnings.length === 0) {
+        if (!report.total) {
+            issuesEl.textContent = 'No matching employees. Select a roster before exporting.';
+        } else if (!layout) {
+            issuesEl.textContent = 'Choose a template to review this roster.';
+        } else if (report.critical.length === 0 && report.warnings.length === 0) {
             issuesEl.innerHTML = `<span style="color: #10b981;">✅ Pre-flight quality verification passed! All ${report.total} guard cards conform to ISO/IEC CR80 optical scannability and typography safety boundaries.</span>`;
         } else {
             let listHtml = '';
@@ -17892,13 +18001,10 @@ async function startUiceBatchExport(options = {}) {
     const resolvedDuplexMode = normalizedSide === 'duplex'
         ? 'duplex-mirrored'
         : (normalizedSide === 'back' ? 'back-only' : 'front-only');
-    let targetGuards = resolveBatchTargetGuards(target);
+    const targetGuards = resolveBatchTargetGuards(target);
 
     if (targetGuards.length === 0) {
-        targetGuards = (VSA_STATE.employees || []).slice(0, 10);
-    }
-
-    if (targetGuards.length === 0) {
+        if (format === 'a4-sheet') clearBrowserPrint();
         alert("No employee records found to batch export.");
         return { success: false, error: 'No guards found' };
     }
@@ -17910,6 +18016,7 @@ async function startUiceBatchExport(options = {}) {
         return printUiceSheet({
             layoutType: activeOrient === 'vertical' ? '9up' : '8up',
             duplexMode: resolvedDuplexMode,
+            source: target,
             candidates: targetGuards
         });
     }
@@ -18224,21 +18331,22 @@ function resolveEmployeeCardStatus(emp) {
     return 'VALID';
 }
 
-function resolveBatchTargetGuards(targetKey = 'project') {
-    const allEmps = (typeof getEmployeePool === 'function')
+function resolveBatchTargetGuards(targetKey = 'project', freshRows = null) {
+    const allEmps = freshRows || (typeof getEmployeePool === 'function'
         ? getEmployeePool()
-        : (Array.isArray(VSA_STATE.employees) ? VSA_STATE.employees : []);
-    const checkedIds = (typeof document !== 'undefined')
-        ? Array.from(document.querySelectorAll('.id-checklist-item-checkbox:checked')).map((el) => el.value || el.getAttribute('data-id')).filter(Boolean)
-        : [];
-    const selectedSet = new Set([
-        ...(Array.isArray(VSA_STATE.idSelectedEmployeeIds) ? VSA_STATE.idSelectedEmployeeIds : []),
-        ...(Array.isArray(VSA_STATE.selectedEmployeeIds) ? VSA_STATE.selectedEmployeeIds : []),
-        ...checkedIds
-    ]);
-
+        : (Array.isArray(VSA_STATE.employees) ? VSA_STATE.employees : []));
+    if (targetKey === 'preview') {
+        const preview = UICE_STATE.previewEmp;
+        const selector = document.getElementById('uice-preview-emp-select');
+        if (!preview?.id || preview === MOCK_GUARD || (selector?.value && selector.value !== preview.id)) return [];
+        const guard = allEmps.find(emp => emp.id === preview.id);
+        return guard ? [guard] : [];
+    }
     if (targetKey === 'selected') {
-        return allEmps.filter((e) => selectedSet.has(e.id || e.employeeId));
+        // The directory and the card checklist are independent selections.
+        const pool = new Map(allEmps.map(emp => [emp.id, emp]));
+        const selected = [...new Set(VSA_STATE.idSelectedEmployeeIds || [])].map(id => pool.get(id));
+        return selected.every(Boolean) ? selected : [];
     }
     if (targetKey === 'filtered') {
         return allEmps.filter((e) => matchesIdCardUiFilters(e));
@@ -18254,21 +18362,16 @@ function resolveBatchTargetGuards(targetKey = 'project') {
     if (targetKey === 'all-approved') {
         return allEmps.filter((e) => e.status === 'Active' || e.status === 'Approved');
     }
-    // Default: 'project'
-    let targetGuards = Array.isArray(VSA_STATE.activeProjectCandidates) ? [...VSA_STATE.activeProjectCandidates] : [];
-    if (targetGuards.length === 0 && VSA_STATE.deploymentProjects) {
-        const activeProj = VSA_STATE.deploymentProjects.find((p) => p.id === VSA_STATE.activeDeploymentProjectId);
-        if (activeProj) {
-            targetGuards = allEmps.filter((e) =>
-                e.deployment_project_slug === activeProj.slug ||
-                e.deployment_project_id === activeProj.id ||
-                e.deploymentProjectSlug === activeProj.slug ||
-                e.projectSlug === activeProj.slug ||
-                e.projectId === activeProj.id
-            );
-        }
-    }
-    return targetGuards;
+    if (targetKey !== 'project' || !VSA_STATE.activeDeploymentProjectId) return [];
+    const id = VSA_STATE.activeDeploymentProjectId;
+    const slug = VSA_STATE.deploymentProjects?.find(project => project.id === id)?.slug;
+    const belongs = emp => {
+        const assigned = emp.deployment_project_id || emp.deploymentProjectId || emp.projectId;
+        if (assigned) return assigned === id;
+        return Boolean(slug) && [emp.deployment_project_slug, emp.deploymentProjectSlug, emp.projectSlug].includes(slug);
+    };
+    const active = freshRows || VSA_STATE.activeProjectCandidates;
+    return (Array.isArray(active) ? active : allEmps).filter(belongs);
 }
 
 function renderBulkJobPartialFailures(failures = [], containerId = 'uice-batch-issues-list') {
@@ -18409,13 +18512,7 @@ async function exportUiceSheetVectorPdf() {
     const duplexMode = document.getElementById('uice-sheet-duplex')?.value || 'front-only';
     const cropMarks = document.getElementById('uice-sheet-crop-marks')?.checked !== false;
     const crosshairs = document.getElementById('uice-sheet-crosshairs')?.checked !== false;
-    let candidates = [];
-    if (source === 'preview') {
-        const prevEmp = UICE_STATE?.previewEmp || (VSA_STATE.employees || [])[0];
-        if (prevEmp) candidates = [prevEmp];
-    } else {
-        candidates = resolveBatchTargetGuards(source);
-    }
+    const candidates = resolveBatchTargetGuards(source);
     if (candidates.length === 0) {
         if (typeof showToast === 'function') showToast('No matching guards found for A4 Vector PDF.', 'warning');
         return;
@@ -18467,6 +18564,7 @@ async function exportUiceSheetVectorPdf() {
 }
 
 function triggerIdBulkVectorPdfModal() {
+    if (!window.hasClientPerm('cards:print')) return;
     if (typeof openUiceBatchModal === 'function') openUiceBatchModal();
     const checkedCount = (typeof document !== 'undefined')
         ? document.querySelectorAll('.id-checklist-item-checkbox:checked').length
@@ -18564,16 +18662,18 @@ function populateUicePreviewEmpSelect() {
     const previewEmpSel = document.getElementById('uice-preview-emp-select');
     if (!previewEmpSel) return;
     const emps = (typeof getEmployeePool === 'function') ? getEmployeePool() : (VSA_STATE.employees || []);
-    if (emps.length === 0) return;
+    if (emps.length === 0) {
+        previewEmpSel.replaceChildren();
+        UICE_STATE.previewEmp = MOCK_GUARD;
+        return;
+    }
 
     const currentId = (UICE_STATE.previewEmp && UICE_STATE.previewEmp.id) || emps[0].id;
     previewEmpSel.innerHTML = emps.map(e =>
         `<option value="${escapeHtml(e.id || '')}" ${e.id == currentId ? 'selected' : ''}>${escapeHtml(e.name || e.fullName || 'Guard')} (${escapeHtml(e.id || '')})</option>`
     ).join('');
 
-    if (!UICE_STATE.previewEmp || !emps.some(e => e.id == UICE_STATE.previewEmp.id)) {
-        UICE_STATE.previewEmp = emps[0];
-    }
+    UICE_STATE.previewEmp = emps.find(e => e.id === currentId) || emps[0];
 }
 
 function _normalizeCardSurfaceValue(surface, fallback = 'front') {
@@ -21256,8 +21356,8 @@ async function initGeminiApiKeyManager() {
     };
 
     window.vsaInspectGeminiConfig = inspectServerGeminiConfig;
-    if (typeof window.hasClientPerm === 'function' && window.hasClientPerm('ai:use')) {
-        inspectServerGeminiConfig();
+    if (typeof window.hasClientPerm === 'function' && window.hasClientPerm('ai:use') && typeof window.vsaInspectGeminiConfig === 'function') {
+        window.vsaInspectGeminiConfig();
     }
 
     if (window.lucide) window.lucide.createIcons();
@@ -21266,6 +21366,7 @@ async function initGeminiApiKeyManager() {
 // --- Image Cropper Logic ---
 let activeCropper = null;
 let cropperTriggerInputId = null;
+let currentCrop = null;
 let cropperPreviewBoxId = null;
 let isAspectLocked = false; // Default to free crop (like a phone)
 
@@ -21299,11 +21400,14 @@ function openPhotoCropper(fileInput, previewBoxId) {
     const file = fileInput.files[0];
     if (!file) return;
 
+    const current = fileInput.id === 'reg-photo' ? startRegistrationTask('reg-photo') : () => true;
+    currentCrop = current;
     const targetRatio = getTemplatePhotoAspectRatio();
     const cropperLibPromise = (typeof VSA_LOAD_LIB === 'function') ? VSA_LOAD_LIB('cropper') : Promise.resolve(true);
 
     const reader = new FileReader();
     reader.onload = function(e) {
+        if (currentCrop !== current || !current()) return;
         // Step 1: destroy any stale cropper
         if (activeCropper) {
             activeCropper.destroy();
@@ -21339,6 +21443,7 @@ function openPhotoCropper(fileInput, previewBoxId) {
         // Step 7: define the init function
         async function initCropper() {
             await cropperLibPromise;
+            if (currentCrop !== current || !current()) return;
             if (!window.Cropper) {
                 console.error('CROPPER ERROR: window.Cropper is not defined! CDN script not loaded.');
                 return;
@@ -21396,6 +21501,7 @@ function openPhotoCropper(fileInput, previewBoxId) {
 // Bind Cropper UI controls
 function setupCropperControls() {
     const closeModal = () => {
+        currentCrop = null;
         document.getElementById('cropper-modal').classList.add('hidden');
         if (activeCropper) {
             activeCropper.destroy();
@@ -21467,8 +21573,9 @@ function setupCropperControls() {
     const saveBtn = document.getElementById('btn-save-cropped');
     if (saveBtn) {
         saveBtn.addEventListener('click', () => {
-            if (!activeCropper) return;
-            
+            const current = currentCrop;
+            if (!activeCropper || !current?.()) return;
+
             // Determine cropped canvas output dimensions based on crop box aspect ratio
             let canvasWidth = 300;
             let canvasHeight = 300;
@@ -21508,6 +21615,7 @@ function setupCropperControls() {
 
                 if (cropperPreviewBoxId === 'reg-photo-preview' || cropperPreviewBoxId === 'form-photo-preview-box') {
                     removePortraitBackground(base64Str, 55).then(processedBase64 => {
+                        if (!current() || inputEl?.dataset.imageData !== base64Str) return;
                         if (!processedBase64 || !processedBase64.startsWith('data:image/')) return;
                         if (inputEl) {
                             inputEl.dataset.imageData = processedBase64;
@@ -21882,11 +21990,7 @@ function updateHslSlidersUI(h, s, l, triggerEvent = true) {
 function refreshNotificationsPopover() {
     const dot = document.getElementById('header-notifications-dot');
     const body = document.getElementById('notifications-popover-body');
-    const pendingCount = Number(
-        VSA_STATE.summaryMetrics?.pendingEmployees ??
-        VSA_STATE.analyticsOverview?.kpis?.pendingEmployees ??
-        (Array.isArray(VSA_STATE.employees) ? VSA_STATE.employees.filter(e => e.status === 'Pending').length : 0)
-    );
+    const pendingCount = VSA_STATE.analyticsOverview?.kpis.pendingEmployees ?? 0;
     const expiredOrExpiring = Number(VSA_STATE.analyticsOverview?.kpis?.expiredOrExpiring || 0);
     const alerts = Array.isArray(VSA_STATE.analyticsOverview?.alerts) ? VSA_STATE.analyticsOverview.alerts : [];
     const totalSignals = pendingCount + expiredOrExpiring + alerts.length;
@@ -21904,8 +22008,7 @@ function refreshNotificationsPopover() {
             title: 'Pending Onboarding Submissions',
             desc: `${pendingCount} guard profile${pendingCount > 1 ? 's' : ''} awaiting review.`,
             action: () => {
-                const inboxBtn = document.getElementById('btn-header-inbox');
-                if (inboxBtn) inboxBtn.click();
+                document.getElementById('review-submissions').click();
             }
         });
     }
@@ -21915,8 +22018,7 @@ function refreshNotificationsPopover() {
             title: 'ID Card Expiry Alerts',
             desc: `${expiredOrExpiring} ID card${expiredOrExpiring > 1 ? 's' : ''} expiring or expired.`,
             action: () => {
-                window.location.hash = 'id-cards';
-                if (typeof switchToView === 'function') switchToView('id-cards');
+                document.getElementById('stat-card-expirations').click();
             }
         });
     }
@@ -21926,10 +22028,8 @@ function refreshNotificationsPopover() {
             title: al.title || 'System Alert',
             desc: al.desc || '',
             action: () => {
-                if (al.empId && al.actionLabel === 'Renew ID' && typeof openCardRenewalModal === 'function') {
-                    openCardRenewalModal(al.empId);
-                } else if (al.empId) {
-                    window.location.hash = `emp-registration?mode=edit&id=${encodeURIComponent(al.empId)}`;
+                if (al.empId) {
+                    openDashboardAlert(al.empId, al.actionLabel);
                 } else {
                     window.location.hash = 'dashboard';
                     if (typeof switchToView === 'function') switchToView('dashboard');
@@ -21942,7 +22042,7 @@ function refreshNotificationsPopover() {
         const empty = document.createElement('p');
         empty.className = 'text-muted';
         empty.style.cssText = 'margin: 0; padding: 14px 12px; font-size: 13px; text-align: center;';
-        empty.textContent = 'All personnel alerts and onboarding notifications are clear.';
+        empty.textContent = VSA_STATE.analyticsOverview ? 'No current notifications.' : 'Notifications unavailable. Refresh the dashboard to try again.';
         body.appendChild(empty);
         return;
     }
@@ -22082,8 +22182,11 @@ function setupInboxModalHandlers() {
     
     // Location filter change listener
     const filterLoc = document.getElementById('inbox-filter-location');
+    document.getElementById('inbox-retry').onclick = renderInbox;
     if (filterLoc) {
         filterLoc.addEventListener('change', () => {
+            inboxPage = 0;
+            inboxMessage('');
             renderInboxPendingList();
             renderInboxRejectedList();
         });
@@ -22093,42 +22196,98 @@ function setupInboxModalHandlers() {
 // The directory page intentionally excludes onboarding records. Load the inbox independently.
 let inboxRows = [];
 let inboxRequest = 0;
+let inboxPage = 0;
+let inboxSaving = false;
+let inboxReady = false;
+const inboxPageSize = 100;
+const inboxLocation = () => document.getElementById('inbox-filter-location').value;
+const inboxCan = permission => window.hasClientPerm?.(permission) === true;
+
+function inboxMessage(message, retry = false) {
+    document.getElementById('inbox-feedback').textContent = message;
+    document.getElementById('inbox-retry').hidden = !retry;
+}
+
+function visiblePending() {
+    const location = inboxLocation();
+    return inboxRows.filter(emp => emp.status === 'Pending' && (!location || emp.department === location));
+}
+
+function inboxControls() {
+    const count = visiblePending().length;
+    const first = inboxPage * inboxPageSize;
+    const last = Math.min(count, first + inboxPageSize);
+    const approve = document.getElementById('btn-approve-all');
+    approve.classList.toggle('hidden', !inboxCan('employees:status') || !count);
+    document.getElementById('inbox-pending-count-label').textContent = !inboxReady ? '' :
+        count > inboxPageSize ? `Showing ${first + 1}–${last} of ${count} pending` :
+        count ? `${count} pending submission${count === 1 ? '' : 's'}` : 'No pending submissions';
+    const pages = document.getElementById('inbox-pages');
+    pages.hidden = count <= inboxPageSize;
+    for (const button of pages.querySelectorAll('button')) {
+        const delta = Number(button.dataset.step);
+        button.disabled = inboxSaving || (delta < 0 ? !first : last >= count);
+        button.onclick = () => {
+            inboxPage += delta;
+            renderInboxPendingList();
+            document.querySelector('#inbox-pending-section .table-responsive').scrollTop = 0;
+        };
+    }
+    for (const el of document.querySelectorAll('#inbox-filter-location, #btn-approve-all, #inbox-modal tbody button, #btn-preview-approve, #btn-preview-reject')) {
+        el.disabled = inboxSaving || !inboxReady;
+    }
+}
+
 async function renderInbox() {
     const request = ++inboxRequest;
-    const bodies = ['pending', 'rejected'].map(tab => document.getElementById('inbox-' + tab + '-table-body'));
-    const message = text => bodies.forEach(body => {
-        if (body) body.innerHTML = '<tr><td colspan="8">' + text + '</td></tr>';
-    });
+    inboxReady = false;
     inboxRows = [];
-    message('Loading submissions…');
+    inboxControls();
+    inboxMessage('Loading submissions…');
+    for (const tab of ['pending', 'rejected']) document.getElementById('inbox-' + tab + '-table-body').replaceChildren();
     try {
         const groups = await Promise.all(['Pending', 'Rejected'].map(async status => {
             const rows = [];
-            let page = 1;
+            let cursor = '';
+            const seen = new Set();
             while (true) {
-                const res = await fetch(`/api/employees?fields=summary&status=${status}&page=${page}&limit=100`);
+                const query = new URLSearchParams({ fields:'summary', status, limit:'100', inbox:'true' });
+                if (cursor) query.set('afterId',cursor);
+                const res = await fetch('/api/employees?' + query);
                 if (!res.ok) throw Error('Inbox unavailable');
                 const result = await res.json();
-                rows.push(...result.employees.filter(emp => emp.status === status));
+                if (request !== inboxRequest) return [];
+                rows.push(...result.employees.filter(emp => emp.status === status && !emp.isArchived &&
+                    (!emp.canonicalStatus || emp.canonicalStatus === status.toUpperCase())));
                 if (!result.hasMore) return rows;
-                page++;
+                cursor = result.nextCursor;
+                if (!cursor || seen.has(cursor)) throw Error('Invalid inbox cursor');
+                seen.add(cursor);
             }
         }));
         if (request !== inboxRequest) return;
         inboxRows = groups.flat();
+        const filter = document.getElementById('inbox-filter-location');
+        const selected = filter.value;
+        const departments = new Set(inboxRows.map(row => row.department).filter(Boolean));
+        if (selected) departments.add(selected);
+        filter.replaceChildren(new Option('All departments',''));
+        for (const name of [...departments].sort()) filter.add(new Option(name,name));
+        filter.value = selected;
+        inboxReady = true;
+        inboxMessage('');
         renderInboxPendingList();
         renderInboxRejectedList();
+        inboxControls();
         updateInboxBadgeCounter();
     } catch {
-        if (request === inboxRequest) message('Could not load submissions. Reopen the inbox to retry.');
+        if (request === inboxRequest) inboxMessage('Could not load submissions.', true);
     }
 }
 
 // Update the red notification dot on the mail icon in the header
 function updateInboxBadgeCounter() {
-    const pendingCount = VSA_STATE.summaryMetrics
-        ? Number(VSA_STATE.summaryMetrics.pendingEmployees || 0)
-        : VSA_STATE.employees.filter(e => e.status === 'Pending').length;
+    const pendingCount = VSA_STATE.analyticsOverview?.kpis.pendingEmployees ?? 0;
     const badge = document.getElementById('inbox-notification-badge');
     if (badge) {
         if (pendingCount > 0) {
@@ -22140,219 +22299,144 @@ function updateInboxBadgeCounter() {
     if (typeof refreshNotificationsPopover === 'function') refreshNotificationsPopover();
 }
 
-// Approve ALL currently visible pending submissions in one click
-async function approveAllPending() {
-    const filterLocVal = document.getElementById('inbox-filter-location')?.value || '';
-    const pendingList = inboxRows.filter(emp => {
-        const matchesStatus = emp.status === 'Pending';
-        const matchesLocation = !filterLocVal || emp.department === filterLocVal;
-        return matchesStatus && matchesLocation;
-    });
-
-    if (pendingList.length === 0) {
-        alert('No pending submissions to approve.');
-        return;
-    }
-
-    const confirmed = await vsaConfirm(`Approve all ${pendingList.length} pending submission${pendingList.length > 1 ? 's' : ''}? This will set all of them to Active status.`, { title: 'Approve All Pending', confirmText: 'Approve All' });
-    if (!confirmed) return;
-
-    const btn = document.getElementById('btn-approve-all');
-    if (btn) {
-        btn.disabled = true;
-        btn.innerHTML = '<i data-lucide="loader" style="width:15px;height:15px;animation:spin 1s linear infinite;"></i> Approving...';
-        lucide.createIcons();
-    }
-
-    let successCount = 0;
-    let failCount = 0;
-
-    for (const emp of pendingList) {
-        try {
-            emp.status = 'Active';
-            const response = await fetch(`/api/employees/${emp.id}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ status: emp.status, rejectionReason: emp.rejectionReason, rejectionDate: emp.rejectionDate })
-            });
-            if (!response.ok) throw new Error(`Failed for ${emp.id}`);
-            successCount++;
-        } catch (err) {
-            emp.status = 'Pending'; // revert on failure
-            failCount++;
-            console.error('Approve all error:', err);
-        }
-    }
-
-    await fetchData();
-    renderInbox();
-
-    if (failCount === 0) {
-        alert(`✅ All ${successCount} submission${successCount > 1 ? 's' : ''} approved successfully!`);
+// One server transaction per confirmed decision. Never infer success from
+// the local selection or remove records before the response is confirmed.
+async function decideInbox(rows, action, preview = false) {
+    const removing = action === 'Delete';
+    const rejecting = action === 'Rejected';
+    if (!inboxReady || inboxSaving || !rows.length || !inboxCan(removing ? 'employees:delete' : 'employees:status')) return;
+    const department = inboxLocation();
+    const request = inboxRequest;
+    const employeeIds = rows.map(emp => emp.id);
+    const body = removing ? { employeeIds, rejectedOnly:true } : {
+        employeeIds, status:action, pendingOnly:true, pendingDepartment:department || undefined
+    };
+    const subject = rows.length === 1 ? rows[0].name : `${rows.length} visible submissions`;
+    if (rejecting) {
+        const reason = await vsaPrompt('Enter an optional reason for the rejection (up to 500 characters).', '',
+            { title:'Reject application', confirmText:'Reject' });
+        if (reason === null) return;
+        body.rejectionReason = reason.trim() || 'Details or photo did not meet requirements.';
+        if (body.rejectionReason.length > 500) return showToast('Enter a reason of at most 500 characters.');
     } else {
-        alert(`⚠️ ${successCount} approved, ${failCount} failed. Check console for details.`);
+        const question = removing ? `Permanently delete the rejected employee record for ${subject} and linked data? This cannot be undone.` :
+            `Approve ${subject}${department ? ' in ' + department : ''} and activate the corresponding ID cards?`;
+        if (!await vsaConfirm(question, { title:removing ? 'Delete rejected record' : 'Approve onboarding',
+            confirmText:removing ? 'Delete permanently' : 'Approve', danger:removing })) return;
+    }
+    if (inboxSaving || request !== inboxRequest || department !== inboxLocation()) return;
+    inboxSaving = true;
+    inboxControls();
+    inboxMessage('Saving decision…');
+    const dialog = document.getElementById('onboarding-preview-modal');
+    let confirmed = false;
+    let stale = false;
+    try {
+        const result = await fetch('/api/employees/' + (removing ? 'bulk-delete' : 'bulk-status'), {
+            method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(body)
+        });
+        stale = result.status === 409;
+        const data = await result.json();
+        confirmed = result.ok && data.success === true && data.count === employeeIds.length && (removing || data.status === action);
+    } catch {
+        // A lost response may follow a committed write. Re-read before another action.
+    }
+    const feedback = confirmed ? `${employeeIds.length} application${employeeIds.length === 1 ? '' : 's'} ${removing ? 'deleted' : rejecting ? 'rejected' : 'approved'}.` :
+        stale ? 'The selection changed. Review the inbox before deciding.' :
+        'Could not confirm the decision. Check the current status before retrying.';
+    if (preview) dialog.classList.add('hidden');
+    for (const id of employeeIds) VSA_STATE.employeesById.delete(id);
+    invalidateEmployeeSelectors();
+    try {
+        await Promise.allSettled([renderInbox(), fetchData()]);
+    } finally {
+        inboxSaving = false;
+        inboxControls();
+        if (inboxReady) inboxMessage(feedback);
+        else inboxMessage(feedback + ' Refresh the inbox to continue.', true);
+        if (document.getElementById('inbox-modal').classList.contains('hidden')) showToast(feedback);
+        else document.querySelector('#inbox-modal .inbox-tab-nav-btn.active')?.focus();
     }
 }
 
-// Render the pending submissions list
+function approveAllPending() {
+    const first = inboxPage * inboxPageSize;
+    return decideInbox(visiblePending().slice(first,first+inboxPageSize),'Active');
+}
+
 function renderInboxPendingList() {
     const tbody = document.getElementById('inbox-pending-table-body');
-    if (!tbody) return;
-    tbody.innerHTML = '';
-    
-    const filterLocVal = document.getElementById('inbox-filter-location')?.value || '';
-    const pendingList = inboxRows.filter(emp => {
-        const matchesStatus = emp.status === 'Pending';
-        const matchesLocation = !filterLocVal || emp.department === filterLocVal;
-        return matchesStatus && matchesLocation;
-    });
-    
-    if (pendingList.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 30px; color: var(--text-secondary);">No pending submissions found.</td></tr>`;
+    if (!tbody || !inboxReady) return;
+    tbody.replaceChildren();
+    const pending = visiblePending();
+    inboxPage = Math.max(0,Math.min(inboxPage,Math.ceil(pending.length / inboxPageSize)-1));
+    const pendingList = pending.slice(inboxPage*inboxPageSize,(inboxPage+1)*inboxPageSize);
+    inboxControls();
+    if (!pendingList.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="inbox-empty">No pending submissions found.</td></tr>';
         return;
     }
-    
+
     pendingList.forEach(emp => {
         const row = document.createElement('tr');
         row.style.borderBottom = '1px solid var(--border-color)';
         
-        // Fix: handle base64 data URIs safely and reject dangerous SVG/script URLs
-        let avatarSrc = '';
-        if (emp.documents?.photo) {
-            const rawPhoto = String(emp.documents.photo);
-            if (/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(rawPhoto)) {
-                avatarSrc = rawPhoto;
-            } else if (/^\/api\/employees\/[^"'\s]+\/(photo|signature)/.test(rawPhoto)) {
-                avatarSrc = rawPhoto.includes('token=') ? rawPhoto : `${rawPhoto}?token=${encodeURIComponent(emp.secureToken || '')}`;
-            }
-        }
+        const avatarSrc = emp.documents?.photo ? '/api/employees/' + encodeURIComponent(emp.id) + '/photo' : '';
         const avatarHtml = avatarSrc ? 
             `<img src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(emp.name || 'Candidate')} Photo" style="width: 44px; height: 55px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border-color);" onerror="this.onerror=null; this.src='/api/employees/default-avatar.svg';">` : 
             `<div style="width: 44px; height: 55px; background: rgba(255,255,255,0.05); border-radius: 6px; display:flex; align-items:center; justify-content:center; color: var(--text-secondary);"><i data-lucide="user" style="width:18px;"></i></div>`;
             
         row.innerHTML = `
             <td style="padding: 10px; vertical-align: middle;">${avatarHtml}</td>
-            <td style="padding: 10px; vertical-align: middle; font-weight:600; color: #fff;">${escapeHtml(toTitleCase(emp.name))}</td>
+            <td style="padding: 10px; vertical-align: middle; font-weight:600; color: var(--text-primary);">${escapeHtml(toTitleCase(emp.name))}</td>
             <td style="padding: 10px; vertical-align: middle;">${escapeHtml(emp.mobile || '-')}</td>
             <td style="padding: 10px; vertical-align: middle;">${escapeHtml(emp.dob || '-')}</td>
             <td style="padding: 10px; vertical-align: middle;">${escapeHtml(emp.designation || '-')}</td>
             <td style="padding: 10px; vertical-align: middle;">${escapeHtml(emp.department || '-')}</td>
             <td style="padding: 10px; vertical-align: middle; text-align: right;">
                 <div style="display: inline-flex; gap: 6px;">
-                    <button class="btn btn-xs btn-outline btn-inbox-view" data-id="${escapeHtml(emp.id)}" style="border-color: rgba(255,255,255,0.15); color: #fff; display: flex; align-items:center; gap:4px; padding: 4px 8px; font-size:11px; cursor:pointer; background: rgba(255,255,255,0.03);"><i data-lucide="eye" style="width:12px;"></i> View</button>
-                    <button class="btn btn-xs btn-success btn-inbox-approve" data-id="${escapeHtml(emp.id)}" style="background: #10b981; border-color: #10b981; color: #fff; display: flex; align-items:center; gap:4px; padding: 4px 8px; font-size:11px; cursor:pointer;"><i data-lucide="check" style="width:12px;"></i> Approve</button>
-                    <button class="btn btn-xs btn-danger btn-inbox-reject" data-id="${escapeHtml(emp.id)}" style="background: #ef4444; border-color: #ef4444; color: #fff; display: flex; align-items:center; gap:4px; padding: 4px 8px; font-size:11px; cursor:pointer;"><i data-lucide="x" style="width:12px;"></i> Reject</button>
+                    <button class="btn btn-xs btn-outline btn-inbox-view" data-id="${escapeHtml(emp.id)}"><i data-lucide="eye" style="width:12px;"></i> View</button>
+                    <button class="btn btn-xs btn-success btn-inbox-approve" data-id="${escapeHtml(emp.id)}"><i data-lucide="check" style="width:12px;"></i> Approve</button>
+                    <button class="btn btn-xs btn-danger btn-inbox-reject" data-id="${escapeHtml(emp.id)}"><i data-lucide="x" style="width:12px;"></i> Reject</button>
                 </div>
             </td>
         `;
         
+        for (const [index,cell] of [...row.cells].entries()) {
+            cell.dataset.label = tbody.closest('table').tHead.rows[0].cells[index].textContent.trim();
+        }
         tbody.appendChild(row);
     });
 
-    // Update the pending count label and show/hide Approve All bar
-    const countLabel = document.getElementById('inbox-pending-count-label');
-    const approveAllBar = document.getElementById('inbox-approve-all-bar');
-    if (countLabel) {
-        if (pendingList.length === 0) {
-            countLabel.textContent = 'No pending submissions.';
-            if (approveAllBar) approveAllBar.style.display = 'none';
-        } else {
-            countLabel.textContent = `${pendingList.length} pending submission${pendingList.length > 1 ? 's' : ''} awaiting review`;
-            if (approveAllBar) approveAllBar.style.display = 'flex';
-        }
+    for (const btn of tbody.querySelectorAll('button[data-id]')) {
+        const emp = pendingList.find(row => row.id === btn.dataset.id);
+        if (btn.classList.contains('btn-inbox-view')) btn.onclick = () => openOnboardingPreview(emp.id);
+        else if (!inboxCan('employees:status')) btn.remove();
+        else btn.onclick = () => decideInbox([emp],btn.classList.contains('btn-inbox-approve') ? 'Active' : 'Rejected');
     }
-    
-    // Wire up buttons
-    tbody.querySelectorAll('.btn-inbox-view').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const empId = btn.getAttribute('data-id');
-            openOnboardingPreview(empId);
-        });
-    });
-
-    tbody.querySelectorAll('.btn-inbox-approve').forEach(btn => {
-        btn.addEventListener('click', async () => {
-            const empId = btn.getAttribute('data-id');
-            const emp = inboxRows.find(e => e.id === empId);
-            if (!emp) return;
-
-            if (!await vsaConfirm(`Approve onboarding profile for ${emp.name}?`, { title: 'Approve Onboarding', confirmText: 'Approve' })) return;
-
-            try {
-                emp.status = 'Active';
-                const row = btn.closest('tr');
-                if (row) {
-                    row.classList.add('row-optimistic-deleted');
-                    setTimeout(() => row.remove(), 80);
-                }
-
-                showToast(`Registration for ${emp.name} approved successfully!`);
-
-                const response = await fetch(`/api/employees/${encodeURIComponent(empId)}`, {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ status: emp.status, rejectionReason: emp.rejectionReason, rejectionDate: emp.rejectionDate })
-                });
-                
-                if (!response.ok) throw new Error('Failed to approve registration on server');
-                await fetchData();
-                renderInbox();
-            } catch (err) {
-                showToast('Error approving: ' + err.message);
-                await fetchData();
-                renderInbox();
-            }
-        });
-    });
-    
-    tbody.querySelectorAll('.btn-inbox-reject').forEach(btn => {
-        btn.addEventListener('click', async () => {
-            const empId = btn.getAttribute('data-id');
-            const reason = await vsaPrompt("Enter the reason for rejecting this onboarding profile (this will be logged):", "", { title: 'Reject Onboarding Profile', confirmText: 'Reject & Log', danger: true, placeholder: 'Optional rejection reason...' });
-            if (reason === null) return;
-            
-            const cleanReason = reason.trim() || "Details or photo did not meet requirements.";
-            
-            try {
-                const emp = inboxRows.find(e => e.id === empId);
-                if (!emp) return;
-                
-                emp.status = 'Rejected';
-                emp.rejectionReason = cleanReason;
-                emp.rejectionDate = new Date().toISOString().substring(0, 10);
-                
-                const row = btn.closest('tr');
-                if (row) {
-                    row.classList.add('row-optimistic-deleted');
-                    setTimeout(() => row.remove(), 80);
-                }
-
-                showToast(`Registration for ${emp.name} rejected.`);
-
-                const response = await fetch(`/api/employees/${encodeURIComponent(empId)}`, {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ status: emp.status, rejectionReason: emp.rejectionReason, rejectionDate: emp.rejectionDate })
-                });
-                
-                if (!response.ok) throw new Error('Failed to reject registration on server');
-                await fetchData();
-                renderInbox();
-            } catch (err) {
-                showToast('Error rejecting: ' + err.message);
-                await fetchData();
-                renderInbox();
-            }
-        });
-    });
     lucide.createIcons();
 }
 
 // Open onboarding preview detailed modal
+let inboxPreviewRequest = 0;
 async function openOnboardingPreview(empId) {
-    const emp = await ensureEmployeeLoaded(empId);
-    if (!emp) return;
-    
+    const request = ++inboxPreviewRequest;
+    const current = inboxRequest;
+    let emp;
+    try {
+        const response = await fetch('/api/employees/' + encodeURIComponent(empId));
+        if (!response.ok) throw Error();
+        emp = await response.json();
+        if (request !== inboxPreviewRequest || current !== inboxRequest || document.getElementById('inbox-modal').classList.contains('hidden')) return;
+        if (emp.id !== empId || emp.status !== 'Pending' || emp.isArchived) {
+            showToast('This application is no longer pending.');
+            await renderInbox();
+            return;
+        }
+    } catch {
+        showToast('Could not load this application. Please retry.');
+        return;
+    }
     document.getElementById('preview-onboard-name').textContent = toTitleCase(emp.name);
     document.getElementById('preview-onboard-designation').textContent = emp.designation || '-';
     document.getElementById('preview-onboard-mobile').textContent = emp.mobile || '-';
@@ -22367,19 +22451,7 @@ async function openOnboardingPreview(empId) {
     if (photoEl && photoEl.parentNode) {
         photoEl.parentNode.querySelectorAll('.onboard-photo-fallback').forEach(el => el.remove());
     }
-    let photoSrc = '';
-    if (emp.documents?.photo) {
-        const rawPhoto = emp.documents.photo;
-        if (rawPhoto.startsWith('data:image/')) {
-            // It's a base64 data URI — set directly, no token needed
-            photoSrc = rawPhoto;
-        } else if (rawPhoto.startsWith('http') || rawPhoto.startsWith('/')) {
-            // It's a URL — append the secure token
-            photoSrc = rawPhoto.includes('token=') ? rawPhoto : `${rawPhoto}?token=${emp.secureToken || ''}`;
-        } else {
-            photoSrc = rawPhoto;
-        }
-    }
+    const photoSrc = emp.documents?.photo ? '/api/employees/' + encodeURIComponent(empId) + '/photo' : '';
     const showOnboardFallback = () => {
         if (!photoEl || !photoEl.parentNode) return;
         photoEl.style.display = 'none';
@@ -22406,60 +22478,11 @@ async function openOnboardingPreview(empId) {
     const approveBtn = document.getElementById('btn-preview-approve');
     const rejectBtn = document.getElementById('btn-preview-reject');
     
-    // Clone and replace button elements to clean up previous event listeners
-    const newApproveBtn = approveBtn.cloneNode(true);
-    const newRejectBtn = rejectBtn.cloneNode(true);
-    approveBtn.parentNode.replaceChild(newApproveBtn, approveBtn);
-    rejectBtn.parentNode.replaceChild(newRejectBtn, rejectBtn);
-    
-    newApproveBtn.addEventListener('click', async () => {
-        document.getElementById('onboarding-preview-modal').classList.add('hidden');
-        document.getElementById('inbox-modal').classList.add('hidden');
-        
-        try {
-            emp.status = 'Active';
-            const response = await fetch(`/api/employees/${empId}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ status: emp.status, rejectionReason: emp.rejectionReason, rejectionDate: emp.rejectionDate })
-            });
-            
-            if (!response.ok) throw new Error('Failed to approve registration');
-            showToast('Registration approved successfully!');
-            await fetchData();
-            renderInbox();
-        } catch (err) {
-            showToast('Error approving: ' + err.message);
-        }
-    });
-    
-    newRejectBtn.addEventListener('click', async () => {
-        const reason = await vsaPrompt("Enter the reason for rejecting this onboarding profile (this will be logged):", "", { title: 'Reject Onboarding Profile', confirmText: 'Reject & Log', danger: true, placeholder: 'Optional rejection reason...' });
-        if (reason === null) return;
-        const cleanReason = reason.trim() || "Details or photo did not meet requirements.";
-        
-        try {
-            emp.status = 'Rejected';
-            emp.rejectionReason = cleanReason;
-            emp.rejectionDate = new Date().toISOString().substring(0, 10);
-            
-            const response = await fetch(`/api/employees/${empId}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ status: emp.status, rejectionReason: emp.rejectionReason, rejectionDate: emp.rejectionDate })
-            });
-            
-            if (!response.ok) throw new Error('Failed to reject registration');
-            
-            document.getElementById('onboarding-preview-modal').classList.add('hidden');
-            await fetchData();
-            renderInbox();
-            showToast('Registration rejected and logged.');
-        } catch (err) {
-            showToast('Error rejecting: ' + err.message);
-        }
-    });
-    
+    approveBtn.classList.toggle('hidden', !inboxCan('employees:status'));
+    rejectBtn.classList.toggle('hidden', !inboxCan('employees:status'));
+    approveBtn.onclick = () => decideInbox([emp], 'Active', true);
+    rejectBtn.onclick = () => decideInbox([emp], 'Rejected', true);
+
     // Wire close triggers
     const closePreviewBtn = document.getElementById('btn-close-onboarding-preview');
     const cancelPreviewBtn = document.getElementById('btn-preview-close');
@@ -22478,7 +22501,7 @@ async function openOnboardingPreview(empId) {
 // Render the rejected submissions log
 function renderInboxRejectedList() {
     const tbody = document.getElementById('inbox-rejected-table-body');
-    if (!tbody) return;
+    if (!tbody || !inboxReady) return;
     tbody.innerHTML = '';
     
     const filterLocVal = document.getElementById('inbox-filter-location')?.value || '';
@@ -22498,61 +22521,39 @@ function renderInboxRejectedList() {
         row.style.borderBottom = '1px solid var(--border-color)';
         
         row.innerHTML = `
-            <td style="padding: 10px; vertical-align: middle; font-weight:600; color: #fff;">${escapeHtml(toTitleCase(emp.name))}</td>
+            <td style="padding: 10px; vertical-align: middle; font-weight:600; color: var(--text-primary);">${escapeHtml(toTitleCase(emp.name))}</td>
             <td style="padding: 10px; vertical-align: middle;">${escapeHtml(emp.mobile || '-')}</td>
             <td style="padding: 10px; vertical-align: middle;">${escapeHtml(emp.dob || '-')}</td>
             <td style="padding: 10px; vertical-align: middle;">${escapeHtml(emp.designation || '-')}</td>
             <td style="padding: 10px; vertical-align: middle;">${escapeHtml(emp.department || '-')}</td>
             <td style="padding: 10px; vertical-align: middle;">${escapeHtml(emp.rejectionDate || '-')}</td>
-            <td style="padding: 10px; vertical-align: middle; color: #f87171; font-style: italic;">${escapeHtml(emp.rejectionReason || '-')}</td>
+            <td style="padding: 10px; vertical-align: middle; overflow-wrap:anywhere;">${escapeHtml(emp.rejectionReason || '-')}</td>
             <td style="padding: 10px; vertical-align: middle; text-align: right;">
                 <div style="display: inline-flex; gap: 8px;">
-                    <button class="btn btn-xs btn-outline btn-inbox-reopen" data-id="${escapeHtml(emp.id)}" style="display: flex; align-items:center; gap:4px; padding: 4px 8px; font-size:11px; cursor:pointer; color: var(--theme-accent); border-color: rgba(212, 175, 55, 0.15);"><i data-lucide="edit" style="width:12px;"></i> Re-review</button>
-                    <button class="btn btn-xs btn-danger btn-inbox-delete-log" data-id="${escapeHtml(emp.id)}" style="background: #ef4444; border-color: #ef4444; color: #fff; display: flex; align-items:center; gap:4px; padding: 4px 8px; font-size:11px; cursor:pointer;"><i data-lucide="trash-2" style="width:12px;"></i> Clear</button>
+                    <button class="btn btn-xs btn-outline btn-inbox-reopen" data-id="${escapeHtml(emp.id)}"><i data-lucide="edit" style="width:12px;"></i> Re-review</button>
+                    <button class="btn btn-xs btn-danger btn-inbox-delete-log" data-id="${escapeHtml(emp.id)}"><i data-lucide="trash-2" style="width:12px;"></i> Delete</button>
                 </div>
             </td>
         `;
         
+        for (const [index,cell] of [...row.cells].entries()) {
+            cell.dataset.label = tbody.closest('table').tHead.rows[0].cells[index].textContent.trim();
+        }
         tbody.appendChild(row);
     });
     
-    // Wire up buttons
-    tbody.querySelectorAll('.btn-inbox-reopen').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const empId = btn.getAttribute('data-id');
-            // Reopen in registration form
+    for (const btn of tbody.querySelectorAll('.btn-inbox-reopen')) {
+        if (!inboxCan('employees:update')) btn.remove();
+        else btn.onclick = () => {
             document.getElementById('inbox-modal').classList.add('hidden');
-            // Temporarily set its status to pending when re-reviewing so approval buttons display
-            const emp = inboxRows.find(e => e.id === empId);
-            if (emp) emp.status = 'Pending';
-            window.location.hash = `emp-registration?mode=edit&id=${empId}`;
-        });
-    });
-    
-    tbody.querySelectorAll('.btn-inbox-delete-log').forEach(btn => {
-        btn.addEventListener('click', async () => {
-            const empId = btn.getAttribute('data-id');
-            if (!await vsaConfirm(`Permanently delete rejected log for guard ${empId}?`, { title: 'Delete Rejected Log', confirmText: 'Delete Permanently', danger: true })) return;
-            
-            try {
-                const row = btn.closest('tr');
-                if (row) {
-                    row.classList.add('row-optimistic-deleted');
-                    setTimeout(() => row.remove(), 80);
-                }
-                inboxRows = inboxRows.filter(e => e.id !== empId);
-                showToast(`Rejected record ${empId} deleted.`);
-
-                const response = await fetch(`/api/employees/${encodeURIComponent(empId)}`, { method: 'DELETE' });
-                if (!response.ok) throw new Error('Deletion failed on server');
-            } catch (err) {
-                showToast('Error: ' + err.message);
-                await fetchData();
-                renderInbox();
-            }
-        });
-    });
-    
+            VSA_STATE.employeesById.delete(btn.dataset.id);
+            window.location.hash = 'emp-registration?mode=edit&id=' + encodeURIComponent(btn.dataset.id);
+        };
+    }
+    for (const btn of tbody.querySelectorAll('.btn-inbox-delete-log')) {
+        if (!inboxCan('employees:delete')) btn.remove();
+        else btn.onclick = () => decideInbox([rejectedList.find(emp => emp.id === btn.dataset.id)], 'Delete');
+    }
     lucide.createIcons();
 }
 
@@ -22616,9 +22617,13 @@ function setupOcrScanner() {
             return;
         }
 
+        const current = startRegistrationTask('scan');
+        if (!current()) return;
+        clearRegistrationScans();
         const reader = new FileReader();
         reader.readAsDataURL(file);
         reader.onload = async function() {
+            if (!current()) return;
             const base64Image = reader.result;
             
             if (overlay) overlay.classList.remove('hidden');
@@ -22631,6 +22636,7 @@ function setupOcrScanner() {
                 });
 
                 const result = await response.json();
+                if (!current()) return;
                 if (overlay) overlay.classList.add('hidden');
 
                 if (!response.ok) {
@@ -22645,6 +22651,7 @@ function setupOcrScanner() {
                 }
 
             } catch (err) {
+                if (!current()) return;
                 if (overlay) overlay.classList.add('hidden');
                 console.error('OCR processing error:', err);
                 alert('AI Scanner Error: ' + err.message);
@@ -22783,9 +22790,13 @@ function setupOcrScanner() {
                 return;
             }
 
+            const current = startRegistrationTask('scan');
+            if (!current()) return;
+            clearRegistrationScans();
             const reader = new FileReader();
             reader.readAsDataURL(file);
             reader.onload = async function() {
+                if (!current()) return;
                 const base64Image = reader.result;
                 
                 if (formOverlay) formOverlay.classList.remove('hidden');
@@ -22801,6 +22812,7 @@ function setupOcrScanner() {
                     });
 
                     const result = await response.json();
+                    if (!current()) return;
                     if (formOverlay) formOverlay.classList.add('hidden');
 
                     if (!response.ok) {
@@ -22815,6 +22827,7 @@ function setupOcrScanner() {
                     }
 
                 } catch (err) {
+                    if (!current()) return;
                     if (formOverlay) formOverlay.classList.add('hidden');
                     console.error('Form scanner processing error:', err);
                     alert('AI Scanner Error: ' + err.message);
@@ -23014,10 +23027,12 @@ function setupOcrScanner() {
     } catch (e) {}
   }
 
-  setInterval(() => {
-    if (!document.hidden) checkNotifications();
-  }, 30000);
-  checkNotifications();
+  document.addEventListener('vsa:staff-ready', () => {
+    setInterval(() => {
+      if (!document.hidden && !leavingStaffPage) checkNotifications();
+    }, 30000);
+    checkNotifications();
+  }, {once:true});
 })();
 
 /* ==========================================================================
@@ -23051,7 +23066,6 @@ async function loadDeploymentsData() {
     try {
         const res = await fetch('/api/deployment-projects');
         if (res.status === 401) {
-            window.location.href = '/login.html';
             return;
         }
         if (!res.ok) {
@@ -23564,7 +23578,7 @@ async function submitCandidateChange(url,method,body,verb) {
     } catch (err) {
         showToast(err.message || 'Unable to confirm the change.');
     } finally {
-        VSA_STATE.selectorLoaded=false;
+        invalidateEmployeeSelectors();
         if (projectId && VSA_STATE.activeDeploymentProjectId===projectId) await openProjectCandidatesModal(projectId);
         loadDeploymentsData();
         fetchData();
@@ -23723,26 +23737,23 @@ async function batchPrintProjectCards(projectId) {
         return;
     }
 
-    let project = (VSA_STATE.deploymentProjects || []).find(p => p.id === targetProjectId);
-    let candidates = (VSA_STATE.activeDeploymentProjectId === targetProjectId && VSA_STATE.activeProjectCandidates && VSA_STATE.activeProjectCandidates.length > 0)
-        ? VSA_STATE.activeProjectCandidates
-        : null;
-
-    // If candidates not yet loaded in active state, fetch fresh from server
-    if (!candidates) {
-        try {
-            const res = await fetch(`/api/deployment-projects/${encodeURIComponent(targetProjectId)}`);
-            if (!res.ok) throw new Error("Server returned status " + res.status);
-            const data = await res.json();
-            project = project || data.project;
-            candidates = data.employees || [];
-            VSA_STATE.activeProjectCandidates = candidates;
-            VSA_STATE.activeDeploymentProjectId = targetProjectId;
-        } catch (err) {
-            console.error("Error loading candidates for batch printing:", err);
-            alert("Could not load project candidate data for batch ID card printing.");
-            return;
-        }
+    let project;
+    clearBrowserPrint();
+    const job = browserPrintJob;
+    let candidates;
+    try {
+        const res = await fetch(`/api/deployment-projects/${encodeURIComponent(targetProjectId)}`);
+        if (!res.ok) throw Error('Project unavailable');
+        const data = await res.json();
+        if (job !== browserPrintJob) return;
+        if (data.project?.id !== targetProjectId || !Array.isArray(data.employees)) throw Error('Project changed');
+        project = data.project;
+        candidates = data.employees;
+        VSA_STATE.activeProjectCandidates = candidates;
+        VSA_STATE.activeDeploymentProjectId = targetProjectId;
+    } catch {
+        showToast('Could not load the current project roster. Please retry.');
+        return;
     }
 
     if (!candidates || candidates.length === 0) {
@@ -23763,8 +23774,9 @@ async function batchPrintProjectCards(projectId) {
 
     // Standardize and sync candidates into VSA_STATE.employees for ID Card Studio
     const ids = approvedGuards.map(c => c.id || c.employeeId);
-    VSA_STATE.idSelectedEmployeeIds = ids;
-    VSA_STATE.selectedEmployeeIds = ids;
+    if (job !== browserPrintJob) return;
+    VSA_STATE.idSelectedEmployeeIds = ids.slice();
+    VSA_STATE.selectedEmployeeIds = ids.slice();
 
     approvedGuards.forEach(cand => {
         const cid = cand.id || cand.employeeId;
@@ -23831,10 +23843,6 @@ async function batchPrintProjectCards(projectId) {
     }
 
     bulkContainer.innerHTML = bulkHtml;
-    if (typeof renderQrsInContainer === 'function') {
-        renderQrsInContainer(bulkContainer);
-    }
-
     // Update ID Studio controls in background
     if (typeof populateIdEmployeeSelect === 'function') {
         try { populateIdEmployeeSelect(); } catch(e) {}
@@ -23850,10 +23858,7 @@ async function batchPrintProjectCards(projectId) {
     bulkContainer.classList.remove('hidden');
     document.body.classList.add('bulk-print-active');
 
-    // Trigger print dialog after brief render delay for barcodes & portraits
-    setTimeout(() => {
-        window.print();
-    }, 350);
+    await launchBrowserSheet(bulkContainer, job);
 }
 
 // Global aliases & function definitions
@@ -24041,6 +24046,10 @@ async function deleteOrArchiveProject(projectId) {
             if (el) el.classList.toggle('hidden', !hasClientPerm(perm));
         };
         toggleElPerm('btn-add-employee', 'employees:create');
+        toggleElPerm('qa-register-new', 'employees:create');
+        toggleElPerm('qa-export-csv', 'employees:export');
+        toggleElPerm('btn-export-csv', 'employees:export');
+        toggleElPerm('btn-uice-new-template', 'templates:write');
         toggleElPerm('btn-bulk-approve', 'employees:status');
         toggleElPerm('btn-bulk-reject', 'employees:status');
         toggleElPerm('btn-save-deployment-project', 'deployments:write');
@@ -24055,6 +24064,11 @@ async function deleteOrArchiveProject(projectId) {
         toggleElPerm('btn-uice-save-template', 'templates:write');
         toggleElPerm('btn-uice-delete-template', 'templates:write');
         toggleElPerm('btn-bulk-download', 'cards:generate');
+        toggleElPerm('btn-id-bulk-download', 'cards:generate');
+        toggleElPerm('btn-download-id-card', 'cards:generate');
+        for (const id of ['btn-print-id-card','btn-download-id-pdf','btn-id-bulk-print','btn-id-bulk-pdf']) {
+            toggleElPerm(id, 'cards:print');
+        }
         toggleElPerm('btn-bulk-print', 'cards:print');
 
         if (roleBadge && user.canonicalRole) {
@@ -24236,31 +24250,9 @@ async function deleteOrArchiveProject(projectId) {
         if (canViewBulkJobs()) loadAdminBulkJobs();
     }
 
-    async function syncCurrentSession() {
-        try {
-            const res = await fetch('/api/me');
-            if (!res.ok) return;
-            const data = await res.json();
-            if (data && data.user) {
-                if (window.VSA_STATE) window.VSA_STATE.currentUser = data.user;
-                try {
-                    localStorage.setItem('vsa_user', JSON.stringify({
-                        email: data.user.email,
-                        name: data.user.name,
-                        role: data.user.canonicalRole || data.user.role
-                    }));
-                } catch (_) {}
-                if (typeof updateUserHeader === 'function') updateUserHeader();
-                applyUiPermissionGuards(data.user);
-                if (hasClientPerm('ai:use') && typeof window.vsaInspectGeminiConfig === 'function') {
-                    window.vsaInspectGeminiConfig();
-                }
-                refreshAdminConsoleFeeds();
-            }
-        } catch (err) {
-            console.warn('Session RBAC sync skipped:', err);
-        }
-    }
+    document.addEventListener('vsa:staff-ready', () => {
+        applyUiPermissionGuards(VSA_STATE.currentUser);
+    }, {once:true});
 
     if (typeof window !== 'undefined') {
         window.refreshDashboardAnalytics = refreshDashboardAnalytics;
@@ -24269,8 +24261,6 @@ async function deleteOrArchiveProject(projectId) {
     }
 
     document.addEventListener('DOMContentLoaded', () => {
-        syncCurrentSession();
-
         const createForm = document.getElementById('form-rbac-create-user');
         if (createForm) {
             createForm.addEventListener('submit', async (e) => {
@@ -24390,4 +24380,10 @@ async function deleteOrArchiveProject(projectId) {
 
 
 
+// Hide private content before the browser snapshots a history entry.
+window.addEventListener('pagehide', event => {
+    if (event.persisted) document.body.style.visibility = 'hidden';
+    sessionChannel?.close();
+    sessionChannel = null;
+});
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });

@@ -17,3 +17,44 @@
 - OMEGA-014 · Retain last-value handling for repeated searches after regression testing.
 - OMEGA-016 · Replace raw operational errors and registration details with event categories.
 - OMEGA-017 · Allow branding to wrap at narrow widths and add a keyboard skip link.
+- OMEGA-022 · Carry forward the official shield, public icon paths, manifest and worker version from 2c2d1a9. Resume inbox review at OMEGA-018.
+
+- OMEGA-018 · Confirm onboarding decisions and preserve filtered, pending-only batches.
+
+- OMEGA-019 · Protect the active document and its review during replacement.
+
+- OMEGA-020 · Validate current browser print selections and release temporary sheets.
+
+- OMEGA-021 · Clear stale staff sessions and support retry during temporary outages.
+
+- OMEGA-023 · Require a complete public offline bundle before worker activation.
+
+- OMEGA-024 · Use the staff session for recent employee portraits on the dashboard.
+
+- OMEGA-025 · Recover dashboard metrics and open matching directory results.
+
+- OMEGA-026 · Match staff actions and pending review to eligible records.
+
+- OMEGA-027 · Generate permission-checked employee reports from current data.
+
+- OMEGA-028 · Recover failed directory pages without showing stale staff.
+
+- OMEGA-029 · Confirm directory changes before acknowledging them.
+
+- OMEGA-030 · Replace incomplete or stale shared employee lists.
+
+- OMEGA-031 · Bind record printing and card exports to the selected employee.
+
+- OMEGA-032 · Isolate each staff registration edit and its uploads.
+
+- OMEGA-033 · Reject stale staff edits and competing registration decisions.
+
+- OMEGA-034 · Isolate profile actions and preserve explicit card targets.
+
+- OMEGA-035 · Require a current stored employee for single-card PDF export.
+
+- OMEGA-036 · Cancel stale or partial browser ZIP downloads.
+
+- OMEGA-037 · Revalidate browser card permissions and employee revisions.
+
+- OMEGA-038 · Share guarded browser ZIP generation with the employee directory.

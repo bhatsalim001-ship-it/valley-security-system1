@@ -7,3 +7,60 @@ limit cap, and the afterId cursor alias. Reject invalid positive integers,
 repeated pagination parameters, conflicting aliases, cursors with later offset pages, unknown
 card or documentation filters, invalid calendar ranges, and searches beyond
 the existing six-token PostgreSQL limit. Pending means Pending only.
+
+## Dashboard snapshots
+
+Only the most recent complete server response may populate the dashboard.
+Discard failed snapshots, including names and notices. A valid empty dataset
+shows zero records and an undefined active percentage. The default directory
+still omits pending and rejected records. All statuses is an explicit selection
+for the total, full list and grouped breakdowns. Reserved labels with no exact
+directory equivalent are informational. Browser Back returns to the dashboard.
+
+## OMEGA-027 · Employee reports
+
+The dashboard exports all staff. The report form exports all current matches
+for its selected filters, even from a later preview page. Inactive / Suspended
+includes those two statuses only. Previously the filter included every
+non-active record, including pending applicants. A fresh download can differ
+from an earlier preview after another operator's changes. A 204 response
+indicates no matching records. No empty or placeholder file is created.
+
+## OMEGA-028 · Directory state
+
+A fresh page summary determines the visible status even if full details were
+cached. Page failures leave filters and selected IDs intact. Bulk controls
+hide while results are unavailable. A note identifies selections outside the
+visible page. The 5000 option is a page size, never a promise of all records.
+
+## OMEGA-029 · Mutations
+
+Directory status controls use the existing transactional status endpoint
+for individual and multi-row changes. Bulk actions specify the actual
+target, including suspension. Pending-only decisions retain separate
+scoping in the inbox. A successful status or removal acknowledgement
+returns only the IDs actually affected from the submitted set. Keep
+unconfirmed selections for review, reload current records after a lost
+reply and never issue a second write automatically.
+
+## Single-employee previews
+
+A selection is not proof that the matching record loaded. Clear both the
+rendered details and export eligibility when the selection is lost. Only
+the matching completed request may restore them. PNG capture also checks
+the render generation after asynchronous work, even when a user returns
+to the same employee. Explicit individual downloads outside the preview
+retain their independent data loading.
+
+## Registration edit preconditions
+
+Staff with edit access receive a strong employee ETag on the detail GET.
+The editor fetches fresh data on opening and returns that exact tag via
+If-Match when saving or rejecting. Use the persisted row and role before
+display transformations because not all writes update the timestamp.
+The pendingOnly=true query requires a precondition and a currently eligible
+pending registration. The existing profile transaction compares the original
+row again. Conditional deletion compares the JSONB row at removal or uses
+the local writer queue. Stale drafts stay visible until explicit reload.
+Older clients can still make general updates or deletions with the existing
+permissions. This is concurrency control, independent of authorization.
