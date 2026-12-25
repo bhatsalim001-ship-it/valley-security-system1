@@ -1,6 +1,6 @@
-# OMEGA-041 · Phase 14
+# OMEGA-042 · Phase 05
 
-Verify eligibility, failure reporting, storage and polling on server PDF jobs.
+Rehearse interrupted local edits and removals, inspect retained identity and restore a matched copy.
 
 Compare the working tree and remote SHA using RECOVERY.md. Follow the
 remaining passes in MASTER_PLAN.md and the priority list in MASTER_PROMPT.md.

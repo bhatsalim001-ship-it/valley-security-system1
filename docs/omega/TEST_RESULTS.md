@@ -444,3 +444,7 @@ The 43 standard regression logs predate the main integration.
 ## OMEGA-040 · Validate the designer ZIP against current employee data
 
 The synthetic two-person duplex test reproduced the old name after a profile edit on 3b88b9f. After the repair all four filenames reflected the current records and the four decoded PNGs were each 638 × 1011 pixels in the selected orientation. A reversed selection, missing JSZip and later suspension each produced zero further downloads, released the capture node and restored the button. Viewer and HR actions remained unavailable. Chart drill-downs also use their visible label as the accessible name for the expanded accessibility pass.
+
+## OMEGA-041 · Reject ineligible PDF rows and verify saved artifacts
+
+Both stores rejected unscoped, unauthorized or malformed batches. One active employee rendered, with five excluded including a transfer. A changed byte caused HTTP 409. Status HTTP 503 released the browser button without downloading. Phase 6 passed 29 checks, including 490 accepted of 500, 124 pages, independent checksum and successful fixture verification, and a 14-person filtered browser job. Print defaults, sides and layout bounds passed.

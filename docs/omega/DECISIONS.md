@@ -64,3 +64,13 @@ row again. Conditional deletion compares the JSONB row at removal or uses
 the local writer queue. Stale drafts stay visible until explicit reload.
 Older clients can still make general updates or deletions with the existing
 permissions. This is concurrency control, independent of authorization.
+
+## Batch compatibility
+
+No supported UI uses the former allowInactive override. A truthy string such
+as 'false' bypassed eligibility. Both PDF handlers reject the override and
+require IDs or an explicit filter. Use status 'all' to explicitly select the
+whole roster, subject to current eligibility. Filters constrain supplied IDs.
+Third-party callers should omit allowInactive and use downloadUrl rather than
+a private filesystem path. Review any exceptional inactive reprint policy
+separately with the owner.

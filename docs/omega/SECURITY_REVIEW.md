@@ -87,3 +87,13 @@ response before print and PNG. A changed or unavailable employee requires
 a reload. This protects the application actions and is not a device policy
 for screenshots or operating system printing. Review designer exports and
 server-side batch handling separately.
+
+## OMEGA-040 and OMEGA-041
+
+ZIP generation uses current employee details and checks selection and design
+again after compression. Server PDF batches now follow the single-card active
+policy. Mixed batches preserve partial outcomes. Historical PDFs are snapshots,
+so operators must recheck eligibility before reprinting. Public job responses
+omit disk paths. A download requires print permission, a job in a completed
+state and a matching file in private storage. Verify the recorded size and
+SHA-256 when available. Legacy artifacts lacking checksums require manual review.
