@@ -11,46 +11,6 @@ const PUBLIC_CONFIG = new Set(['/api/firm-config', '/api/public/classifications'
 function mayStore(response) {
   return response.status === 200 && !response.redirected &&
     !/private|no-store/i.test(response.headers.get('cache-control') || '');
-const CACHE_NAME = 'vsa-cache-v31';
-
-// Critical public application shell assets to pre-cache on install
-const PRECACHE_ASSETS = [
-  '/login.html',
-  '/register.html',
-  '/verification.html',
-  '/offline.html',
-  '/styles.css',
-  '/accessibility.css?v=4',
-  '/fonts/fonts.css',
-  '/firm-config.js',
-  '/portrait-studio.js',
-  '/favicon.png',
-  '/manifest.json'
-];
-
-// Static asset extensions & directories eligible for stale-while-revalidate caching
-const STATIC_EXTENSIONS = [
-  '.css', '.js', '.png', '.jpg', '.jpeg', '.svg', '.webp', '.ico',
-  '.woff', '.woff2', '.ttf', '.eot'
-];
-
-// Strict allowlist of non-sensitive public configuration APIs eligible for offline cache fallback
-const CACHEABLE_API_PREFIXES = [
-  '/api/firm-config',
-  '/api/public/classifications'
-];
-
-function isSensitiveEndpoint(pathname) {
-  if (pathname === '/storage' || pathname.startsWith('/storage/')) {
-    return true;
-  }
-  if (pathname.startsWith('/api/')) {
-    const isAllowed = CACHEABLE_API_PREFIXES.some(
-      (prefix) => pathname === prefix || pathname.startsWith(prefix + '/') || pathname.startsWith(prefix + '?')
-    );
-    return !isAllowed;
-  }
-  return false;
 }
 
 self.addEventListener('install', (event) => {
