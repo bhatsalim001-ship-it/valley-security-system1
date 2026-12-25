@@ -383,3 +383,16 @@ upload success message timed out once. Three isolated portrait reruns each
 passed 25 checks without code changes. Preview, profile dialog, editor,
 role actions, record PDF, browser sheets, print geometry, workflows and
 inventory passed. Physical output remains unverified.
+
+## OMEGA-036 · Browser PNG archive
+
+The old browser download produced one ZIP when the second selected record
+returned 503. In tests/omega-card-zip.js the repaired flow produces none
+on that failure, wrong ID, suspension after preview, image rendering failure
+or selection change. A real Chromium duplex capture produced exactly two
+decodable PNG files for one selected employee. JSZip read the intercepted
+in-memory Blob directly after the initial harness failed to fetch a blob
+URL. The temporary capture node was removed and its object URL revoked.
+Build, lint, phases 4, 6 and 8, actions, profile dialog, preview, server
+PDF, browser print, print geometry, record printing, interactions and
+inventory passed. This checkpoint covers the local browser ZIP action.

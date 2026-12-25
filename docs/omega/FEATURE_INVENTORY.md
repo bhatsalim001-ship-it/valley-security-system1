@@ -16,7 +16,7 @@ created controls. They measure declarations, not usability or test coverage.
 | Employees | Filters, pages, selection, archive, status, profile tabs, document review | omega-status, omega-profile-dialog, omega-directory-recovery, omega-directory-writes and phase 3 |
 | Deployments | Project editor, invitations, candidates, approval | deployment projects, deployment UI |
 | Employee registration | Profile fields, documents, duplicate checks, portrait editor | omega-editor, omega-edit-conflicts, phase 3 and phase 9 |
-| ID cards and templates | Selection, layouts, design versions, export, renew, print | omega-preview, omega-card-export, phase 4, phase 6, print-sides |
+| ID cards and templates | Selection, layouts, design versions, export, renew, print | omega-preview, omega-card-export, omega-card-zip, phase 4, phase 6, print-sides |
 | Employee record and reports | Record selection, previews and report tables | omega-preview, omega-reports, omega4-workflows, omega4-record-print and omega4-layout |
 | Settings | Configuration, accounts, roles, audit trail and job viewer | phase 8 and security |
 

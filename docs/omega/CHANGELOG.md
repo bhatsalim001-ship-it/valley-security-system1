@@ -52,3 +52,5 @@
 - OMEGA-034 · Isolate profile actions and preserve explicit card targets.
 
 - OMEGA-035 · Require a current stored employee for single-card PDF export.
+
+- OMEGA-036 · Cancel stale or partial browser ZIP downloads.
