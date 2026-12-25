@@ -1,6 +1,6 @@
-# OMEGA-033 · Phase 10
+# OMEGA-034 · Phase 08
 
-Guard saves, pending approvals and pending deletions against changes by another reviewer. A stale rejection after approval returned 200 on both isolated stores. Reproduce using synthetic records and verify across JSON and PostgreSQL.
+Check profile dialogs during failed and overlapping lookups. Prevent actions, tabs or a delayed result from targeting the previously viewed employee. Check opening a card from a profile while an old search is active.
 
 Compare the working tree and remote SHA using RECOVERY.md. Follow the
 remaining passes in MASTER_PLAN.md and the priority list in MASTER_PROMPT.md.

@@ -2,10 +2,10 @@
   "project": "Valley Security System",
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
-  "current_phase": "10",
-  "current_task": "OMEGA-033",
-  "last_verified_commit": "01b34356d09fa43a7aadba8f8bea47a528a27d7f",
-  "last_updated_utc": "2026-12-25T06:24:34Z",
+  "current_phase": "08",
+  "current_task": "OMEGA-034",
+  "last_verified_commit": "eac52419c431ef715ecc4fdcf3b9a37c7acf774b",
+  "last_updated_utc": "2026-12-25T06:28:09Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -38,10 +38,11 @@
     "OMEGA-029",
     "OMEGA-030",
     "OMEGA-031",
-    "OMEGA-032"
+    "OMEGA-032",
+    "OMEGA-033"
   ],
   "in_progress_tasks": [
-    "OMEGA-033"
+    "OMEGA-034"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -103,7 +104,8 @@
     "OMEGA-029 Confirm directory changes before acknowledging them",
     "OMEGA-030 Replace incomplete or stale shared employee lists",
     "OMEGA-031 Bind record printing and card exports to the selected employee",
-    "OMEGA-032 Isolate each staff registration edit and its uploads"
+    "OMEGA-032 Isolate each staff registration edit and its uploads",
+    "OMEGA-033 Reject stale staff edits and competing registration decisions"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -115,5 +117,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Guard saves, pending approvals and pending deletions against changes by another reviewer. A stale rejection after approval returned 200 on both isolated stores. Reproduce using synthetic records and verify across JSON and PostgreSQL."
+  "next_action": "Check profile dialogs during failed and overlapping lookups. Prevent actions, tabs or a delayed result from targeting the previously viewed employee. Check opening a card from a profile while an old search is active."
 }

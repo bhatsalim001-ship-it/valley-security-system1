@@ -114,3 +114,8 @@ The fallback is Express 404. See FEATURE_INVENTORY for HTML screens and hash nav
 | DELETE | `/api/deployment-projects/:id` | deployments:write |
 | POST | `/api/deployment-projects/:id/bulk-approve` | deployments:approve |
 | GET | `/api/deployment-projects/:id/export` | deployments:export |
+
+The staff registration editor reads GET /api/employees/:id and returns its
+ETag in If-Match on PUT or DELETE. For a pending review it also supplies
+?pendingOnly=true. Missing review preconditions yield 428, changed versions
+yield 412 and a current but ineligible registration yields 409.

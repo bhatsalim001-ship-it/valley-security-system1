@@ -51,3 +51,16 @@ the matching completed request may restore them. PNG capture also checks
 the render generation after asynchronous work, even when a user returns
 to the same employee. Explicit individual downloads outside the preview
 retain their independent data loading.
+
+## Registration edit preconditions
+
+Staff with edit access receive a strong employee ETag on the detail GET.
+The editor fetches fresh data on opening and returns that exact tag via
+If-Match when saving or rejecting. Use the persisted row and role before
+display transformations because not all writes update the timestamp.
+The pendingOnly=true query requires a precondition and a currently eligible
+pending registration. The existing profile transaction compares the original
+row again. Conditional deletion compares the JSONB row at removal or uses
+the local writer queue. Stale drafts stay visible until explicit reload.
+Older clients can still make general updates or deletions with the existing
+permissions. This is concurrency control, independent of authorization.

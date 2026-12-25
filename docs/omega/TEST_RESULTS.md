@@ -331,3 +331,21 @@ images, errors or recorded axe findings. Inventory verified with 693 controls.
 These checks cover browser state. A separate two-reviewer probe confirmed
 that an approval followed by a stale pending deletion still returned 200 on
 both JSON and PostgreSQL. See OMEGA-033 before rollout.
+
+## OMEGA-033 · Competing registration decisions
+
+On both disposable JSON and PostgreSQL fixtures, rejection of an already
+approved registration returned 200 before repair. It now returns 412 and
+leaves the approved record intact. tests/omega-edit-conflicts.js passed
+missing and mismatched conditions, role denial, two simultaneous saves,
+approval versus rejection, fresh approval and confirmed deletion. Each
+race produced one winner. With OMEGA_BROWSER=1 both stores passed the
+stale rejection and edit flow, draft preservation, reload, successful
+save and approval through native validation. The first empty PostgreSQL
+fixture lacked required department and designation options. Both setups
+now add the same synthetic catalog through the classifications API.
+
+All 43 standard commands passed along with editor, profile, status,
+preview, session, directory writes, inbox, selectors, actions, documents,
+registration and inventory checks. Database runs used empty loopback
+fixtures. No schema or live data changes.
