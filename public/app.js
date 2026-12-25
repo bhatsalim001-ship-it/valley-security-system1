@@ -8618,6 +8618,9 @@ async function downloadSingleCardPdf(empIdOpt, sideOpt) {
     const side = sideOpt || (typeof getSelectedCardSurface === 'function' ? getSelectedCardSurface() : (VSA_STATE.singleCardPreviewSurface || 'front'));
 
     const btn = document.getElementById('btn-download-id-pdf');
+    const generation = cardPreviewRequest;
+    const current = () => !leavingStaffPage && (empIdOpt || (generation === cardPreviewRequest &&
+        cardPreviewMatches(document.getElementById('printable-id-single'), selectedId)));
     const prevHtml = btn ? btn.innerHTML : null;
     if (btn) {
         btn.disabled = true;
@@ -8629,7 +8632,6 @@ async function downloadSingleCardPdf(empIdOpt, sideOpt) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 employeeId: emp.id,
-                employee: emp,
                 templateId: tpl.id,
                 template: tpl,
                 validityYears,
@@ -8643,6 +8645,10 @@ async function downloadSingleCardPdf(empIdOpt, sideOpt) {
             throw new Error(errJson.error || `PDF export failed (${res.status})`);
         }
         const blob = await res.blob();
+        if (!current()) {
+            if (!leavingStaffPage) showToast('Preview changed. Select the card and download again.');
+            return;
+        }
         const url = URL.createObjectURL(blob);
         const safeName = String(emp.name || 'guard').replace(/[^a-z0-9-_]+/gi, '_');
         const sideSuffix = side === 'duplex' ? 'Front_Back' : (side === 'back' ? 'Back' : 'Front');
@@ -8654,12 +8660,14 @@ async function downloadSingleCardPdf(empIdOpt, sideOpt) {
         link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
+        if (!current()) return;
         console.error('PDF export error:', err);
         alert('PDF export failed: ' + err.message);
     } finally {
         if (btn && prevHtml !== null) {
             btn.disabled = false;
             btn.innerHTML = prevHtml;
+            if (generation !== cardPreviewRequest) _syncSingleCardSurfaceButtons(getSelectedCardSurface());
         }
     }
 }
@@ -17575,7 +17583,6 @@ async function exportUiceCardWithResolution(options = {}) {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                employee: emp,
                 employeeId: emp.id,
                 template: UICE_STATE.template,
                 templateId: UICE_STATE.template && UICE_STATE.template.id,

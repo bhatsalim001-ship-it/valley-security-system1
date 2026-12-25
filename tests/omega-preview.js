@@ -114,6 +114,29 @@ async function exercise(browser, fixture, kind) {
         await downloadIdCardImage();
       });
       assert.deepEqual(await page.evaluate(() => window.exportsSeen),['print','VSA_ID_Card_'+a.id+'.png']);
+
+      const endpoint = '**/api/cards/export-pdf';
+      await page.unroute(endpoint);
+      const releasePdf = Promise.withResolvers();
+      await page.route(endpoint, async route => {
+        await releasePdf.promise;
+        await route.continue();
+      }, {times:1});
+      const sent = page.waitForRequest(endpoint);
+      await page.click('#btn-download-id-pdf');
+      const body = (await sent).postDataJSON();
+      assert.equal(body.employeeId,a.id);
+      assert.equal(Object.hasOwn(body,'employee'),false);
+      await choose(d);
+      await ready(d);
+      releasePdf.resolve();
+      await page.waitForSelector('#btn-download-id-pdf:enabled');
+      assert.deepEqual(await page.evaluate(()=>window.exportsSeen),['print','VSA_ID_Card_'+a.id+'.png']);
+      await page.click('#btn-download-id-pdf');
+      await page.waitForFunction(()=>window.exportsSeen.length===3);
+      const filename = await page.evaluate(()=>window.exportsSeen.at(-1));
+      assert.ok(filename.startsWith(d.id+'_') && filename.endsWith('.pdf'));
+      console.log('PASS switched PDF cancelled and current server PDF downloaded with an ID-only employee reference');
     }
     await page.fill('#'+kind+'-search-employee','no-such-employee');
     assert.equal(await page.inputValue('#'+kind+'-select-employee'),'');

@@ -5760,12 +5760,14 @@ app.post('/api/cards/export-pdf', authenticateToken, security.requirePermission(
       return res.status(400).json({ error: 'Request body must be a JSON object.' });
     }
     const body = req.body;
-    const empId = body.employeeId || body.employee?.id || '';
-    if (body.employee !== undefined && body.employee !== null && !isPlainObject(body.employee)) {
+    if (body.employee != null && !isPlainObject(body.employee)) {
       return res.status(400).json({ error: 'employee payload must be a JSON object.' });
     }
-    if (!empId && !body.employee) {
-      return res.status(400).json({ error: 'employeeId or employee payload is required.' });
+    // Older clients send an employee object. Use it only as an ID reference.
+    const empId = body.employeeId ?? body.employee?.id;
+    if (typeof empId !== 'string' || !empId.trim() || empId.length > 100 ||
+        (body.employee?.id !== undefined && body.employee.id !== empId)) {
+      return res.status(400).json({ error: 'Provide a single matching employee ID.' });
     }
     const tplId = body.templateId || body.template?.id || '';
     const versionId = body.versionId || null;
@@ -5788,33 +5790,30 @@ app.post('/api/cards/export-pdf', authenticateToken, security.requirePermission(
 
     const ctx = { usePostgres, pool, readLocalDb, writeLocalDb };
 
-    let emp = body.employee && typeof body.employee === 'object' ? JSON.parse(JSON.stringify(body.employee)) : null;
-    if (empId) {
-      if (usePostgres && pool) {
-        const empRes = await pool.query('SELECT data FROM employees WHERE id = $1', [empId]);
-        if (empRes.rows.length > 0) {
-          emp = typeof empRes.rows[0].data === 'string' ? JSON.parse(empRes.rows[0].data) : empRes.rows[0].data;
-        }
-        const photoRes = await pool.query('SELECT photo, signature FROM employee_photos WHERE employee_id = $1', [empId]);
-        if (photoRes.rows.length > 0 && emp) {
-          if (photoRes.rows[0].photo) emp.photoDataUri = photoRes.rows[0].photo;
-          if (photoRes.rows[0].signature) emp.signatureDataUri = photoRes.rows[0].signature;
-        }
-      } else {
-        const db = readLocalDb();
-        const found = (db.employees || []).find(e => e.id === empId);
-        if (found) emp = JSON.parse(JSON.stringify(found));
-        const photosDb = readPhotosDb();
-        if (emp && photosDb[empId]) {
-          if (photosDb[empId].photo) emp.photoDataUri = photosDb[empId].photo;
-          if (photosDb[empId].signature) emp.signatureDataUri = photosDb[empId].signature;
-        }
+    let emp;
+    let media;
+    if (usePostgres && pool) {
+      const { rows } = await pool.query(
+        'SELECT e.data, p.photo, p.signature FROM employees e LEFT JOIN employee_photos p ON p.employee_id=e.id WHERE e.id=$1',
+        [empId]);
+      const data = rows[0]?.data;
+      emp = typeof data === 'string' ? JSON.parse(data) : data;
+      media = rows[0];
+    } else {
+      const stored = readLocalDbSnapshot().employees.find(row => row.id === empId);
+      if (stored) {
+        emp = { ...stored };
+        media = readPhotosDb()[empId];
       }
     }
-
-    if (!emp) {
+    if (!emp || emp.id !== empId) {
       return res.status(404).json({ error: 'Employee not found for PDF export.' });
     }
+    if (emp.status !== 'Active' || emp.isArchived || (emp.canonicalStatus && emp.canonicalStatus !== 'ACTIVE')) {
+      return res.status(409).json({ error: 'Only active employees can receive a card. Refresh the employee list.' });
+    }
+    if (media?.photo) emp.photoDataUri = media.photo;
+    if (media?.signature) emp.signatureDataUri = media.signature;
 
     let tpl = body.template && typeof body.template === 'object'
       ? body.template
