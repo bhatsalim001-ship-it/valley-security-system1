@@ -68,3 +68,5 @@
 - OMEGA-041 · Reject ineligible PDF rows and verify saved artifacts.
 
 - OMEGA-042 · Recover interrupted local employee and media updates.
+
+- OMEGA-043 · Validate production settings and require matching migration history.

@@ -1,11 +1,20 @@
 # Release hold
 
-Use README production gates. render.yaml runs npm install then node server.js and
-checks /api/health. Its declared variables omit PUBLIC_ORIGIN and dedicated
-VSA_DOCS_DIR and VSA_BULK_ARTIFACTS_DIR mounts. Configure an exact HTTPS origin,
-trusted proxy boundary, managed DATABASE_URL and separate JWT_SECRET and
-KILL_SWITCH_KEY. Keep storage outside public and verify permissions and persistence.
-SOURCE_INVENTORY.md lists references, including optional providers and test-only names.
+Render configuration is a review template. Automatic deployment is off in
+the template. Existing service settings must be verified separately. The
+free plan has no persistent disk. Do not start production on ephemeral
+storage. See the README release gates before enabling traffic.
+
+Build with Node 24 and `npm ci --omit=dev` followed by `npm run build`.
+Set NODE_ENV=production, an exact HTTPS PUBLIC_ORIGIN, explicit
+TRUST_PROXY_HOPS, managed DATABASE_URL, a strong JWT_SECRET and an optional
+distinct KILL_SWITCH_KEY. Document emergency access if disabled. Restore
+VSA_DOCS_DIR and VSA_BULK_ARTIFACTS_DIR to separate absolute private
+directories outside public, mode 0700 on POSIX. Check existing references
+before changing any mount. Run `node scripts/check-release.js --production`
+as the service account. It verifies settings and paths without contacting
+the database. Startup requires the full matching migration ledger. Start
+with `node server.js` and check /api/health through the trusted edge.
 
 Before release rehearse restore in staging, verify checksums and administrator access,
 test registration, documents, QR and physical duplex printing, then obtain owner approval.

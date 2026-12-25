@@ -2,10 +2,10 @@
   "project": "Valley Security System",
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
-  "current_phase": "28",
-  "current_task": "OMEGA-043",
-  "last_verified_commit": "64dd7300796905312f2955f963bcc310145b25a6",
-  "last_updated_utc": "2026-12-25T14:44:47Z",
+  "current_phase": "22",
+  "current_task": "OMEGA-044",
+  "last_verified_commit": "2c3d84b3912c99f4035099288ec531cdc8335e07",
+  "last_updated_utc": "2026-12-25T14:45:51Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -48,10 +48,11 @@
     "OMEGA-039",
     "OMEGA-040",
     "OMEGA-041",
-    "OMEGA-042"
+    "OMEGA-042",
+    "OMEGA-043"
   ],
   "in_progress_tasks": [
-    "OMEGA-043"
+    "OMEGA-044"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -123,7 +124,8 @@
     "OMEGA-039 Check designer export permissions and cancel stale single-card output",
     "OMEGA-040 Validate the designer ZIP against current employee data",
     "OMEGA-041 Reject ineligible PDF rows and verify saved artifacts",
-    "OMEGA-042 Recover interrupted local employee and media updates"
+    "OMEGA-042 Recover interrupted local employee and media updates",
+    "OMEGA-043 Validate production settings and require matching migration history"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -135,5 +137,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Check production configuration, private storage and release tooling, then finish browser review and PostgreSQL recovery."
+  "next_action": "Verify the public entry path, offline retry, enlarged text and extended accessibility checks."
 }

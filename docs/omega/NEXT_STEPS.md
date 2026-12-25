@@ -1,6 +1,6 @@
-# OMEGA-043 · Phase 28
+# OMEGA-044 · Phase 22
 
-Check production configuration, private storage and release tooling, then finish browser review and PostgreSQL recovery.
+Verify the public entry path, offline retry, enlarged text and extended accessibility checks.
 
 Compare the working tree and remote SHA using RECOVERY.md. Follow the
 remaining passes in MASTER_PLAN.md and the priority list in MASTER_PROMPT.md.

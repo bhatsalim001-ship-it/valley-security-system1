@@ -452,3 +452,7 @@ Both stores rejected unscoped, unauthorized or malformed batches. One active emp
 ## OMEGA-042 · Recover interrupted local employee and media updates
 
 Passed omega-local-pair on a fresh synthetic JSON store. Eight forced exits across four publication boundaries, three diverging copies and two refused writes exercised recovery. A stopped copy restarted with the original administrator, active card owner, exact portrait and audit. The opt-in local import rejected missing rows, duplicate IDs and unresolved media and preserved users. Intake, registration, profile, edit conflicts, inbox, status and document checks also passed.
+
+## OMEGA-043 · Validate production settings and require matching migration history
+
+The production settings harness accepted the isolated configuration and rejected 37 unsafe configurations. All 40 audit checks passed. A production-only npm ci, dependency tree check and build succeeded in an isolated copy. Four direct invalid starts failed without printing the fixture keys. npm audit with and without development dependencies reported zero advisories. A missing local module reproduced an incomplete bundle, now detected at build. Verified read-only release checks on PostgreSQL 17 with fresh and legacy migrations 001–005. Empty source, unknown version and checksum drift are refused. No production migration, deployment or provisioning.
