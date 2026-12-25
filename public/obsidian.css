@@ -604,3 +604,7 @@
 #selector-recovery { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:16px; background:var(--os-panel); }
 #selector-retry { min-height:44px; }
 #selector-recovery[hidden], #selector-retry[hidden], .console .app-view.selector-unavailable { display:none !important; }
+
+.preview-feedback { grid-column:1 / -1; }
+.preview-feedback:has([role=status]:empty), .preview-feedback button[hidden] { display:none !important; }
+.preview-feedback button { min-height:44px; }

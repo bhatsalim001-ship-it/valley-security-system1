@@ -81,7 +81,7 @@
     <script defer src="portrait-studio.js?v=1.1"></script>
     <link rel="stylesheet" href="styles.css?v=28.0">
     <link rel="stylesheet" href="/accessibility.css?v=4">
-    <link rel="stylesheet" href="/obsidian.css?v=9" media="screen">
+    <link rel="stylesheet" href="/obsidian.css?v=10" media="screen">
 </head>
 <body class="console">
     <a class="skip" href="#workspace" onclick="event.preventDefault();document.getElementById('workspace').focus()">Skip to main content</a>
@@ -1343,6 +1343,10 @@
                                     <button type="button" class="btn btn-outline" id="btn-view-bulk-jobs" style="grid-column: 1 / -1; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px;">
                                         <i data-lucide="history"></i> Bulk Job Queue &amp; Status
                                     </button>
+                                    <div class="preview-feedback">
+                                        <span id="id-preview-status" role="status"></span>
+                                        <button type="button" id="id-preview-retry" class="btn btn-outline" hidden>Retry preview</button>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -3103,6 +3107,10 @@
                                 <button type="button" class="btn btn-print-record" id="btn-print-employee-record">
                                     <i data-lucide="printer" style="width: 16px; height: 16px;"></i> Print Employee Record
                                 </button>
+                                <div class="preview-feedback">
+                                    <span id="rec-preview-status" role="status"></span>
+                                    <button type="button" id="rec-preview-retry" class="btn btn-outline" hidden>Retry preview</button>
+                                </div>
                             </div>
                         </div>
 
@@ -4994,6 +5002,6 @@
     <div id="printable-id-bulk" class="hidden"></div>
 
     <!-- Script Entrypoint -->
-    <script defer src="app.js?v=40.0"></script>
+    <script defer src="app.js?v=41.0"></script>
 </body>
 </html>

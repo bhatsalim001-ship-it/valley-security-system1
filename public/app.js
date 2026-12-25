@@ -1069,6 +1069,12 @@ const selectorViews = ['id-cards', 'emp-record', 'templates'];
 
 function invalidateEmployeeSelectors() {
     selectorVersion++;
+    for (const kind of ['id','rec']) {
+        const select = document.getElementById(kind + '-select-employee');
+        if (select) select.value = '';
+    }
+    resetEmployeeRecord();
+    loadIdCardDetails('');
     selectorRequest?.controller.abort();
     selectorRequest = null;
     VSA_STATE.selectorLoaded = false;
@@ -1138,10 +1144,6 @@ async function ensureSummarySelectorPool(forceRefresh = false) {
             VSA_STATE.employeesById = collected;
             VSA_STATE.allEmployeesPool = VSA_STATE.employees = pool;
             VSA_STATE.selectorLoaded = true;
-            const recordId = document.getElementById('rec-select-employee').value;
-            const cardId = document.getElementById('id-select-employee').value;
-            if (recordId && !collected.has(recordId)) resetEmployeeRecord();
-            if (cardId && !collected.has(cardId)) loadIdCardDetails('');
             populateSelectors();
             populateIdEmployeeSelect(document.getElementById('id-search-employee')?.value || '');
             populateRecEmployeeSelect(document.getElementById('rec-search-employee')?.value || '');
@@ -2351,6 +2353,8 @@ function populateIdEmployeeSelect(filterQuery = '') {
 
     if (prevSelectedValue && Array.from(idEmpSel.options).some(o => o.value === prevSelectedValue)) {
         idEmpSel.value = prevSelectedValue;
+    } else if (prevSelectedValue) {
+        loadIdCardDetails('');
     }
 
     populateIdEmployeeChecklist();
@@ -6846,23 +6850,43 @@ function openDuplicateReviewModal(initialStatus = 'OPEN') {
     loadDuplicateReviewQueue(initialStatus);
 }
 
+function previewStatus(kind, state = '') {
+    const message = document.getElementById(kind + '-preview-status');
+    const retry = document.getElementById(kind + '-preview-retry');
+    if (!message || !retry) return;
+    message.textContent = state === 'error' ? 'Could not load this employee. Try again.'
+        : state === 'loading' ? 'Loading preview…' : '';
+    retry.hidden = state !== 'error';
+}
+
 let cardPreviewRequest = 0;
+function cardPreviewMatches(container, empId) {
+    return !!empId && container?.dataset.printEmployee === empId &&
+        document.getElementById('id-select-employee').value === empId;
+}
+
 async function loadIdCardDetails(empId) {
     const request = ++cardPreviewRequest;
     const container = document.getElementById('printable-id-single');
     if (!container) return;
 
     delete container.dataset.printEmployee;
-    if (!empId) {
-        container.innerHTML = `<div class="placeholder-card-preview" style="color: var(--text-muted); text-align: center; padding: 40px; font-style: italic;">Please select an employee profile first</div>`;
+    container.replaceChildren();
+    const isCurrent = () => request === cardPreviewRequest &&
+        document.getElementById('id-select-employee').value === empId;
+    if (!empId || !isCurrent()) {
+        previewStatus('id');
+        container.textContent = 'Please select an employee profile first';
         return;
     }
 
-    let emp = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
-    if (!emp || !emp._isFullRecord) {
-        emp = await ensureEmployeeLoaded(empId);
+    previewStatus('id', 'loading');
+    const emp = await ensureEmployeeLoaded(empId);
+    if (!isCurrent()) return;
+    if (emp?.id !== empId) {
+        previewStatus('id', 'error');
+        return;
     }
-    if (request !== cardPreviewRequest || !emp || emp.id !== empId) return;
 
     if (emp.cardValidity) {
         document.getElementById('id-validity-years').value = emp.cardValidity;
@@ -6883,10 +6907,11 @@ async function loadIdCardDetails(empId) {
     const activeSurface = typeof getSelectedCardSurface === 'function'
         ? getSelectedCardSurface()
         : (VSA_STATE.singleCardPreviewSurface || 'front');
-    if (request !== cardPreviewRequest) return;
+    if (!isCurrent()) return;
     container.innerHTML = generateIdCardHtml(emp, template, validityYears, issueDateVal, activeSurface);
-    container.dataset.printEmployee = empId;
     renderQrsInContainer(container);
+    container.dataset.printEmployee = empId;
+    previewStatus('id');
 }
 
 function formatDateDDMMYYYY(date) {
@@ -6903,7 +6928,7 @@ function triggerIDCardPrint() {
         alert("Please select a security guard profile first.");
         return;
     }
-    if (document.getElementById('printable-id-single')?.dataset.printEmployee !== selectedId) {
+    if (!cardPreviewMatches(document.getElementById('printable-id-single'), selectedId)) {
         showToast('Wait for the selected card preview to finish loading.');
         return;
     }
@@ -7361,6 +7386,9 @@ function setupEventHandlers() {
             populateRecEmployeeChecklist();
         });
     }
+    document.getElementById('rec-preview-retry').addEventListener('click', () => {
+        loadEmployeeRecord(document.getElementById('rec-select-employee').value);
+    });
     document.getElementById('btn-print-employee-record').addEventListener('click', printEmployeeRecord);
 
     // === EMPLOYEE REGISTRATION FORM HANDLERS ===
@@ -7817,6 +7845,9 @@ function setupEventHandlers() {
     }
 
     // Print handler
+    document.getElementById('id-preview-retry').addEventListener('click', () => {
+        loadIdCardDetails(document.getElementById('id-select-employee').value);
+    });
     document.getElementById('btn-print-id-card').addEventListener('click', triggerIDCardPrint);
     document.getElementById('btn-download-id-card').addEventListener('click', downloadIdCardImage);
     const btnDownloadPdf = document.getElementById('btn-download-id-pdf');
@@ -8450,6 +8481,10 @@ async function downloadSingleCardPdf(empIdOpt, sideOpt) {
         alert('Please select an employee first');
         return;
     }
+    if (!empIdOpt && !cardPreviewMatches(document.getElementById('printable-id-single'), selectedId)) {
+        showToast('Wait for the selected card preview to finish loading.');
+        return;
+    }
     const emp = VSA_STATE.employeesById.get(selectedId) || getEmployeePool().find(e => e.id === selectedId);
     if (!emp) {
         alert('Selected employee not found.');
@@ -8715,6 +8750,11 @@ async function waitForCardImages(element, timeoutMs = 3500) {
 
 async function captureCardContainerAsPng(containerEl, empId, surfaceOpt = null) {
     if (!containerEl) return 0;
+    // A detached card generated for an explicit employee has no live selector.
+    const request = cardPreviewRequest;
+    const isCurrent = () => containerEl.id !== 'printable-id-single' ||
+        (request === cardPreviewRequest && cardPreviewMatches(containerEl, empId));
+    if (!isCurrent()) return 0;
     if (typeof html2canvas === 'undefined' && typeof VSA_LOAD_LIB === 'function') {
         await VSA_LOAD_LIB('html2canvas');
     }
@@ -8731,6 +8771,7 @@ async function captureCardContainerAsPng(containerEl, empId, surfaceOpt = null) 
     await waitForCardImages(containerEl);
     await new Promise(resolve => setTimeout(resolve, 180));
 
+    if (!isCurrent()) return 0;
     const visualCards = containerEl.querySelectorAll('.visual-id-card-render');
     const targets = visualCards.length > 0
         ? Array.from(visualCards)
@@ -8746,6 +8787,7 @@ async function captureCardContainerAsPng(containerEl, empId, surfaceOpt = null) 
             ? (idx === 0 ? '_Front' : '_Back')
             : (isBackFace ? '_Back' : '');
         await waitForCardImages(cardEl);
+        if (!isCurrent() || !containerEl.contains(cardEl)) return successCount;
         const canvas = await html2canvas(cardEl, {
             scale: 4,
             useCORS: true,
@@ -8755,6 +8797,7 @@ async function captureCardContainerAsPng(containerEl, empId, surfaceOpt = null) 
             letterRendering: true
         });
         const link = document.createElement('a');
+        if (!isCurrent() || !containerEl.contains(cardEl)) return successCount;
         link.download = `VSA_ID_Card${sideLabel}_${empId}.png`;
         link.href = canvas.toDataURL('image/png');
         link.click();
@@ -8771,8 +8814,8 @@ async function downloadIdCardImage() {
     }
 
     const container = document.getElementById('printable-id-single');
-    if (!container) {
-        alert('ID Card element not found.');
+    if (!cardPreviewMatches(container, selectedId)) {
+        showToast('Wait for the selected card preview to finish loading.');
         return;
     }
 
@@ -8781,9 +8824,7 @@ async function downloadIdCardImage() {
             ? getSelectedCardSurface()
             : (VSA_STATE.singleCardPreviewSurface || 'front');
         const count = await captureCardContainerAsPng(container, selectedId, activeSurface);
-        if (count === 0) {
-            alert('ID Card element not found.');
-        }
+        if (count === 0) showToast('Preview changed or unavailable. Check the card and retry.');
     } catch (err) {
         console.error('Error generating ID card image:', err);
         alert('Failed to save ID card as image.');
@@ -8862,6 +8903,8 @@ function populateRecEmployeeSelect(filterQuery = '') {
 
     if (prevSelectedValue && Array.from(recEmpSel.options).some(o => o.value === prevSelectedValue)) {
         recEmpSel.value = prevSelectedValue;
+    } else if (prevSelectedValue) {
+        resetEmployeeRecord();
     }
 
     populateRecEmployeeChecklist();
@@ -8928,17 +8971,18 @@ function populateRecEmployeeChecklist() {
     });
 }
 
+let recordPreviewRequest = 0;
 async function loadEmployeeRecord(empId) {
-    if (!empId) {
-        resetEmployeeRecord();
+    resetEmployeeRecord();
+    if (!empId) return;
+    const request = recordPreviewRequest;
+    previewStatus('rec', 'loading');
+    const emp = await ensureEmployeeLoaded(empId);
+    if (request !== recordPreviewRequest || document.getElementById('rec-select-employee').value !== empId) return;
+    if (emp?.id !== empId) {
+        previewStatus('rec', 'error');
         return;
     }
-
-    let emp = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
-    if (!emp || !emp._isFullRecord) {
-        emp = await ensureEmployeeLoaded(empId);
-    }
-    if (!emp) return;
 
     // Helper function to safely set text content if element exists
     const setSafeText = (id, val) => {
@@ -9038,9 +9082,15 @@ async function loadEmployeeRecord(empId) {
             sigPlaceholder.style.display = 'block';
         }
     }
+    document.getElementById('printable-letterhead').dataset.printEmployee = empId;
+    previewStatus('rec');
 }
 
 function resetEmployeeRecord() {
+    recordPreviewRequest++;
+    previewStatus('rec');
+    const preview = document.getElementById('printable-letterhead');
+    if (preview) delete preview.dataset.printEmployee;
     // Reset all fields to default
     const fields = [
         'rec-empid', 'rec-name', 'rec-father', 'rec-dob', 'rec-gender',
@@ -9049,7 +9099,7 @@ function resetEmployeeRecord() {
         'rec-age', 'rec-ifsc', 'rec-bank-account', 'rec-guardian-name', 'rec-guardian-mobile',
         'rec-verification-by', 'rec-verification-validity', 'rec-aadhaar-no',
         'rec-documents-received', 'rec-reference-by', 'rec-company', 'rec-salary', 'rec-remarks',
-        'rec-agreement-name'
+        'rec-agreement-name', 'rec-generated-date'
     ];
     
     fields.forEach(id => {
@@ -9072,11 +9122,13 @@ function resetEmployeeRecord() {
     
     const photoEl = document.getElementById('rec-photo');
     const photoPlaceholder = document.getElementById('rec-photo-placeholder');
+    photoEl?.removeAttribute('src');
     if (photoEl) photoEl.style.display = 'none';
     if (photoPlaceholder) photoPlaceholder.style.display = 'flex';
 
     const sigEl = document.getElementById('rec-signature-img');
     const sigPlaceholder = document.getElementById('rec-sig-placeholder');
+    sigEl?.removeAttribute('src');
     if (sigEl) sigEl.style.display = 'none';
     if (sigPlaceholder) sigPlaceholder.style.display = 'block';
 }
@@ -9085,6 +9137,10 @@ function printEmployeeRecord() {
     const selectedId = document.getElementById('rec-select-employee').value;
     if (!selectedId) {
         alert('Please select an employee first');
+        return;
+    }
+    if (document.getElementById('printable-letterhead')?.dataset.printEmployee !== selectedId) {
+        showToast('Wait for the selected employee record to finish loading.');
         return;
     }
     clearBrowserPrint();
