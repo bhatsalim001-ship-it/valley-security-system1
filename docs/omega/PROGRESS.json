@@ -2,10 +2,10 @@
   "project": "Valley Security System",
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
-  "current_phase": "13",
-  "current_task": "OMEGA-040",
-  "last_verified_commit": "48f69975bc15d1a8151e7afb4ea3efd38334519a",
-  "last_updated_utc": "2026-12-25T13:55:59Z",
+  "current_phase": "14",
+  "current_task": "OMEGA-041",
+  "last_verified_commit": "59c4695b1b49f717f2843303374d14c8ddd27b67",
+  "last_updated_utc": "2026-12-25T14:40:38Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -45,10 +45,11 @@
     "OMEGA-036",
     "OMEGA-037",
     "OMEGA-038",
-    "OMEGA-039"
+    "OMEGA-039",
+    "OMEGA-040"
   ],
   "in_progress_tasks": [
-    "OMEGA-040"
+    "OMEGA-041"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -117,7 +118,8 @@
     "OMEGA-036 Cancel stale or partial browser ZIP downloads",
     "OMEGA-037 Revalidate browser card permissions and employee revisions",
     "OMEGA-038 Share guarded browser ZIP generation with the employee directory",
-    "OMEGA-039 Check designer export permissions and cancel stale single-card output"
+    "OMEGA-039 Check designer export permissions and cancel stale single-card output",
+    "OMEGA-040 Validate the designer ZIP against current employee data"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -129,5 +131,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Check designer ZIP generation against current eligibility and roster changes. Verify batch failure reporting and review server batch handling."
+  "next_action": "Verify eligibility, failure reporting, storage and polling on server PDF jobs."
 }

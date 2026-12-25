@@ -62,3 +62,5 @@
 - OMEGA-039 · Check designer export permissions and cancel stale single-card output.
 
 - ad0a04b · Removed a duplicated v31 cache block left inside the v32 service worker by PR #8. Kept the public icon routes.
+
+- OMEGA-040 · Validate the designer ZIP against current employee data.

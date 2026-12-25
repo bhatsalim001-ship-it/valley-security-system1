@@ -1,6 +1,6 @@
-# OMEGA-040 · Phase 13
+# OMEGA-041 · Phase 14
 
-Check designer ZIP generation against current eligibility and roster changes. Verify batch failure reporting and review server batch handling.
+Verify eligibility, failure reporting, storage and polling on server PDF jobs.
 
 Compare the working tree and remote SHA using RECOVERY.md. Follow the
 remaining passes in MASTER_PLAN.md and the priority list in MASTER_PROMPT.md.
