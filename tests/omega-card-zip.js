@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 const { startIsolatedServer } = require('./lib/testEnv');
 
-async function run() {
+async function run(directory) {
+  console.log(directory ? "Directory" : "Card checklist");
   assert.equal(process.env.VSA_TEST_MODE,'1');
   assert.ok(!process.env.DATABASE_URL && !process.env.TEST_DATABASE_URL);
   const employees = ['Jordan Example','Casey Example','Morgan Example'].map((name,i)=>({
@@ -30,7 +31,12 @@ async function run() {
     await page.click('#id-employees-list-box [data-id="'+a.id+'"] .id-checklist-item-info');
     await page.waitForFunction(id=>document.getElementById('printable-id-single').dataset.printEmployee===id &&
       !!window.html2canvas && !!window.JSZip,a.id);
-    await page.evaluate(()=>{
+    if (directory) {
+      await page.click('[data-view=employees]');
+      await page.waitForSelector('.directory-select-item[data-id="'+b.id+'"]');
+    }
+    await page.evaluate(directory=>{
+      window.downloadZip=directory?triggerBulkDownload:triggerIdBulkDownload;
       window.archives=[];
       window.liveArchives=new Map();
       const create=URL.createObjectURL.bind(URL);
@@ -49,16 +55,20 @@ async function run() {
       window.html2canvas=window.simpleCapture;
       HTMLAnchorElement.prototype.click=function(){
         if (this.download.endsWith('.zip')) {
+          window.zipName=this.download;
           window.zipUrl=this.href;
           window.archives.push(window.liveArchives.get(this.href));
         }
       };
-    });
-    const select = (...rows)=>page.evaluate(ids=>{VSA_STATE.idSelectedEmployeeIds=ids;},rows.map(row=>row.id));
-    const download = ()=>page.evaluate(()=>triggerIdBulkDownload());
+    },directory);
+    const select = (...rows)=>page.evaluate(({ids,directory})=>{
+      if (directory) VSA_STATE.selectedEmployeeIds=ids;
+      else VSA_STATE.idSelectedEmployeeIds=ids;
+    },{ids:rows.map(row=>row.id),directory});
+    const download = ()=>page.evaluate(()=>window.downloadZip());
     const count = ()=>page.evaluate(()=>window.archives.length);
     const clean = async ()=>{
-      assert.equal(await page.isEnabled('#btn-id-bulk-download'),true);
+      assert.equal(await page.isEnabled(directory?'#btn-bulk-download':'#btn-id-bulk-download'),true);
       assert.equal(await page.locator('[data-card-capture]').count(),0);
       assert.equal(await page.locator('#printable-id-bulk > *').count(),0);
     };
@@ -99,7 +109,7 @@ async function run() {
     await clean();
     await page.evaluate(()=>{
       window.html2canvas=()=>new Promise(resolve=>{window.releaseCapture=()=>resolve(document.createElement('canvas'));});
-      window.pendingZip=triggerIdBulkDownload();
+      window.pendingZip=window.downloadZip();
     });
     await page.waitForFunction(()=>!!window.releaseCapture);
     await select(b);
@@ -109,10 +119,19 @@ async function run() {
     console.log('PASS rendering failure and changed selection discard partial content and restore controls');
 
     await page.evaluate(()=>{window.html2canvas=window.realCapture;});
-    await page.click('#btn-single-preview-duplex');
-    await page.waitForSelector('#printable-id-single .visual-id-card-render');
-    await download();
+    if (directory) {
+      await select();
+      await page.check('.directory-select-item[data-id="'+b.id+'"]');
+      await page.click('#btn-bulk-surface-duplex');
+      await page.click('#btn-bulk-download');
+      await page.waitForSelector('#btn-bulk-download:enabled',{timeout:30000});
+    } else {
+      await page.click('#btn-single-preview-duplex');
+      await page.waitForSelector('#printable-id-single .visual-id-card-render');
+      await download();
+    }
     assert.equal(await count(),1);
+    assert.match(await page.evaluate(()=>window.zipName),directory?/^VSA_Bulk_ID_Cards_\d{4}-\d{2}-\d{2}\.zip$/:/^VSA_ID_Cards_Batch\.zip$/);
     const files = await page.evaluate(async()=>{
       const zip=await JSZip.loadAsync(window.archives[0]);
       return Promise.all(Object.values(zip.files).map(async file=>{
@@ -124,8 +143,19 @@ async function run() {
     assert.ok(files.every(f=>f.width>500 && f.height>500));
     await clean();
     await page.waitForFunction(()=>!window.liveArchives.has(window.zipUrl));
+    await page.evaluate(()=>{
+      window.html2canvas=()=>new Promise(resolve=>{window.releaseLastCapture=()=>resolve(document.createElement('canvas'));});
+      window.lastZip=window.downloadZip();
+    });
+    await page.waitForFunction(()=>!!window.releaseLastCapture);
+    await page.click('[data-view=dashboard]');
+    await page.waitForSelector('#view-dashboard');
+    await page.evaluate(async()=>{window.releaseLastCapture(); await window.lastZip;});
+    assert.equal(await count(),1);
+    await clean();
+    console.log('PASS navigation away cancelled an in-progress ZIP');
     assert.deepEqual(errors,[]);
     console.log('PASS real duplex archive contains exactly two decodable PNGs for the selected employee');
   } finally {await browser?.close(); await fixture.stop();}
 }
-run().catch(e=>{console.error(e);process.exitCode=1;});
+run(true).then(()=>run(false)).catch(e=>{console.error(e);process.exitCode=1;});

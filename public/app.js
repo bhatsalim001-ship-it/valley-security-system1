@@ -2655,25 +2655,39 @@ async function readCurrentCardEmployee(id, expectedRevision = null) {
     return employee?.id === id && canGenerateEmployeeCard(employee) ? employee : null;
 }
 
-async function triggerIdBulkDownload() {
-    const button = document.getElementById('btn-id-bulk-download');
-    if (button.disabled || !window.hasClientPerm('cards:generate')) return;
-    const ids = [...VSA_STATE.idSelectedEmployeeIds];
-    const templateId = document.getElementById('id-select-template').value;
+function triggerIdBulkDownload() {
+    return downloadCardZip('checklist');
+}
+
+function triggerBulkDownload() {
+    return downloadCardZip('directory');
+}
+
+async function downloadCardZip(source) {
+    const directory = source === 'directory';
+    const button = document.getElementById(directory ? 'btn-bulk-download' : 'btn-id-bulk-download');
+    const view = button.closest('.app-view');
+    const templateSelect = document.getElementById(directory ? 'bulk-select-template' : 'id-select-template');
+    const getIds = () => directory ? VSA_STATE.selectedEmployeeIds : VSA_STATE.idSelectedEmployeeIds;
+    const getSurface = () => directory ? VSA_STATE.directoryBulkCardSurface || 'front' : getSelectedCardSurface();
+    const getValidity = () => directory ? 3 : document.getElementById('id-validity-years').value;
+    if (view.classList.contains('hidden') || button.disabled || !window.hasClientPerm('cards:generate')) return;
+    const ids = [...getIds()];
+    const templateId = templateSelect.value;
     const template = VSA_STATE.templates.find(t => t.id === templateId) || VSA_STATE.templates[0];
     if (!ids.length || !template || new Set(ids).size !== ids.length) {
         showToast('Check the employee selection and card template before downloading.');
         return;
     }
     const version = selectorVersion;
-    const validity = document.getElementById('id-validity-years').value;
-    const surface = getSelectedCardSurface();
+    const validity = getValidity();
+    const surface = getSurface();
     const issueDate = document.getElementById('id-card-issue-date')?.value || null;
     const checkSelection = () => {
-        const current = VSA_STATE.idSelectedEmployeeIds;
-        if (leavingStaffPage || version !== selectorVersion || !window.hasClientPerm('cards:generate') ||
-            surface !== getSelectedCardSurface() || templateId !== document.getElementById('id-select-template').value ||
-            validity !== document.getElementById('id-validity-years').value ||
+        const current = getIds();
+        if (leavingStaffPage || view.classList.contains('hidden') || version !== selectorVersion || !window.hasClientPerm('cards:generate') ||
+            surface !== getSurface() || templateId !== templateSelect.value ||
+            validity !== getValidity() ||
             issueDate !== (document.getElementById('id-card-issue-date')?.value || null) ||
             ids.length !== current.length || ids.some((id, index) => id !== current[index])) {
             throw new Error('Card selection changed');
@@ -2730,7 +2744,8 @@ async function triggerIdBulkDownload() {
         const url = URL.createObjectURL(content);
         try {
             link.href = url;
-            link.download = 'VSA_ID_Cards_Batch.zip';
+            link.download = directory ? 'VSA_Bulk_ID_Cards_' + new Date().toISOString().slice(0, 10) + '.zip'
+                : 'VSA_ID_Cards_Batch.zip';
             link.click();
         } finally {
             setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -2740,7 +2755,8 @@ async function triggerIdBulkDownload() {
     } finally {
         stage.remove();
         button.disabled = false;
-        _syncSingleCardSurfaceButtons(getSelectedCardSurface());
+        if (directory) setDirectoryBulkCardSurface(getSurface());
+        else _syncSingleCardSurfaceButtons(getSurface());
     }
 }
 
@@ -9711,129 +9727,6 @@ async function triggerBulkPrint() {
     const template = VSA_STATE.templates.find(t => t.id === selectedTemplateId) || VSA_STATE.templates[0];
     return printCheckedCards(VSA_STATE.selectedEmployeeIds, template, VSA_STATE.directoryBulkCardSurface, 3);
 }
-
-async function triggerBulkDownload() {
-    const selectedTemplateId = document.getElementById('bulk-select-template').value;
-    const template = VSA_STATE.templates.find(t => t.id === selectedTemplateId) || VSA_STATE.templates[0];
-
-    if (VSA_STATE.selectedEmployeeIds.length === 0) {
-        alert('Please select at least one employee.');
-        return;
-    }
-
-    const bulkContainer = document.getElementById('printable-id-bulk');
-    if (!bulkContainer) return;
-
-    const bulkBtnEl = document.getElementById('btn-bulk-download');
-    const originalBtnText = bulkBtnEl.innerHTML;
-    bulkBtnEl.disabled = true;
-    bulkBtnEl.innerHTML = '<i data-lucide="loader" class="animate-spin" style="display:inline-block; vertical-align:middle; width:16px;"></i> Generating Photos...';
-    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons({ root: bulkBtnEl });
-
-    if (typeof VSA_LOAD_LIB === 'function') {
-        await Promise.all([VSA_LOAD_LIB('jszip'), VSA_LOAD_LIB('html2canvas')]);
-    }
-
-    bulkContainer.classList.remove('hidden');
-    bulkContainer.style.position = 'absolute';
-    bulkContainer.style.left = '-9999px';
-    bulkContainer.style.top = '0';
-    bulkContainer.style.display = 'block';
-
-    const zip = new JSZip();
-    let renderCount = 0;
-
-    if (typeof ensureSignatureAssetsReady === 'function') {
-        await ensureSignatureAssetsReady();
-    }
-
-    const bulkIssueDateVal = document.getElementById('id-card-issue-date')?.value || null;
-    const bulkSurface = VSA_STATE.directoryBulkCardSurface || 'front';
-
-    for (let i = 0; i < VSA_STATE.selectedEmployeeIds.length; i++) {
-        const empId = VSA_STATE.selectedEmployeeIds[i];
-        const cached = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
-        const emp = (cached && cached._isFullRecord) ? cached : await ensureEmployeeLoaded(empId);
-        if (!emp) continue;
-
-        bulkContainer.innerHTML = generateIdCardHtml(emp, template, emp.cardValidity || 3, bulkIssueDateVal, bulkSurface);
-        renderQrsInContainer(bulkContainer);
-
-        try {
-            if (document.fonts && document.fonts.ready) {
-                await document.fonts.ready;
-            }
-        } catch (e) {
-            console.warn('Font loading wait failed:', e);
-        }
-        await waitForCardImages(bulkContainer);
-        await new Promise(resolve => setTimeout(resolve, 150));
-
-        const visualCards = Array.from(bulkContainer.querySelectorAll('.visual-id-card-render'));
-        const targets = visualCards.length > 0
-            ? visualCards
-            : Array.from(bulkContainer.querySelectorAll('.id-card-portrait, .id-card-horizontal'));
-
-        const cleanEmpName = String(emp.name || emp.id || 'Employee').trim().replace(/\s+/g, '_');
-        for (let idx = 0; idx < targets.length; idx++) {
-            const cardElement = targets[idx];
-            const sideSuffix = (bulkSurface === 'duplex' && targets.length > 1)
-                ? (idx === 0 ? '_Front' : '_Back')
-                : (bulkSurface === 'back' ? '_Back' : '');
-            try {
-                const canvas = await html2canvas(cardElement, {
-                    scale: 4,
-                    useCORS: true,
-                    allowTaint: false,
-                    backgroundColor: '#ffffff',
-                    logging: false,
-                    letterRendering: true
-                });
-
-                const dataUrl = canvas.toDataURL('image/png');
-                if (dataUrl && dataUrl.startsWith('data:image/png;base64,')) {
-                    const base64Data = dataUrl.split(',')[1];
-                    const filename = `VSA_ID_${emp.id}_${cleanEmpName}${sideSuffix}.png`;
-                    zip.file(filename, base64Data, { base64: true });
-                    renderCount++;
-                } else {
-                    console.error('Invalid PNG data URL generated for card.');
-                }
-            } catch (err) {
-                console.error('Card image generation failed.');
-            }
-        }
-    }
-
-    if (renderCount > 0) {
-        try {
-            const content = await zip.generateAsync({type: 'blob'});
-            const link = document.createElement('a');
-            link.href = URL.createObjectURL(content);
-            link.download = `VSA_Bulk_ID_Cards_${new Date().toISOString().substring(0, 10)}.zip`;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-        } catch (err) {
-            console.error("ZIP packaging error:", err);
-            alert("Failed to build ZIP archive. Please retry.");
-        }
-    } else {
-        alert("No ID Cards could be successfully rendered.");
-    }
-
-    bulkContainer.innerHTML = '';
-    bulkContainer.style.position = '';
-    bulkContainer.style.left = '';
-    bulkContainer.style.top = '';
-    bulkContainer.style.display = '';
-    bulkContainer.classList.add('hidden');
-
-    document.getElementById('btn-bulk-download').disabled = false;
-    document.getElementById('btn-bulk-download').innerHTML = originalBtnText;
-    lucide.createIcons();
-}
-
 
 let STUDIO_STATE = {
     activeTemplate: null,
