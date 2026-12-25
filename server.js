@@ -5853,39 +5853,84 @@ app.post('/api/cards/export-pdf', authenticateToken, security.requirePermission(
   }
 });
 
-// 12C. Phase 6 (P6-02) Async Bulk Vector ID Card Job Queue & Print-Ready PDF Artifact Pipeline
-app.post('/api/bulk-jobs', authenticateToken, security.requirePermission('cards:generate'), async (req, res) => {
-  try {
-    if (!isPlainObject(req.body)) {
-      return res.status(400).json({ error: 'Request body must be a JSON object.' });
-    }
-    const body = req.body;
-    let employeeIds = null;
-    if (body.employeeIds !== undefined && body.employeeIds !== null) {
-      const idCheck = validateStringIdArray(body.employeeIds, { min: 1, max: 5000, label: 'employeeIds' });
-      if (!idCheck.valid) {
-        return res.status(400).json({ error: idCheck.error });
-      }
-      employeeIds = idCheck.ids;
-    }
-    if (body.filters !== undefined && body.filters !== null && !isPlainObject(body.filters)) {
-      return res.status(400).json({ error: 'filters must be a JSON object.' });
-    }
-    const filters = body.filters || {};
-    if (body.outputMode !== undefined && body.outputMode !== null && !['cr80-single', 'a4-sheet'].includes(body.outputMode)) {
-      return res.status(400).json({ error: "Invalid outputMode. Expected 'cr80-single' or 'a4-sheet'." });
-    }
-    const outputMode = body.outputMode || 'a4-sheet';
-    const allowedLayouts = ['8up', '9up', '10up', '4up', '1up'];
-    if (body.layoutType !== undefined && body.layoutType !== null && !allowedLayouts.includes(String(body.layoutType).toLowerCase())) {
-      return res.status(400).json({ error: 'Invalid layoutType.' });
-    }
-    const layoutType = body.layoutType ? String(body.layoutType).toLowerCase() : null;
-    if (body.duplexMode !== undefined && body.duplexMode !== null && !['duplex-mirrored', 'front-only', 'back-only'].includes(body.duplexMode)) {
-      return res.status(400).json({ error: "Invalid duplexMode. Expected 'duplex-mirrored', 'front-only', or 'back-only'." });
-    }
-    const duplexMode = body.duplexMode || 'front-only';
+function publicBatchJob(job) {
+  const result = { ...job };
+  delete result.artifactPath;
+  return result;
+}
 
+function validateCardBatch(req, res, next) {
+  if (!isPlainObject(req.body)) {
+    return res.status(400).json({ error: 'Request body must be a JSON object.' });
+  }
+  const body = req.body;
+  let employeeIds = null;
+  if (body.employeeIds !== undefined) {
+    const idCheck = validateStringIdArray(body.employeeIds, { min: 1, max: 5000, label: 'employeeIds' });
+    if (!idCheck.valid) {
+      return res.status(400).json({ error: idCheck.error });
+    }
+    employeeIds = idCheck.ids;
+  }
+  if (body.filters !== undefined && body.filters !== null && !isPlainObject(body.filters)) {
+    return res.status(400).json({ error: 'filters must be a JSON object.' });
+  }
+  const filters = body.filters || {};
+  const fields = ['department', 'designation', 'location', 'state', 'district', 'status', 'search',
+    'deploymentProjectId', 'projectId', 'project', 'cardStatus', 'dateFrom', 'dateTo',
+    'archived', 'duplicateFlag', 'docComplete', 'renewedOnly', 'excludePending'];
+  for (const [key, value] of Object.entries(filters)) {
+    const flag = key === 'renewedOnly' || key === 'excludePending';
+    if (!fields.includes(key) || (flag ? typeof value !== 'boolean' : typeof value !== 'string' || value.length > 512)) {
+      return res.status(400).json({ error: 'Invalid batch filter.' });
+    }
+  }
+  const choices = {
+    cardStatus: ['', 'all', 'valid', 'expired', 'expiring'], archived: ['true','false'],
+    duplicateFlag: ['true','false'], docComplete: ['complete','incomplete']
+  };
+  for (const [key, allowed] of Object.entries(choices)) {
+    if (Object.hasOwn(filters, key) && !allowed.includes(filters[key].trim().toLowerCase())) {
+      return res.status(400).json({ error: 'Invalid batch filter value.' });
+    }
+    if (Object.hasOwn(filters, key)) filters[key] = filters[key].trim().toLowerCase();
+  }
+  if (!employeeIds && !Object.values(filters).some(v => v === true || (typeof v === 'string' && v.trim()))) {
+    return res.status(400).json({ error: 'Choose employees or provide an explicit batch filter.' });
+  }
+  if (body.allowInactive !== undefined && body.allowInactive !== false) {
+    return res.status(400).json({ error: 'Only active employees can receive cards.' });
+  }
+  for (const key of ['includeBleed', 'cropMarks', 'crosshairs', 'requirePhoto']) {
+    if (body[key] !== undefined && typeof body[key] !== 'boolean') {
+      return res.status(400).json({ error: 'Invalid batch option.' });
+    }
+  }
+  if (body.orientation != null && !['horizontal','vertical'].includes(body.orientation)) {
+    return res.status(400).json({ error: 'Invalid A4 or CR80 orientation.' });
+  }
+  if (body.outputMode !== undefined && body.outputMode !== null && !['cr80-single', 'a4-sheet'].includes(body.outputMode)) {
+    return res.status(400).json({ error: "Invalid outputMode. Expected 'cr80-single' or 'a4-sheet'." });
+  }
+  const outputMode = body.outputMode || 'a4-sheet';
+  const allowedLayouts = ['8up', '9up', '10up', '4up', '1up'];
+  if (body.layoutType !== undefined && body.layoutType !== null && (typeof body.layoutType !== 'string' || !allowedLayouts.includes(body.layoutType.toLowerCase()))) {
+    return res.status(400).json({ error: 'Invalid A4 layoutType.' });
+  }
+  const layoutType = body.layoutType ? String(body.layoutType).toLowerCase() : null;
+  if (body.duplexMode !== undefined && body.duplexMode !== null && !['duplex-mirrored', 'front-only', 'back-only'].includes(body.duplexMode)) {
+    return res.status(400).json({ error: "Invalid duplexMode. Expected 'duplex-mirrored', 'front-only', or 'back-only'." });
+  }
+  const duplexMode = body.duplexMode || 'front-only';
+  req.cardBatch = { employeeIds, filters, outputMode, layoutType, duplexMode };
+  next();
+}
+
+// 12C. Phase 6 (P6-02) Async Bulk Vector ID Card Job Queue & Print-Ready PDF Artifact Pipeline
+app.post('/api/bulk-jobs', authenticateToken, security.requirePermission('cards:generate'), validateCardBatch, async (req, res) => {
+  try {
+    const body = req.body;
+    const { employeeIds, filters, outputMode, layoutType, duplexMode } = req.cardBatch;
     const ctx = { usePostgres, pool, readLocalDb, writeLocalDb };
     const baseUrl = cardOrigin(req);
 
@@ -5904,7 +5949,6 @@ app.post('/api/bulk-jobs', authenticateToken, security.requirePermission('cards:
       crosshairs: body.crosshairs !== false,
       orientation: body.orientation || null,
       requirePhoto: Boolean(body.requirePhoto),
-      allowInactive: Boolean(body.allowInactive),
       baseUrl,
       actorEmail: req.user?.email || 'system',
       actorRole: req.user?.canonicalRole || 'ADMIN',
@@ -5936,7 +5980,7 @@ app.post('/api/bulk-jobs', authenticateToken, security.requirePermission('cards:
       req
     });
 
-    return res.status(202).json({ success: true, job });
+    return res.status(202).json({ success: true, job: publicBatchJob(job) });
   } catch (err) {
     console.error('Error queueing bulk PDF job:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to queue bulk ID card PDF job.' });
@@ -5951,7 +5995,7 @@ app.get('/api/bulk-jobs', authenticateToken, security.requirePermission(['cards:
       const targetStatus = String(req.query.status).trim().toUpperCase();
       jobs = jobs.filter((j) => String(j.status || '').toUpperCase() === targetStatus);
     }
-    return res.json({ jobs });
+    return res.json({ jobs: jobs.map(publicBatchJob) });
   } catch (err) {
     console.error('Error listing bulk jobs:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to list bulk jobs.' });
@@ -5963,7 +6007,7 @@ app.get('/api/bulk-jobs/:jobId', authenticateToken, security.requirePermission([
     const ctx = { usePostgres, pool, readLocalDb, writeLocalDb };
     const job = await bulkJobs.getBulkJob(ctx, req.params.jobId);
     if (!job) return res.status(404).json({ error: 'Bulk job not found.' });
-    return res.json({ job });
+    return res.json({ job: publicBatchJob(job) });
   } catch (err) {
     console.error('Error fetching bulk job:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to fetch bulk job.' });
@@ -5984,55 +6028,46 @@ app.get('/api/bulk-jobs/:jobId/download', authenticateToken, security.requirePer
     if (!resolvedArtifact.startsWith(artifactsRoot + path.sep) && resolvedArtifact !== artifactsRoot) {
       return res.status(403).json({ error: 'Invalid artifact storage path.' });
     }
-    if (!fs.existsSync(resolvedArtifact)) {
-      return res.status(404).json({ error: 'Bulk PDF artifact file missing from storage.' });
+    const file = await bulkJobs.openVerifiedArtifact(artifactsRoot, resolvedArtifact, job);
+    if (!file) return res.status(409).json({ error: 'Stored PDF does not match the job. Regenerate the batch.' });
+    try {
+      await security.recordAuditLog(ctx, {
+        actorEmail: req.user?.email || 'system',
+        actorRole: req.user?.canonicalRole || 'ADMIN',
+        action: 'BULK_CARD_PDF_DOWNLOADED',
+        targetType: 'bulk_operation',
+        targetId: job.id,
+        details: `Downloaded bulk PDF artifact '${job.artifactFilename || path.basename(resolvedArtifact)}'.`,
+        req
+      });
+
+      const downloadName = String(job.artifactFilename || `${job.id}.pdf`).replace(/[^a-zA-Z0-9._-]/g, '_');
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+      res.setHeader('X-VSA-Job-Id', String(job.id));
+      if (job.artifactSha256) res.setHeader('X-VSA-Sha256', String(job.artifactSha256));
+      res.setHeader('X-VSA-Output-Mode', String(job.outputMode || 'a4-sheet'));
+      await require('node:stream/promises').pipeline(file.createReadStream({ start: 0, autoClose: false }), res);
+    } finally {
+      await file.close();
     }
-
-    await security.recordAuditLog(ctx, {
-      actorEmail: req.user?.email || 'system',
-      actorRole: req.user?.canonicalRole || 'ADMIN',
-      action: 'BULK_CARD_PDF_DOWNLOADED',
-      targetType: 'bulk_operation',
-      targetId: job.id,
-      details: `Downloaded bulk PDF artifact '${job.artifactFilename || path.basename(resolvedArtifact)}'.`,
-      req
-    });
-
-    const downloadName = String(job.artifactFilename || `${job.id}.pdf`).replace(/[^a-zA-Z0-9._-]/g, '_');
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
-    res.setHeader('X-VSA-Job-Id', String(job.id));
-    if (job.artifactSha256) res.setHeader('X-VSA-Sha256', String(job.artifactSha256));
-    res.setHeader('X-VSA-Output-Mode', String(job.outputMode || 'a4-sheet'));
-    return fs.createReadStream(resolvedArtifact).pipe(res);
   } catch (err) {
+    if (res.headersSent || res.destroyed) return;
+    if (err.code === 'ENOENT') return res.status(404).json({ error: 'Bulk PDF artifact file missing from storage.' });
     console.error('Error downloading bulk job artifact:', diagnostic(err));
     return res.status(500).json({ error: 'Failed to download bulk job PDF.' });
   }
 });
 
 // 12D. Synchronous Print-Ready Multi-Up A4 / CR80 Batch Vector PDF Export (small/medium batches <= 80 cards)
-app.post('/api/cards/export-sheet-pdf', authenticateToken, security.requirePermission('cards:print'), async (req, res) => {
+app.post('/api/cards/export-sheet-pdf', authenticateToken, security.requirePermission('cards:print'), validateCardBatch, async (req, res) => {
   try {
-    if (!isPlainObject(req.body)) {
-      return res.status(400).json({ error: 'Request body must be a JSON object.' });
-    }
     const body = req.body;
-    let employeeIds = null;
-    if (body.employeeIds !== undefined && body.employeeIds !== null) {
-      const idCheck = validateStringIdArray(body.employeeIds, { min: 1, max: 5000, label: 'employeeIds' });
-      if (!idCheck.valid) {
-        return res.status(400).json({ error: idCheck.error });
-      }
-      employeeIds = idCheck.ids;
-    }
-    if (body.filters !== undefined && body.filters !== null && !isPlainObject(body.filters)) {
-      return res.status(400).json({ error: 'filters must be a JSON object.' });
-    }
+    const { employeeIds, filters, outputMode, layoutType, duplexMode } = req.cardBatch;
     const ctx = { usePostgres, pool, readLocalDb, writeLocalDb };
     const candidates = await bulkJobs.resolveBatchEmployees(ctx, {
       employeeIds,
-      filters: body.filters || {}
+      filters
     }, readPhotosDb);
 
     if (candidates.length === 0) {
@@ -6043,11 +6078,10 @@ app.post('/api/cards/export-sheet-pdf', authenticateToken, security.requirePermi
     }
 
     const requirePhoto = Boolean(body.requirePhoto);
-    const allowInactive = Boolean(body.allowInactive);
     const validEmployees = [];
     let failedCount = 0;
     for (const emp of candidates) {
-      const v = !emp._missingFromDb && pdfGenerator.validateEmployeeForBatchPdf(emp, { requirePhoto, allowInactive });
+      const v = !emp._missingFromDb && pdfGenerator.validateEmployeeForBatchPdf(emp, { requirePhoto });
       if (v && v.valid) validEmployees.push(emp);
       else failedCount++;
     }
@@ -6069,9 +6103,9 @@ app.post('/api/cards/export-sheet-pdf', authenticateToken, security.requirePermi
     const result = await pdfGenerator.generateBulkCardsPdf({
       employees: validEmployees,
       template: tpl,
-      outputMode: body.outputMode === 'cr80-single' ? 'cr80-single' : 'a4-sheet',
-      layoutType: body.layoutType || null,
-      duplexMode: ['duplex-mirrored', 'front-only', 'back-only'].includes(body.duplexMode) ? body.duplexMode : 'front-only',
+      outputMode,
+      layoutType,
+      duplexMode,
       validityYears: body.validityYears || null,
       issueDate: body.issueDate || null,
       baseUrl,

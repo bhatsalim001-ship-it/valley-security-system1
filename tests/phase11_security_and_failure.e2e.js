@@ -1,3 +1,4 @@
+const assert = require('node:assert/strict');
 /**
  * Phase 11 / Spec 4: Failure Scenarios, Security Abuse, Concurrency,
  * Retry Idempotency & Large-Dataset Pagination Suite (§15.3).
@@ -363,7 +364,8 @@ async function run({ check }) {
     // 15. Storage interruption: missing private doc binary & missing bulk artifact fail cleanly with 404 JSON
     const privateDocFiles = fs.readdirSync(server.docsDir);
     privateDocFiles.forEach((f) => fs.rmSync(path.join(server.docsDir, f), { recursive: true, force: true }));
-    fs.rmSync(partialJob.artifactPath, { force: true });
+    assert.equal(Object.hasOwn(partialJob, 'artifactPath'), false);
+    fs.rmSync(path.join(server.bulkDir, path.basename(partialJob.artifactFilename)), { force: true });
     const [missingDocFile, missingBulkDl] = await Promise.all([
       fetch(`${server.baseUrl}/api/documents/${encodeURIComponent(docUid)}/file`, { headers: { Cookie: hrAuth.cookie } }),
       fetch(`${server.baseUrl}/api/bulk-jobs/${encodeURIComponent(partialJob.id)}/download`, { headers: { Cookie: adminAuth.cookie } })

@@ -158,6 +158,14 @@ async function run() {
         await checkStopped(await batch());
         console.log('PASS current duplex ZIP pixels and filenames, changed selection, missing library, stale eligibility and cleanup');
 
+        await page.route('**/api/bulk-jobs/*',route=>route.fulfill({status:503,json:{error:'Fixture'}}));
+        const interrupted=await page.evaluate(()=>startUiceBatchExport({target:'selected',format:'server-a4-pdf'}));
+        assert.equal(interrupted.success,false);
+        assert.match(interrupted.error,/Bulk Jobs/);
+        assert.equal(await page.isDisabled('#btn-start-uice-batch'),false);
+        assert.equal((await files()).length,4);
+        console.log('PASS failed status request releases controls without downloading or queueing twice');
+
       }
       assert.deepEqual(errors,[]);
       await page.close();

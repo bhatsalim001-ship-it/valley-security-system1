@@ -28,6 +28,27 @@ function resolveArtifactsDir() {
   return path.join(__dirname, '..', 'storage', 'bulk_artifacts');
 }
 
+// Verify the stored bytes before sending any headers. Read twice from the same
+// open file so a replaced path cannot change which PDF is downloaded.
+async function openVerifiedArtifact(root, filename, job) {
+  if (path.dirname(filename) !== root || path.basename(filename) !== job.artifactFilename) return null;
+  const file = await fs.promises.open(filename, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  let verified = false;
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || !stat.size || (job.artifactSizeBytes != null && stat.size !== job.artifactSizeBytes)) return null;
+    if (job.artifactSha256) {
+      const hash = crypto.createHash('sha256');
+      for await (const chunk of file.createReadStream({ autoClose: false })) hash.update(chunk);
+      if (hash.digest('hex') !== job.artifactSha256) return null;
+    }
+    verified = true;
+    return file;
+  } finally {
+    if (!verified) await file.close();
+  }
+}
+
 function generateJobId() {
   const ts = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14);
   return `JOB-${ts}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
@@ -100,12 +121,16 @@ async function resolveBatchEmployees(ctx, { employeeIds = null, filters = {} } =
     ? employeeIds.map((x) => String(x || '').trim()).filter(Boolean)
     : null;
 
+  function storedEmployee(row) {
+    const data = typeof row.data === 'string' ? JSON.parse(row.data) : row.data;
+    return data?.id === row.id ? { ...data } : { id: row.id, _missingFromDb: true };
+  }
   let employees = [];
   if (usePostgres && pool) {
     let rows = [];
     if (idsList) {
       const empRes = await pool.query('SELECT id, data FROM employees WHERE id = ANY($1::text[])', [idsList]);
-      const byId = new Map(empRes.rows.map((r) => [r.id, typeof r.data === 'string' ? JSON.parse(r.data) : { ...(r.data || {}), id: r.id }]));
+      const byId = new Map(empRes.rows.map((r) => [r.id, storedEmployee(r)]));
       rows = idsList.map((id) => byId.get(id) || { id, _missingFromDb: true });
     } else {
       let renewedSet = null;
@@ -119,7 +144,7 @@ async function resolveBatchEmployees(ctx, { employeeIds = null, filters = {} } =
       }
       const empRes = await pool.query('SELECT id, data FROM employees ORDER BY id ASC');
       rows = empRes.rows
-        .map((r) => (typeof r.data === 'string' ? JSON.parse(r.data) : { ...(r.data || {}), id: r.id }))
+        .map(storedEmployee)
         .filter((emp) => matchesExtendedBatchFilter(emp, normalizedFilters, { renewedSet }));
     }
 
@@ -158,6 +183,19 @@ async function resolveBatchEmployees(ctx, { employeeIds = null, filters = {} } =
     });
   }
 
+  // Explicit IDs preserve order. Recheck any scope supplied by the caller
+  // against current rows, so a transfer never silently exports the wrong roster.
+  if (idsList && Object.keys(normalizedFilters).length) {
+    const renewedSet = new Set();
+    if (normalizedFilters.renewedOnly) {
+      const renewals = usePostgres
+        ? (await pool.query('SELECT DISTINCT employee_id FROM card_renewals WHERE employee_id = ANY($1::text[])', [idsList])).rows
+        : readLocalDb().cardRenewals || [];
+      for (const row of renewals) renewedSet.add(row.employee_id || row.employeeId);
+    }
+    return employees.map(emp => emp._missingFromDb || matchesExtendedBatchFilter(emp, normalizedFilters, { renewedSet })
+      ? emp : { id:emp.id, _missingFromDb:true, _outsideScope:true });
+  }
   return employees;
 }
 
@@ -313,7 +351,6 @@ async function enqueueBulkCardJob(ctx, {
   crosshairs = true,
   orientation = null,
   requirePhoto = false,
-  allowInactive = false,
   baseUrl = 'https://valley-security-system1.onrender.com',
   actorEmail = 'admin',
   actorRole = 'ADMIN',
@@ -334,7 +371,7 @@ async function enqueueBulkCardJob(ctx, {
     templateId,
     templateVersionId,
     outputMode: mode,
-    options: { layoutType, duplexMode, includeBleed, cropMarks, crosshairs, requirePhoto, allowInactive, filters },
+    options: { layoutType, duplexMode, includeBleed, cropMarks, crosshairs, requirePhoto, filters },
     totalItems: initialCount
   });
 
@@ -352,10 +389,10 @@ async function enqueueBulkCardJob(ctx, {
       for (let i = 0; i < candidates.length; i++) {
         const emp = candidates[i];
         if (emp._missingFromDb) {
-          failures.push({ employeeId: emp.id || `ROW-${i + 1}`, name: '', reasons: ['NOT_FOUND'] });
+          failures.push({ employeeId: emp.id || `ROW-${i + 1}`, name: '', reasons: [emp._outsideScope ? 'ROSTER_CHANGED' : 'NOT_FOUND'] });
           continue;
         }
-        const v = pdfGenerator.validateEmployeeForBatchPdf(emp, { requirePhoto, allowInactive });
+        const v = pdfGenerator.validateEmployeeForBatchPdf(emp, { requirePhoto });
         if (!v.valid) {
           failures.push({ employeeId: emp.id || `ROW-${i + 1}`, name: emp.name || '', reasons: v.reasons });
         } else {
@@ -447,7 +484,7 @@ async function enqueueBulkCardJob(ctx, {
       }
     } catch (err) {
       console.error(`Bulk job ${jobId} failed:`, diagnostic(err));
-      if (artifactPath) {
+      if (artifactPath && err.code !== 'EEXIST') {
         try {
           if (fs.existsSync(artifactPath)) fs.rmSync(artifactPath, { force: true });
         } catch (_) {}
@@ -467,6 +504,7 @@ async function enqueueBulkCardJob(ctx, {
 
 module.exports = {
   drainJobs,
+  openVerifiedArtifact,
   resolveArtifactsDir,
   formatJobRecord,
   resolveBatchEmployees,

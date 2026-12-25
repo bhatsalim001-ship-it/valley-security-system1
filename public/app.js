@@ -18053,6 +18053,7 @@ async function handleUiceBatchSubmit(e) {
  */
 async function startUiceBatchExport(options = {}) {
     if (!window.hasClientPerm('cards:generate')) return {success:false, error:'Card export unavailable'};
+    if (document.getElementById('btn-start-uice-batch')?.disabled) return {success:false, error:'A batch is already running'};
     const { target = 'project', format = 'zip-300dpi', side = 'front' } = options;
     const normalizedSide = (side === 'back' || side === 'duplex' || side === 'front') ? side : 'front';
     const resolvedDuplexMode = normalizedSide === 'duplex'
@@ -18087,7 +18088,7 @@ async function startUiceBatchExport(options = {}) {
             layoutType: activeOrient === 'vertical' ? '9up' : '8up',
             orientation: activeOrient,
             duplexMode: resolvedDuplexMode,
-            filters: typeof getIdCardUiFilterPayload === 'function' ? getIdCardUiFilterPayload() : {}
+            filters: batchFilters(target)
         });
     }
 
@@ -18096,7 +18097,6 @@ async function startUiceBatchExport(options = {}) {
     const progressPercent = document.getElementById('uice-batch-progress-percent');
     const progressEmp = document.getElementById('uice-batch-current-emp');
     const startBtn = document.getElementById('btn-start-uice-batch');
-    if (startBtn?.disabled) return {success:false, error:'A batch is already running'};
     const progress = (pct, message) => {
         if (progressBar) progressBar.style.width = pct + '%';
         if (progressPercent) progressPercent.textContent = pct + '%';
@@ -18441,6 +18441,12 @@ function resolveBatchTargetGuards(targetKey = 'project', freshRows = null) {
     return (Array.isArray(active) ? active : allEmps).filter(belongs);
 }
 
+function batchFilters(target) {
+    if (target === 'filtered') return getIdCardUiFilterPayload();
+    if (target === 'project') return { deploymentProjectId: VSA_STATE.activeDeploymentProjectId };
+    return {};
+}
+
 function renderBulkJobPartialFailures(failures = [], containerId = 'uice-batch-issues-list') {
     if (typeof document === 'undefined') return;
     const el = document.getElementById(containerId);
@@ -18469,6 +18475,9 @@ async function startServerBulkPdfJob({
     const currentEmpEl = document.getElementById('uice-batch-current-emp');
     const startBtn = document.getElementById('btn-start-uice-batch');
 
+    if (startBtn?.disabled || !candidates.length || candidates.some(emp => !emp?.id)) {
+        return {success:false, error:'Select a complete batch before exporting.'};
+    }
     if (progressContainer) progressContainer.classList.remove('hidden');
     if (progressBar) progressBar.style.width = '5%';
     if (progressPercent) progressPercent.textContent = '5%';
@@ -18476,11 +18485,11 @@ async function startServerBulkPdfJob({
     if (startBtn) startBtn.disabled = true;
 
     const tplId = document.getElementById('id-select-template')?.value || (VSA_STATE.templates || []).find(t => t.isDefault)?.id || UICE_STATE?.template?.id || 'tpl-default';
-    const employeeIds = Array.isArray(candidates) && candidates.length > 0 ? candidates.map((c) => c.id).filter(Boolean) : null;
+    const employeeIds = candidates.map(c => c.id);
 
     try {
         const res = await fetch('/api/bulk-jobs', {
-            method: 'POST',
+            method: 'POST', signal: AbortSignal.timeout(30000),
             headers: {
                 'Content-Type': 'application/json',
                 ...({})
@@ -18498,19 +18507,22 @@ async function startServerBulkPdfJob({
             })
         });
         const data = await res.json();
-        if (!res.ok || !data.job) {
+        if (!res.ok || !data.job?.id) {
             throw new Error(data.error || `Server error (${res.status})`);
         }
 
         const jobId = data.job.id;
         if (currentEmpEl) currentEmpEl.textContent = `Job ${jobId} queued. Rendering vector PDF on server...`;
 
-        const pollJob = async () => {
+        const deadline = Date.now() + 10 * 60 * 1000;
+        while (Date.now() < deadline && !leavingStaffPage) {
             const pRes = await fetch(`/api/bulk-jobs/${encodeURIComponent(jobId)}`, {
-                headers: {}
+                cache: 'no-store', signal: AbortSignal.timeout(15000)
             });
-            const pData = await pRes.json();
-            const job = pData.job || {};
+            const { job } = await pRes.json();
+            if (!pRes.ok || job?.id !== jobId || !['QUEUED','RUNNING','COMPLETED','COMPLETED_WITH_ERRORS','FAILED'].includes(job.status)) {
+                throw new Error('Unable to confirm the PDF. Check Bulk Jobs before retrying.');
+            }
             const pct = Number(job.progressPercent || 0);
             if (progressBar) progressBar.style.width = `${pct}%`;
             if (progressPercent) progressPercent.textContent = `${pct}%`;
@@ -18522,10 +18534,10 @@ async function startServerBulkPdfJob({
                 if (progressBar) progressBar.style.width = '100%';
                 if (progressPercent) progressPercent.textContent = '100%';
                 renderBulkJobPartialFailures(job.failures || []);
-                if (startBtn) startBtn.disabled = false;
-                if (job.downloadable && job.downloadUrl && typeof window !== 'undefined') {
-                    await downloadBulkJobPdf(job.id, job.artifactFilename);
+                if (!job.downloadable || !job.downloadUrl || !job.succeededItems) {
+                    throw new Error('PDF unavailable. Check Bulk Jobs before retrying.');
                 }
+                await downloadBulkJobPdf(job.id, job.artifactFilename);
                 if (typeof showToast === 'function') {
                     showToast(
                         job.failedItems > 0
@@ -18537,33 +18549,36 @@ async function startServerBulkPdfJob({
                 return job;
             }
             if (job.status === 'FAILED') {
-                renderBulkJobPartialFailures(job.failures || []);
-                if (startBtn) startBtn.disabled = false;
+                if (job.failures?.length) renderBulkJobPartialFailures(job.failures);
+                else document.getElementById('uice-batch-issues-list').textContent = 'No PDF generated. Check Bulk Jobs for details.';
                 if (typeof showToast === 'function') showToast(job.errorMessage || 'Bulk PDF job failed.', 'error');
                 return job;
             }
             await new Promise((r) => setTimeout(r, 350));
-            return pollJob();
-        };
-
-        return await pollJob();
+        }
+        throw new Error('PDF status unconfirmed. Check Bulk Jobs before retrying.');
     } catch (err) {
+        const message = err.name === 'TimeoutError' ? 'Request timed out. Check Bulk Jobs before retrying.' : err.message;
+        if (currentEmpEl) currentEmpEl.textContent = message;
+        if (!leavingStaffPage) showToast(message, 'error');
+        return { success: false, error: message };
+    } finally {
         if (startBtn) startBtn.disabled = false;
-        if (currentEmpEl) currentEmpEl.textContent = `Error: ${err.message}`;
-        if (typeof showToast === 'function') showToast(err.message || 'Failed to queue bulk PDF job.', 'error');
-        return { success: false, error: err.message };
     }
 }
 
 async function downloadBulkJobPdf(jobId, filename) {
     const res = await fetch(`/api/bulk-jobs/${encodeURIComponent(jobId)}/download`, {
-        headers: {}
+        signal: AbortSignal.timeout(120000)
     });
     if (!res.ok) {
         const e = await res.json().catch(() => ({}));
         throw new Error(e.error || 'Failed to download bulk PDF');
     }
     const blob = await res.blob();
+    if (!blob.size || !blob.type.startsWith('application/pdf') || leavingStaffPage || !window.hasClientPerm('cards:print')) {
+        throw new Error('PDF unavailable. Check permissions and retry.');
+    }
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -18598,38 +18613,50 @@ async function exportUiceSheetVectorPdf() {
     }
 
     const tplId = document.getElementById('id-select-template')?.value || (VSA_STATE.templates || []).find(t => t.isDefault)?.id || UICE_STATE?.template?.id || 'tpl-default';
-    const res = await fetch('/api/cards/export-sheet-pdf', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            ...({})
-        },
-        body: JSON.stringify({
-            employeeIds: candidates.map((c) => c.id),
-            templateId: tplId,
-            outputMode: 'a4-sheet',
-            layoutType,
-            orientation: layoutType === '9up' ? 'vertical' : 'horizontal',
-            duplexMode,
-            cropMarks,
-            crosshairs
-        })
-    });
-    if (!res.ok) {
-        const e = await res.json().catch(() => ({}));
-        if (typeof showToast === 'function') showToast(e.error || 'Sheet PDF export failed.', 'error');
-        return;
+    try {
+        const res = await fetch('/api/cards/export-sheet-pdf', {
+            signal: AbortSignal.timeout(120000),
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...({})
+            },
+            body: JSON.stringify({
+                employeeIds: candidates.map((c) => c.id),
+                filters: batchFilters(source),
+                templateId: tplId,
+                outputMode: 'a4-sheet',
+                layoutType,
+                orientation: layoutType === '9up' ? 'vertical' : 'horizontal',
+                duplexMode,
+                cropMarks,
+                crosshairs
+            })
+        });
+        if (!res.ok) {
+            const e = await res.json().catch(() => ({}));
+            if (typeof showToast === 'function') showToast(e.error || 'Sheet PDF export failed.', 'error');
+            return;
+        }
+        const blob = await res.blob();
+        if (!blob.size || !blob.type.startsWith('application/pdf') || leavingStaffPage || !window.hasClientPerm('cards:print')) {
+            throw new Error('PDF unavailable. Check permissions and retry.');
+        }
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        const succeeded = Number(res.headers.get('X-VSA-Succeeded-Count'));
+        const failed = Number(res.headers.get('X-VSA-Failed-Count'));
+        a.download = `VSA_Print_Sheet_${layoutType}_${succeeded}_Cards.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        showToast(failed ? 'PDF contains ' + succeeded + ' cards. ' + failed + ' records were skipped.'
+            : 'Downloaded ' + succeeded + ' cards.', failed ? 'warning' : 'success');
+    } catch {
+        showToast('Sheet PDF unavailable. Review the selection and retry.', 'error');
     }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `VSA_Print_Sheet_${layoutType}_${candidates.length}_Cards.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
-    if (typeof showToast === 'function') showToast(`Downloaded ${layoutType} Vector A4 Print Sheet PDF.`, 'success');
 }
 
 function triggerIdBulkVectorPdfModal() {

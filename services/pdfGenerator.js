@@ -8,7 +8,6 @@ const path = require('path');
 const crypto = require('crypto');
 const PDFDocument = require('pdfkit');
 const templatesLib = require('../lib/templates');
-const employeesLib = require('../lib/employees');
 const { BoundedLruCache } = require('../lib/cache');
 const cardPdfRenderer = require('./cardPdfRenderer');
 
@@ -16,7 +15,7 @@ const A4_WIDTH_PT = templatesLib.mmToPt(210);   // 595.2756 pt
 const A4_HEIGHT_PT = templatesLib.mmToPt(297);  // 841.8898 pt
 const YIELD_INTERVAL = 15;
 
-function validateEmployeeForBatchPdf(emp, { requirePhoto = false, allowInactive = false } = {}) {
+function validateEmployeeForBatchPdf(emp, { requirePhoto = false } = {}) {
   const reasons = [];
   if (!emp || typeof emp !== 'object') {
     return { valid: false, reasons: ['INVALID_RECORD'] };
@@ -29,12 +28,8 @@ function validateEmployeeForBatchPdf(emp, { requirePhoto = false, allowInactive 
   if (!name || name.length < 2) {
     reasons.push('MISSING_NAME');
   }
-  if (!allowInactive) {
-    const norm = employeesLib.normalizeEmployeeStatus(emp.status || 'Active');
-    const canonical = norm.valid ? norm.canonicalStatus : 'ACTIVE';
-    if (emp.isArchived || ['TERMINATED', 'REJECTED', 'INACTIVE', 'SUSPENDED'].includes(canonical)) {
-      reasons.push(`INACTIVE_STATUS:${emp.status || canonical}`);
-    }
+  if (emp.status !== 'Active' || emp.isArchived || (emp.canonicalStatus && emp.canonicalStatus !== 'ACTIVE')) {
+    reasons.push('INACTIVE_STATUS:' + (emp.status || 'UNKNOWN'));
   }
   if (requirePhoto) {
     const hasPhoto = Boolean(emp.photoDataUri || emp.documents?.photo || emp.photo);
@@ -182,7 +177,7 @@ async function generateBulkCardsPdf({
   let fileStream = null;
   if (outputPath) {
     fs.mkdirSync(path.dirname(outputPath), { recursive: true });
-    fileStream = fs.createWriteStream(outputPath);
+    fileStream = fs.createWriteStream(outputPath, { flags: 'wx', mode: 0o600 });
   }
 
   const donePromise = new Promise((resolve, reject) => {
@@ -201,6 +196,9 @@ async function generateBulkCardsPdf({
     }
   });
 
+  // Opening or writing a volume can fail while the renderer is awaiting an image.
+  // Observe the rejection immediately and propagate it when the PDF stream settles.
+  donePromise.catch(() => {});
   const assetCache = new BoundedLruCache({ maxEntries: 64, maxBytes: 16 * 1024 * 1024 });
   let pageCount = 0;
 

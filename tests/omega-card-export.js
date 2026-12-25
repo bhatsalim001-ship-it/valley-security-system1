@@ -61,6 +61,46 @@ async function run() {
       assert.doesNotMatch(output.text,/old\s+example/i);
     } finally {await parser.destroy();}
     console.log('PASS persisted name and ID take precedence over a cached copy');
+
+    const validate = require('../services/pdfGenerator').validateEmployeeForBatchPdf;
+    for (const stale of [{status:undefined},{status:'Unknown'},{canonicalStatus:'SUSPENDED'},{isArchived:true}]) {
+      assert.equal(validate({...active,...stale}).valid,false);
+    }
+    const other = await create('Transfer Example');
+    assert.equal((await request('employees/'+other.id,{department:'South'},'PUT')).status,200);
+    const batch = {employeeIds:[active.id,pending.id,suspended.id,archived.id,gone.id,other.id],filters:{department:'North'}};
+    for (const path of ['cards/export-sheet-pdf','bulk-jobs']) {
+      assert.equal((await request(path,batch,'POST',hr)).status,403);
+      for (const bad of [{}, {employeeIds:null}, {filters:{deparment:'North'}}, {...batch,allowInactive:true},
+        {...batch,allowInactive:'false'}, {...batch,duplexMode:'invalid'}]) {
+        assert.equal((await request(path,bad)).status,400);
+      }
+    }
+    const sheet = await request('cards/export-sheet-pdf',batch);
+    assert.equal(sheet.status,200);
+    assert.equal(sheet.headers.get('x-vsa-succeeded-count'),'1');
+    assert.equal(sheet.headers.get('x-vsa-failed-count'),'5');
+    await sheet.arrayBuffer();
+    const queued = await request('bulk-jobs',batch);
+    assert.equal(queued.status,202);
+    let {job} = await queued.json();
+    for (let i=0;i<100 && ['QUEUED','RUNNING'].includes(job.status);i++) {
+      await new Promise(resolve=>setTimeout(resolve,100));
+      job = (await (await request('bulk-jobs/'+job.id,undefined,'GET')).json()).job;
+    }
+    assert.equal(job.status,'COMPLETED_WITH_ERRORS');
+    assert.equal(job.succeededItems,1);
+    assert.equal(job.failedItems,5);
+    assert.equal(job.failures.find(f=>f.employeeId===other.id).reasons[0],'ROSTER_CHANGED');
+    assert.equal(Object.hasOwn(job,'artifactPath'),false);
+    const download=()=>fetch(baseUrl+job.downloadUrl,{headers:admin.headers});
+    const bytes=Buffer.from(await (await download()).arrayBuffer());
+    assert.equal(require('node:crypto').createHash('sha256').update(bytes).digest('hex'),job.artifactSha256);
+    bytes[0]^=1;
+    const file=require('node:path').join(fixture.bulkDir,require('node:path').basename(job.artifactFilename));
+    require('node:fs').writeFileSync(file,bytes);
+    assert.equal((await download()).status,409);
+    console.log('PASS active-only synchronous and async batch, moved rows, partial counts, private paths and damaged file refusal');
   } finally {if (pg) await pg.end(); await fixture.stop();}
 }
 run().catch(err=>{console.error(err); process.exitCode=1;});
