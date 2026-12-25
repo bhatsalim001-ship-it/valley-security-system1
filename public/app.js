@@ -2645,121 +2645,103 @@ async function triggerIdBulkPrint() {
         document.getElementById('id-validity-years').value || 3);
 }
 
-async function triggerIdBulkDownload() {
-    if (VSA_STATE.idSelectedEmployeeIds.length === 0) {
-        alert('Please select at least one employee from the checklist.');
-        return;
-    }
+async function readCurrentCardEmployee(id) {
+    // A cached preview may predate suspension, archival or removal.
+    const response = await fetch('/api/employees/' + encodeURIComponent(id), {
+        cache: 'no-store', signal: AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw new Error('Card data unavailable');
+    const employee = await response.json();
+    return employee?.id === id && canGenerateEmployeeCard(employee) ? employee : null;
+}
 
+async function triggerIdBulkDownload() {
+    const button = document.getElementById('btn-id-bulk-download');
+    if (button.disabled || !window.hasClientPerm('cards:generate')) return;
+    const ids = [...VSA_STATE.idSelectedEmployeeIds];
     const templateId = document.getElementById('id-select-template').value;
     const template = VSA_STATE.templates.find(t => t.id === templateId) || VSA_STATE.templates[0];
+    if (!ids.length || !template || new Set(ids).size !== ids.length) {
+        showToast('Check the employee selection and card template before downloading.');
+        return;
+    }
+    const version = selectorVersion;
     const validity = document.getElementById('id-validity-years').value;
-
-    const bulkContainer = document.getElementById('printable-id-bulk');
-    if (!bulkContainer) return;
-
-    const downloadBtn = document.getElementById('btn-id-bulk-download');
-    const originalBtnText = downloadBtn.innerHTML;
-    downloadBtn.disabled = true;
-    downloadBtn.innerHTML = '<i data-lucide="loader" class="animate-spin" style="display:inline-block; vertical-align:middle; width:16px;"></i> Generating Photos...';
-    if (typeof lucide !== 'undefined' && lucide.createIcons) lucide.createIcons({ root: downloadBtn });
-
-    if (typeof VSA_LOAD_LIB === 'function') {
-        await Promise.all([VSA_LOAD_LIB('jszip'), VSA_LOAD_LIB('html2canvas')]);
-    }
-
-    bulkContainer.classList.remove('hidden');
-    bulkContainer.style.position = 'absolute';
-    bulkContainer.style.left = '-9999px';
-    bulkContainer.style.top = '0';
-    bulkContainer.style.display = 'block';
-
-    const zip = new JSZip();
-    let renderCount = 0;
-
-    if (typeof ensureSignatureAssetsReady === 'function') {
-        await ensureSignatureAssetsReady();
-    }
-
-    const targetSurface = typeof getSelectedCardSurface === 'function'
-        ? getSelectedCardSurface()
-        : (VSA_STATE.singleCardPreviewSurface || 'front');
-    const issueDateVal = document.getElementById('id-card-issue-date')?.value || null;
-
-    for (let i = 0; i < VSA_STATE.idSelectedEmployeeIds.length; i++) {
-        const empId = VSA_STATE.idSelectedEmployeeIds[i];
-        const cached = VSA_STATE.employeesById.get(empId) || VSA_STATE.employees.find(e => e.id === empId);
-        const emp = (cached && cached._isFullRecord) ? cached : await ensureEmployeeLoaded(empId);
-        if (!emp) continue;
-
-        bulkContainer.innerHTML = generateIdCardHtml(emp, template, emp.cardValidity || validity, issueDateVal, targetSurface);
-        renderQrsInContainer(bulkContainer);
-
-        try {
-            if (document.fonts && document.fonts.ready) {
-                await document.fonts.ready;
-            }
-        } catch (e) {
-            console.warn('Font loading wait failed:', e);
+    const surface = getSelectedCardSurface();
+    const issueDate = document.getElementById('id-card-issue-date')?.value || null;
+    const checkSelection = () => {
+        const current = VSA_STATE.idSelectedEmployeeIds;
+        if (leavingStaffPage || version !== selectorVersion || !window.hasClientPerm('cards:generate') ||
+            surface !== getSelectedCardSurface() || templateId !== document.getElementById('id-select-template').value ||
+            validity !== document.getElementById('id-validity-years').value ||
+            issueDate !== (document.getElementById('id-card-issue-date')?.value || null) ||
+            ids.length !== current.length || ids.some((id, index) => id !== current[index])) {
+            throw new Error('Card selection changed');
         }
-        await waitForCardImages(bulkContainer);
-        await new Promise(resolve => setTimeout(resolve, 150));
+    };
 
-        const visualCards = Array.from(bulkContainer.querySelectorAll('.visual-id-card-render'));
-        const targets = visualCards.length > 0
-            ? visualCards
-            : Array.from(bulkContainer.querySelectorAll('.id-card-portrait, .id-card-horizontal'));
-
-        const cleanEmpName = String(emp.name || emp.id || 'Employee').trim().replace(/\s+/g, '_');
-        for (let idx = 0; idx < targets.length; idx++) {
-            const cardElement = targets[idx];
-            const sideSuffix = (targetSurface === 'duplex' && targets.length > 1)
-                ? (idx === 0 ? '_Front' : '_Back')
-                : (targetSurface === 'back' ? '_Back' : '');
-            try {
-                const canvas = await html2canvas(cardElement, {
-                    scale: 4,
-                    useCORS: true,
-                    allowTaint: false,
-                    backgroundColor: '#ffffff',
-                    logging: false,
-                    letterRendering: true
+    // Never share the print sheet. A concurrent print or afterprint can replace its contents.
+    const stage = document.createElement('div');
+    stage.dataset.cardCapture = 'zip';
+    stage.setAttribute('aria-hidden', 'true');
+    stage.style.cssText = 'position:absolute;left:-9999px;top:0';
+    document.body.appendChild(stage);
+    button.disabled = true;
+    button.textContent = 'Preparing cards…';
+    try {
+        await ensureHeavyLibs(['jszip', 'html2canvas', 'jsbarcode']);
+        await ensureSignatureAssetsReady(template.signatureDataUrl ? [template.signatureDataUrl] : []);
+        const zip = new JSZip();
+        for (const id of ids) {
+            checkSelection();
+            const emp = await readCurrentCardEmployee(id);
+            if (!emp) throw new Error('Ineligible employee');
+            checkSelection();
+            stage.innerHTML = generateIdCardHtml(emp, template, emp.cardValidity || validity, issueDate, surface);
+            renderQrsInContainer(stage);
+            const images = Array.from(stage.querySelectorAll('img[src]'));
+            await Promise.all([document.fonts.ready, ...images.map(img => img.decode())]);
+            if (stage.querySelector('.barcode-canvas-rendered, .qr-canvas-rendered, [data-print-error]')) {
+                throw new Error('Card codes unavailable');
+            }
+            adjustCardTextSizes(stage);
+            let targets = stage.querySelectorAll('.visual-id-card-render');
+            if (!targets.length) targets = stage.querySelectorAll('.id-card-portrait, .id-card-horizontal');
+            if (targets.length !== (surface === 'duplex' ? 2 : 1)) throw new Error('Missing card surface');
+            const name = String(emp.name || id).trim().replace(/\s+/g, '_');
+            for (const [index, target] of targets.entries()) {
+                checkSelection();
+                const canvas = await html2canvas(target, {
+                    scale: 4, useCORS: true, allowTaint: false, backgroundColor: '#ffffff',
+                    logging: false, letterRendering: true
                 });
-
-                const dataUrl = canvas.toDataURL('image/png');
-                if (dataUrl && dataUrl.startsWith('data:image/png;base64,')) {
-                    const base64Data = dataUrl.split(',')[1];
-                    const filename = `VSA_ID_${emp.id}_${cleanEmpName}${sideSuffix}.png`;
-                    zip.file(filename, base64Data, { base64: true });
-                    renderCount++;
-                } else {
-                    console.error('Invalid PNG data URL generated for card.');
-                }
-            } catch (err) {
-                console.error('Card image generation failed.');
+                const data = canvas.toDataURL('image/png');
+                if (!data.startsWith('data:image/png;base64,') || !data.split(',')[1]) throw new Error('Empty PNG');
+                const suffix = surface === 'duplex' ? (index === 0 ? '_Front' : '_Back') : (surface === 'back' ? '_Back' : '');
+                const filename = ('VSA_ID_' + id + '_' + name + suffix + '.png').replace(/[\\/:*?"<>|]/g, '_');
+                if (zip.file(filename)) throw new Error('Duplicate card filename');
+                zip.file(filename, data.split(',')[1], {base64:true});
             }
         }
-    }
-
-    if (renderCount > 0) {
+        checkSelection();
+        const content = await zip.generateAsync({type:'blob'});
+        checkSelection();
+        const link = document.createElement('a');
+        const url = URL.createObjectURL(content);
         try {
-            const content = await zip.generateAsync({type: 'blob'});
-            const link = document.createElement('a');
-            link.href = URL.createObjectURL(content);
-            link.download = `VSA_ID_Cards_Batch.zip`;
+            link.href = url;
+            link.download = 'VSA_ID_Cards_Batch.zip';
             link.click();
-        } catch (err) {
-            console.error("Failed to generate ZIP file:", err);
-            alert("Failed to package batch files.");
+        } finally {
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
         }
+    } catch {
+        if (!leavingStaffPage) showToast('No ZIP saved. Check the selection, active employees and card images, then retry.', 'error');
+    } finally {
+        stage.remove();
+        button.disabled = false;
+        _syncSingleCardSurfaceButtons(getSelectedCardSurface());
     }
-
-    bulkContainer.innerHTML = '';
-    bulkContainer.classList.add('hidden');
-    bulkContainer.style.display = 'none';
-    downloadBtn.disabled = false;
-    downloadBtn.innerHTML = originalBtnText;
-    lucide.createIcons();
 }
 
 /* ==========================================================================
@@ -8963,11 +8945,8 @@ async function downloadIndividualCardImage(empId, sideOpt = null) {
     if (!window.hasClientPerm('cards:generate')) return;
     let emp;
     try {
-        // A previous directory snapshot may predate suspension or archival.
-        const response = await fetch('/api/employees/' + encodeURIComponent(empId), { cache: 'no-store' });
-        if (!response.ok) throw new Error('Card data unavailable');
-        emp = await response.json();
-        if (emp?.id !== empId || !canGenerateEmployeeCard(emp)) {
+        emp = await readCurrentCardEmployee(empId);
+        if (!emp) {
             showToast('This employee is no longer eligible. Refresh the directory.');
             return;
         }
@@ -24162,6 +24141,7 @@ async function deleteOrArchiveProject(projectId) {
         toggleElPerm('btn-uice-save-template', 'templates:write');
         toggleElPerm('btn-uice-delete-template', 'templates:write');
         toggleElPerm('btn-bulk-download', 'cards:generate');
+        toggleElPerm('btn-id-bulk-download', 'cards:generate');
         toggleElPerm('btn-bulk-print', 'cards:print');
 
         if (roleBadge && user.canonicalRole) {
