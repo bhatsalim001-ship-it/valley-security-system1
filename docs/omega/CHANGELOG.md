@@ -58,3 +58,7 @@
 - OMEGA-037 · Revalidate browser card permissions and employee revisions.
 
 - OMEGA-038 · Share guarded browser ZIP generation with the employee directory.
+
+- OMEGA-039 · Check designer export permissions and cancel stale single-card output.
+
+- ad0a04b · Removed a duplicated v31 cache block left inside the v32 service worker by PR #8. Kept the public icon routes.

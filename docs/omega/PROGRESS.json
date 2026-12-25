@@ -3,9 +3,9 @@
   "mission": "OMEGA",
   "branch": "omega/full-platform-upgrade",
   "current_phase": "13",
-  "current_task": "OMEGA-039",
-  "last_verified_commit": "20d5f9c2ba8b16eea5938ca7a150642d29bf6581",
-  "last_updated_utc": "2026-12-25T06:44:33Z",
+  "current_task": "OMEGA-040",
+  "last_verified_commit": "48f69975bc15d1a8151e7afb4ea3efd38334519a",
+  "last_updated_utc": "2026-12-25T13:55:59Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -44,10 +44,11 @@
     "OMEGA-035",
     "OMEGA-036",
     "OMEGA-037",
-    "OMEGA-038"
+    "OMEGA-038",
+    "OMEGA-039"
   ],
   "in_progress_tasks": [
-    "OMEGA-039"
+    "OMEGA-040"
   ],
   "remaining_tasks": [
     "PHASE 05 — Database reliability",
@@ -115,7 +116,8 @@
     "OMEGA-035 Require a current stored employee for single-card PDF export",
     "OMEGA-036 Cancel stale or partial browser ZIP downloads",
     "OMEGA-037 Revalidate browser card permissions and employee revisions",
-    "OMEGA-038 Share guarded browser ZIP generation with the employee directory"
+    "OMEGA-038 Share guarded browser ZIP generation with the employee directory",
+    "OMEGA-039 Check designer export permissions and cancel stale single-card output"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -127,5 +129,5 @@
   "important_decisions": [
     "Isolated tests only"
   ],
-  "next_action": "Check designer card output roles and stale preview data. A viewer still had three designer output actions. Exercise employee changes during capture and after a profile edit, then review designer ZIP and server batch handling."
+  "next_action": "Check designer ZIP generation against current eligibility and roster changes. Verify batch failure reporting and review server batch handling."
 }

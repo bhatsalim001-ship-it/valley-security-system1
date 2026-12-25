@@ -422,3 +422,21 @@ directory run used the real checkbox, side selector and download button.
 Build, lint, inventory, phases 3, 4, 6, 8, directory recovery and writes,
 role actions, card permissions, preview and browser print passed.
 The next designer probe found three output actions without a role guard.
+
+## OMEGA-039 · Designer exports and main integration
+
+The Viewer fixture initially exposed three designer export actions.
+Chromium confirmed zero for Viewer and HR, three for Super Admin, and
+blocked unauthorized export calls. The designer refused a suspended
+employee, reloaded a changed name and discarded both sides after the
+selection changed during the second capture. A real 300 DPI PNG decoded
+at 638 by 1011 pixels in portrait or the reverse in landscape. The
+server PDF used the selected employee ID without an employee payload.
+
+Remote main at cd9085d failed Node syntax validation for public/sw.js
+with an unexpected end of input. Removing the duplicate v31 section
+restored the verified v32 file from e4543f8. Build, lint, inventory
+(693 controls), omega-icons, omega4-worker with OMEGA_WORKER_FROM=31
+and omega-designer-output passed on the integrated tree. The browser
+verified offline styling, private request denial and online recovery.
+The 43 standard regression logs predate the main integration.
