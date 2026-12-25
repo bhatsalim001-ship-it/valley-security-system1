@@ -2,6 +2,7 @@
   "name": "Valley Security System - ID Suite",
   "short_name": "VSA Portal",
   "description": "Workforce Management & Identity Badging Platform - Valley Security Service Agency",
+  "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

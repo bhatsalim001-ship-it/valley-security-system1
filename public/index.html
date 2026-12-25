@@ -848,7 +848,7 @@
                                 <div class="dashboard-card ocr-scanner-card scanner-card-id">
                                     <div class="card-body ocr-scanner-body">
                                         <!-- Scanning shimmer backdrop overlay -->
-                                        <div id="ocr-scanning-overlay" class="ocr-loading-overlay hidden">
+                                        <div id="ocr-scanning-overlay" class="ocr-loading-overlay hidden" role="status">
                                             <div class="shimmer-scanner-bar"></div>
                                             <i data-lucide="brain-circuit" class="animate-pulse scanner-ai-icon"></i>
                                             <h4 class="scanner-ai-title">Gemini AI Analyzing Document...</h4>
@@ -859,7 +859,7 @@
                                             <i data-lucide="scan-face" class="dropzone-icon"></i>
                                             <h3 class="dropzone-title">AI Instant Enroll (Aadhaar/PAN)</h3>
                                             <p class="text-muted dropzone-desc">
-                                                Drop a clean photo of the **Aadhaar/PAN Card** here. Gemini AI will auto-fill the form fields below.
+                                                Only upload an Aadhaar or PAN card if you have permission to share it with Google Gemini. Review the extracted details before saving.
                                             </p>
                                             <input type="file" id="ocr-file-input" accept="image/*" style="display: none;">
                                             <button type="button" class="btn btn-outline btn-xs btn-dropzone-select" onclick="document.getElementById('ocr-file-input').click();">
@@ -873,7 +873,7 @@
                                 <div class="dashboard-card ocr-scanner-card scanner-card-form">
                                     <div class="card-body ocr-scanner-body">
                                         <!-- Scanning shimmer backdrop overlay -->
-                                        <div id="form-scanning-overlay" class="ocr-loading-overlay hidden">
+                                        <div id="form-scanning-overlay" class="ocr-loading-overlay hidden" role="status">
                                             <div class="shimmer-scanner-bar shimmer-bar-form"></div>
                                             <i data-lucide="file-text" class="animate-pulse scanner-ai-icon"></i>
                                             <h4 class="scanner-ai-title">Gemini AI Scanning Registration Sheet...</h4>
@@ -884,7 +884,7 @@
                                             <i data-lucide="scroll" class="dropzone-icon dropzone-icon-emerald"></i>
                                             <h3 class="dropzone-title">One-Shot Form Scanner (A4 Sheet)</h3>
                                             <p class="text-muted dropzone-desc">
-                                                Drop a photo of the completed **Handwritten Registration Form**. Gemini will auto-fill text, crop photo, and crop signature.
+                                                Only upload a completed form if you have permission to share it with Google Gemini. Review the details, photo and signature before saving.
                                             </p>
                                             <input type="file" id="form-scan-file-input" accept="image/*" style="display: none;">
                                             <button type="button" class="btn btn-outline btn-xs btn-dropzone-select btn-dropzone-emerald" onclick="document.getElementById('form-scan-file-input').click();">
@@ -3384,7 +3384,7 @@
                     <div class="section-header">
                         <div>
                             <h1>System Settings & Manpower Classifications</h1>
-                            <p class="text-muted">Manage agency profile configurations, database cloud backups, and department taxonomies.</p>
+                            <p class="text-muted">Manage the agency profile, employee data exports and department names.</p>
                         </div>
                     </div>
 

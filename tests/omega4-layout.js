@@ -13,9 +13,12 @@ const targets = ['dashboard','employees','deployments','emp-registration','id-ca
 const size = width => ({width, height: width === 768 ? 1024 : width === 1024 ? 768 : width < 500 ? 812 : 900});
 const output = process.env.OMEGA_CAPTURE;
 const quick = process.env.OMEGA_QUICK === '1';
+// Use OMEGA_WCAG=1 on a full run for the desktop and narrow-screen WCAG tag suite.
+const wcag = process.env.OMEGA_WCAG === '1';
 
 async function review() {
   assert.equal(process.env.VSA_TEST_MODE, '1');
+  assert.ok(!quick || !wcag, 'The extended accessibility check requires a full run');
   assert.ok(!process.env.DATABASE_URL && !process.env.TEST_DATABASE_URL);
   assert.ok(output && path.isAbsolute(output), 'Set OMEGA_CAPTURE to an empty absolute output directory');
   fs.mkdirSync(output, {recursive:true});
@@ -69,12 +72,15 @@ async function review() {
               '.visual-id-card-render svg[width="150"]'
             ].map(selector=>selector+':visible').join(','))]});
         }
-        if(width===1440 && !quick){
+        if(!quick && (width===1440 || (wcag && width===320))){
           if(!await page.evaluate(()=>!!window.axe)) await page.evaluate(require('axe-core').source);
-          row.issues=await page.evaluate(async()=>{
-            const a=await window.axe.run({runOnly:{type:'rule',values:['color-contrast','label','button-name','link-name','select-name','aria-valid-attr-value','aria-allowed-attr','scrollable-region-focusable','image-alt','nested-interactive']}});
+          row.issues=await page.evaluate(async extended=>{
+            const runOnly = extended
+              ? {type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}
+              : {type:'rule',values:['color-contrast','label','button-name','link-name','select-name','aria-valid-attr-value','aria-allowed-attr','scrollable-region-focusable','image-alt','nested-interactive']};
+            const a=await window.axe.run({runOnly});
             return a.violations.map(v=>[v.id,v.nodes.length,v.nodes.map(n=>n.target.join(' '))]);
-          });
+          },wcag);
         }
         results.push({name,width,...row});
       }
@@ -108,6 +114,7 @@ async function review() {
     }
     fs.writeFileSync(path.join(output,'measurements.json'), JSON.stringify({version:browser.version(),errors,results},null,2));
     assert.equal(results.filter(r=>r.outer>0||r.broken).length,0,'Check measurements for overflow or broken images');
+    assert.equal(results.filter(r=>r.issues?.length).length,0,'Check measurements for axe findings');
     assert.equal(errors.length,0,'Check captured console and page errors');
   } finally {
     await browser?.close();

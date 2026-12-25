@@ -221,7 +221,7 @@
             }
         }
     </style>
-    <link rel="stylesheet" href="/fonts/fonts.css">
+    <!-- Use system fonts so recovery does not depend on a previous visit. -->
     <link rel="stylesheet" href="/accessibility.css?v=4">
 </head>
 <body class="portal portal-offline">
@@ -253,7 +253,7 @@
             </div>
             <div class="feature-item">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                <span>Check the preview before printing.</span>
+                <span>Reconnect before verifying or printing an ID card.</span>
             </div>
             <div class="feature-item">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
@@ -281,40 +281,35 @@
     </main>
 
     <script>
-        function retryConnection() {
+        async function retryConnection() {
             const btn = document.getElementById('retry-btn');
             const msg = document.getElementById('connection-status-msg');
-            if (btn) {
-                btn.disabled = true;
-                btn.innerHTML = 'Testing Connection...';
-            }
-            if (msg) msg.textContent = 'Verifying network availability...';
-
-            fetch('/favicon.png?nocache=' + Date.now(), { method: 'HEAD', cache: 'no-store' })
-                .then(res => {
-                    if (res.ok) {
-                        if (msg) msg.textContent = 'Connection restored! Reloading...';
-                        window.location.reload();
-                    } else {
-                        throw new Error('Server unreachable');
-                    }
-                })
-                .catch(() => {
-                    if (btn) {
-                        btn.disabled = false;
-                        btn.innerHTML = 'Retry Connection';
-                    }
-                    if (msg) msg.textContent = 'Still offline. Check your network adapter or Wi-Fi.';
+            // Keep keyboard focus on Retry while preventing concurrent checks.
+            if (btn.getAttribute('aria-disabled') === 'true') return;
+            btn.setAttribute('aria-disabled', 'true');
+            msg.textContent = 'Checking the connection…';
+            const request = new AbortController();
+            const timeout = setTimeout(() => request.abort(), 8000);
+            try {
+                const res = await fetch('/favicon.png?nocache=' + Date.now(), {
+                    method: 'HEAD', cache: 'no-store', redirect: 'error', signal: request.signal
                 });
+                if (!res.ok || !res.headers.get('content-type')?.startsWith('image/png')) {
+                    throw new Error('Server unreachable');
+                }
+                msg.textContent = 'Connection restored. Reloading…';
+                if (location.pathname === '/offline.html') location.replace('/');
+                else location.reload();
+            } catch {
+                btn.removeAttribute('aria-disabled');
+                msg.textContent = 'Still offline. Check your network connection and try again.';
+            } finally {
+                clearTimeout(timeout);
+            }
         }
 
-        window.addEventListener('online', () => {
-            const msg = document.getElementById('connection-status-msg');
-            if (msg) msg.textContent = 'Network detected. Restoring session...';
-            setTimeout(() => {
-                window.location.reload();
-            }, 800);
-        });
+        // The browser can report online slightly before the worker regains network access.
+        window.addEventListener('online', () => setTimeout(retryConnection, 800));
     </script>
 </body>
 </html>

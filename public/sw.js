@@ -3,8 +3,8 @@
  * Phase 9 (P9-01): Strict Sensitive-API Exclusion & Stale-While-Revalidate Static Strategy
  */
 
-const CACHE_NAME = 'vsa-cache-v32';
-const REQUIRED = ['/offline.html', '/styles.css', '/favicon.png', '/icon-512.png', '/manifest.json'];
+const CACHE_NAME = 'vsa-cache-v33';
+const REQUIRED = ['/offline.html', '/styles.css', '/accessibility.css?v=4', '/favicon.png', '/icon-512.png', '/manifest.json'];
 const PUBLIC_FILES = new Set([...REQUIRED, '/favicon.ico', '/accessibility.css', '/firm-config.js', '/portrait-studio.js']);
 const PUBLIC_CONFIG = new Set(['/api/firm-config', '/api/public/classifications']);
 
@@ -21,7 +21,7 @@ self.addEventListener('install', (event) => {
     await Promise.all(REQUIRED.map(async (path) => {
       const response = await fetch(path, { cache: 'no-cache', credentials: 'omit' });
       const type = response.headers.get('content-type') || '';
-      const expected = path.endsWith('.css') ? 'text/css' : path.endsWith('.png') ? 'image/png' :
+      const expected = path.split('?')[0].endsWith('.css') ? 'text/css' : path.endsWith('.png') ? 'image/png' :
         path.endsWith('.html') ? 'text/html' : 'application/manifest+json';
       if (!mayStore(response) || !type.startsWith(expected)) throw new Error('Offline assets unavailable');
       await cache.put(path, response);
@@ -61,7 +61,7 @@ self.addEventListener('fetch', (event) => {
           offline: true,
           error: 'Network unavailable. Changes cannot be synchronized offline.'
         }),
-        { status: 503, headers: { 'Content-Type': 'application/json' } }
+        { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }
       ))
     );
     return;

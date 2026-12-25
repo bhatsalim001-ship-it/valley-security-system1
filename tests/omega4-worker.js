@@ -10,28 +10,38 @@ const { chromium } = require('playwright');
 const { startIsolatedServer } = require('./lib/testEnv');
 
 async function installPrevious(page,port) {
-  const priorVersion=process.env.OMEGA_WORKER_FROM==='31' ? 'f6992c8' : '2d1144b';
+  const prior=process.env.OMEGA_WORKER_FROM || '26';
+  const priorVersion=new Map([['26','2d1144b'],['31','f6992c8'],['32','3b88b9f']]).get(prior);
+  assert.ok(priorVersion, 'Choose worker 26, 31 or 32');
   const worker=execFileSync('git',['show',priorVersion+':public/sw.js']);
-  const prior=http.createServer((req,res)=>{
+  // v32 checks the MIME type of every required asset before activation.
+  const assets=new Map([
+    ['/offline.html','text/html'], ['/styles.css','text/css'], ['/icon-512.png','image/png'],
+    ['/favicon.png','image/png'], ['/manifest.json','application/manifest+json']
+  ]);
+  const oldServer=http.createServer((req,res)=>{
     if (req.url==='/sw.js') {
       res.writeHead(200,{'Content-Type':'application/javascript','Cache-Control':'no-store'});
       res.end(worker);
+    } else if (prior==='32' && assets.has(req.url)) {
+      res.writeHead(200,{'Content-Type':assets.get(req.url)});
+      res.end(execFileSync('git',['show',priorVersion+':public'+req.url]));
     } else {
       res.writeHead(200,{'Content-Type':'text/html'});
       res.end('<title>Old fixture</title>');
     }
   });
-  prior.listen(port,'127.0.0.1');
-  await once(prior,'listening');
+  oldServer.listen(port,'127.0.0.1');
+  await once(oldServer,'listening');
   try {
     await page.goto('http://127.0.0.1:'+port+'/');
     await page.evaluate(()=>navigator.serviceWorker.register('/sw.js').then(()=>true));
     await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
-    assert.equal(await page.evaluate(cache=>caches.has(cache), 'vsa-cache-v'+(priorVersion==='f6992c8'?'31':'26')),true);
+    assert.equal(await page.evaluate(cache=>caches.has(cache), 'vsa-cache-v'+prior),true);
   } finally {
-    prior.close();
-    prior.closeAllConnections();
-    await once(prior,'close');
+    oldServer.close();
+    oldServer.closeAllConnections();
+    await once(oldServer,'close');
   }
 }
 
@@ -51,7 +61,10 @@ async function run() {
       const registration=await navigator.serviceWorker.ready;
       await registration.update();
     });
-    await page.waitForFunction(async cache=>(await caches.has(cache)) && !(await caches.has('vsa-cache-v26')) && !(await caches.has('vsa-cache-v31')),current);
+    await page.waitForFunction(async cache=>{
+      const owned=(await caches.keys()).filter(name=>name.startsWith('vsa-cache-'));
+      return owned.length===1 && owned[0]===cache;
+    },current);
     await page.goto(fixture.baseUrl+'/login.html');
     await page.waitForSelector('#login-form');
     assert.equal(await page.evaluate(()=>!!navigator.serviceWorker.controller),true);
@@ -62,7 +75,7 @@ async function run() {
       const cache=await caches.open(name);
       return (await cache.keys()).map(key=>new URL(key.url).pathname+new URL(key.url).search);
     },current);
-    for(const key of ['/offline.html','/styles.css','/icon-512.png','/favicon.png','/manifest.json']) assert.ok(files.includes(key),key);
+    for(const key of ['/offline.html','/styles.css','/accessibility.css?v=4','/icon-512.png','/favicon.png','/manifest.json']) assert.ok(files.includes(key),key);
     assert.ok(!files.some(key=>key.startsWith('/api/') || key.includes('context=') ||
       (key.includes('.html') && key!=='/offline.html')), 'private responses and non-version queries excluded');
     await page.context().setOffline(true);

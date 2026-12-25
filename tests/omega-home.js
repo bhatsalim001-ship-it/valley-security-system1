@@ -38,6 +38,24 @@ async function run() {
     assert.equal(await page.evaluate(() => document.activeElement.getAttribute('href')), '#main');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.activeElement.id === 'main');
+    // Simulate enlarged text independently of page zoom. Preserve the current
+    // breakpoint's font sizes so this catches both wrapping and clipping.
+    for (const width of [320, 375, 390, 430]) {
+      await page.setViewportSize({ width, height: 800 });
+      const issues = await page.evaluate(() => {
+        const sizes = [...document.querySelectorAll('body *')].filter(el => el.getClientRects().length &&
+          [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()))
+          .map(el => [el, parseFloat(getComputedStyle(el).fontSize), el.style.fontSize]);
+        for (const [el, size] of sizes) el.style.fontSize = size * 1.25 + 'px';
+        const brand = document.querySelector('.brand-text strong').getBoundingClientRect();
+        const nav = document.querySelector('.nav').getBoundingClientRect();
+        const overlap = brand.right > nav.left && brand.bottom > nav.top && brand.top < nav.bottom;
+        const overflow = document.documentElement.scrollWidth > innerWidth;
+        for (const [el, , original] of sizes) el.style.fontSize = original;
+        return { overlap, overflow };
+      });
+      if (issues.overlap || issues.overflow) failures.push({ width, issues });
+    }
     assert.deepEqual(failures, []);
     console.log('PASS public home, 15 widths, Chromium layout and three axe scans');
   } finally {
