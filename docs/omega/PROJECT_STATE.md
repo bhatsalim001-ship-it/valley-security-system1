@@ -1,4 +1,14 @@
-# Phase 30 · Render startup recovery
+# Organic search review · OMEGA-058
+
+The owner reported no further Render errors after the 96ddb25 retry.
+Live production checks still require hosting access. Main and the original
+Omega branch were at 96ddb25 when this separate review began. Work on
+`omega/organic-search-visibility` only. The business is Valley Security
+Service Agency. Valley Security System is the website name. Do not advertise
+equipment services. See [the SEO handover](../../SEO-IMPLEMENTATION.md).
+The owner requires approval before merging into main. Render auto-deploys it.
+
+## Previous Render recovery
 
 The objective is safe acceptance of the recovered Valley Verify application.
 Read [FINAL_REPORT](FINAL_REPORT.md) for the three review passes and
@@ -28,7 +38,7 @@ device accessibility and hosted scale are unverified. Full acceptance is open.
 No new migration is pending in source. Production ledger state is unknown.
 Retain the original 001–005 checksums and require a reviewed base schema.
 
-**Next action.** Confirm the OMEGA-057 deploy and active storage options.
+**Separate release checks.** Verify the active storage options.
 OMEGA-050 requires an approved staging target with a matched
 database and private file snapshot. Follow [NEXT_STEPS](NEXT_STEPS.md).
 No production migration or additional rollout is authorized by this retry.

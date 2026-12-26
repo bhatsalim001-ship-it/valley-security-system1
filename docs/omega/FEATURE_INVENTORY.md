@@ -3,13 +3,14 @@
 [Source inventory](SOURCE_INVENTORY.md) lists the static controls by file and line,
 SQL declarations, environment names and dependencies. Rebuild with Python 3 from
 the repository root and check with `python3 scripts/omega-inventory.py --check`.
-The index row excludes the nine view sections. Dialog detection uses dialog tags,
+Templates in views are included. The index row excludes the nine view sections. Dialog detection uses dialog tags,
 roles and modal ID suffixes. Counts exclude ordinary links and dynamically
 created controls. They measure declarations, not usability or test coverage.
 
 | Surface | Actions and related data | Verification entry point |
 | --- | --- | --- |
-| Home, login, offline | Public navigation, session login, offline fallback | audit-regression, omega4-layout |
+| Home, service and contact pages | Agency details, FAQs, call and email links, optional consent and public search data | seo, omega-home, omega-public-entry |
+| Login, offline | Session login and offline fallback | audit-regression, omega4-layout |
 | Register, upload-photo | Invitation, camera, crop, receipt, staff-issued photo link | omega-registration, onboarding portal, smart capture |
 | Verification | QR verdict, card state and public profile | phase 5 and creator checks |
 | Dashboard and shared inbox | Metrics, drill-down, submission preview, review, notices | omega-dashboard, omega-directory, omega-inbox and phase 8 |
