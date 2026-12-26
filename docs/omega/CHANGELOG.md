@@ -84,3 +84,5 @@
 - OMEGA-049 · Reviewed the integrated release, recorded scale results and handed off external acceptance gates 050–055. Production remains on hold.
 - OMEGA-056 · Repair the Render PUBLIC_ORIGIN startup regression. Keep file operations unavailable when the corresponding private storage setting is missing. Add a verified TLS startup drill.
 - OMEGA-057 · Lock the emergency console for invalid Render keys, preserve the saved site state and identify startup failures without logging private values.
+
+- OMEGA-058 · Organic search work on omega/organic-search-visibility, based on main 96ddb25. Owner confirmed Valley Security Service Agency as the business, Valley Security System as the site and no additional services. Six public pages, verified brand scope, image variants and a public 404. Build, lint, first-visit privacy and offline checks plus the home width and axe tests passed locally. Continue with measurement options, full regression checks and the search handover. Keep main unchanged pending approval.

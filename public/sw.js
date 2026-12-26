@@ -3,7 +3,7 @@
  * Phase 9 (P9-01): Strict Sensitive-API Exclusion & Stale-While-Revalidate Static Strategy
  */
 
-const CACHE_NAME = 'vsa-cache-v33';
+const CACHE_NAME = 'vsa-cache-v34';
 const REQUIRED = ['/offline.html', '/styles.css', '/accessibility.css?v=4', '/favicon.png', '/icon-512.png', '/manifest.json'];
 const PUBLIC_FILES = new Set([...REQUIRED, '/favicon.ico', '/accessibility.css', '/firm-config.js', '/portrait-studio.js']);
 const PUBLIC_CONFIG = new Set(['/api/firm-config', '/api/public/classifications']);
@@ -68,6 +68,10 @@ self.addEventListener('fetch', (event) => {
   }
 
   const isNavigation = request.mode === 'navigate' || (request.headers.get('accept') || '').includes('text/html');
+  // Allow the browser to reuse only the public artwork under its HTTP cache
+  // policy. Never add navigations, signed media or arbitrary files to the cache.
+  if (!isNavigation && !url.search && !request.headers.get('authorization') &&
+      /^\/img\/(?:kashmir-dusk-(?:768|1344)\.(?:webp|avif)|agency-96\.png|vsa-shield-white\.png|creator-kashmir-dusk\.jpg)$/.test(url.pathname)) return;
   const config = PUBLIC_CONFIG.has(url.pathname) && !url.search;
   const asset = (PUBLIC_FILES.has(url.pathname) || /^\/fonts\/[\w./-]+\.(css|woff2?|ttf)$/.test(url.pathname)) &&
     (!url.search || /^\?v=[\w.-]{1,40}$/.test(url.search));

@@ -1,40 +1,18 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <link rel="canonical" href="https://valleysecurityserviceagency.in/verification.html">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title id="verify-page-title">Employee Verification Portal - Valley Security</title>
-    <meta name="description" content="Official Employee Verification Portal of Valley Security Service Agency. Verify security guard credentials and active status instantly via QR code.">
-    <meta name="keywords" content="Valley Security, Valley Security Service Agency, Security Guard, Verification Portal, QR Code Verify, Active Guards">
-    <link rel="icon" type="image/png" href="/favicon.png">
+    <!-- page-head -->
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#080c14">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="VSA Portal">
-    <link rel="apple-touch-icon" href="/favicon.png">
-    
-    <!-- Open Graph / Facebook -->
-    <meta property="og:type" content="website">
-    <meta property="og:url" content="https://valleysecurityserviceagency.in/verification.html">
-    <meta property="og:title" content="Employee Verification Portal">
-    <meta property="og:description" content="Official Employee Verification Portal of Valley Security Service Agency. Verify security guard credentials and active status instantly via QR code.">
-    <meta property="og:image" content="https://valleysecurityserviceagency.in/favicon.png">
-
-    <!-- Twitter -->
-    <meta property="twitter:card" content="summary_large_image">
-    <meta property="twitter:url" content="https://valleysecurityserviceagency.in/verification.html">
-    <meta property="twitter:title" content="Employee Verification Portal">
-    <meta property="twitter:description" content="Official Employee Verification Portal of Valley Security Service Agency. Verify security guard credentials and active status instantly via QR code.">
-    <meta property="twitter:image" content="https://valleysecurityserviceagency.in/favicon.png">
-
-    <!-- ⚙️ FIRM CONFIG — load FIRST -->
-    <script defer src="firm-config.js"></script>
-    <!-- Fonts -->
-    <link rel="stylesheet" href="/fonts/fonts.css">
-    <!-- Lucide Icons CDN -->
-    <script defer src="/assets/lucide.min.js"></script>
+    <script data-card-only defer src="/firm-config.js"></script>
+    <script data-card-only defer src="/assets/lucide.min.js"></script>
+    <link rel="preload" href="/fonts/PlusJakartaSans-400-normal-3.woff2" as="font" type="font/woff2" crossorigin>
+    <link data-card-only rel="stylesheet" href="/fonts/fonts.css">
     <style>
         :root {
             --bg-canvas: #080c14;
@@ -974,26 +952,38 @@
             .cs-role-block { flex-direction: column; align-items: flex-start; }
             .cs-script-wrap { text-align: left; }
         }
+        @font-face { font-family: 'Plus Jakarta Sans'; font-weight: 300 800; font-display: swap; src: url('/fonts/PlusJakartaSans-400-normal-3.woff2') format('woff2'); }
+        .verify-container a { color: #8cebd0; text-underline-offset: 4px; }
+        .trail { display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 16px; }
+        .trail a, .placeholder-message a { display: inline-flex; min-height: 44px; align-items: center; }
+        .guide { padding: 4px 0; color: #cbd5e1; font-size: 15px; line-height: 1.65; }
+        .guide h2 { color: #ffffff; font-size: 18px; }
+        .guide p { margin: 12px 0; }
+        body.creator-mode .trail { display: none; }
+        @media (prefers-reduced-motion: reduce) { .verify-container { animation: none; } }
     </style>
     <link rel="stylesheet" href="/accessibility.css?v=4">
 </head>
 <body class="portal portal-verification">
     <main class="verify-container" role="main">
+        <!-- breadcrumb -->
         <!-- Brand -->
         <div class="agency-brand">
             <div class="brand-logo">
-                <i data-lucide="shield-check" style="width: 30px; height: 30px;"></i>
+                <img src="/img/vsa-shield-white.png" alt="" width="28" height="32">
             </div>
-            <h1 class="brand-title" id="verify-firm-title">VALLEY SECURITY</h1>
+            <h1 class="brand-title" id="verify-firm-title">Verify a Valley Security staff ID</h1>
             <span class="brand-subtitle">Official Identity Verification Service</span>
         </div>
 
         <div id="portal-content" aria-live="polite">
-            <!-- Dynamic Content goes here -->
-            <div class="placeholder-message">
-                <i data-lucide="loader" class="animate-spin" style="width: 24px; height: 24px; margin-bottom: 12px; display: inline-block;"></i>
-                <p>Checking this card…</p>
-            </div>
+            <section class="placeholder-message guide">
+                <h2>How to check a card</h2>
+                <p>Scan the QR code on the physical badge with your phone camera. Open the link and compare the photo with the person presenting the card.</p>
+                <p>Check the current status and expiry date. If the photo differs or the card is expired, revoked or unreadable, contact the Srinagar office before granting access.</p>
+                <p>Keep the QR link private. Do not forward it or post a screenshot.</p>
+                <a href="/contact">Contact the agency</a>
+            </section>
         </div>
 
         <div class="footer-note">
@@ -1002,7 +992,7 @@
         </div>
     </main>
 
-    <script>
+    <script data-card-only>
         // Apply FIRM_CONFIG on verification page
         document.addEventListener('DOMContentLoaded', () => {
             if (typeof lucide !== 'undefined') {
@@ -1010,10 +1000,6 @@
             }
             if (typeof FIRM_CONFIG !== 'undefined') {
                 const C = FIRM_CONFIG;
-                const t = document.getElementById('verify-page-title');
-                if (t) t.innerText = 'Employee Verification - ' + C.name;
-                const title = document.getElementById('verify-firm-title');
-                if (title) title.innerText = C.nameShort;
                 const licNo = document.getElementById('verify-license-no');
                 if (licNo) licNo.innerText = C.licenseNo;
                 const addr = document.getElementById('verify-footer-address');
@@ -1029,10 +1015,10 @@
             const token = (urlParams.get('token') || '').trim();
 
             if (token) history.replaceState(null, '', location.pathname);
-            if (!empId) {
-                contentDiv.innerHTML='<section class="placeholder-message"><h2>Verify an ID card</h2><p>Scan the QR code printed on the card with your phone camera. Open the link to check the current card status and compare the photo.</p></section>';
-                return;
-            }
+            if (!empId) return;
+            document.querySelector('.trail')?.remove();
+            document.getElementById('verify-firm-title').textContent = window.FIRM_CONFIG?.nameShort || 'Valley Security';
+            contentDiv.innerHTML = '<div class="placeholder-message"><p>Checking this card…</p></div>';
 
             try {
                 const response = await fetch('/api/verify-card?id=' + encodeURIComponent(empId) + '&token=' + encodeURIComponent(token));
@@ -1592,6 +1578,8 @@
                 .replace(/'/g, "&#039;");
         }
 
+    </script>
+    <script>
         // Register Service Worker for PWA
         if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
             window.addEventListener('load', () => {

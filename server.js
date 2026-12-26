@@ -586,10 +586,18 @@ async function compressImageBase64(base64Str, width, height, fit = 'cover') {
   return `data:${outputMime};base64,${outputBuffer.toString('base64')}`;
 }
 
-// Hash exactly the inline scripts deployed in the static HTML, with HTML newline normalization.
+const {createPublicSite, paths: publicPaths, publicRedirect} = require('./lib/publicSite');
+const publicSite = createPublicSite(process.env);
+const searchImages = new Set(['/favicon.ico','/favicon.png','/icon-512.png','/img/agency-96.png',
+  '/img/creator-kashmir-dusk.jpg','/img/vsa-shield-white.png','/img/vsa-logo.png',
+  '/img/kashmir-dusk-768.avif','/img/kashmir-dusk-1344.avif','/img/kashmir-dusk-768.webp','/img/kashmir-dusk-1344.webp']);
+
+// Include the rendered public shells in the existing CSP hash policy.
 const scriptHashes = new Set();
-for (const name of fs.readdirSync(path.join(__dirname,'public')).filter(n=>n.endsWith('.html'))) {
-  const html=fs.readFileSync(path.join(__dirname,'public',name),'utf8').replace(/\r\n?/g,'\n');
+const staticHtml = fs.readdirSync(path.join(__dirname,'public')).filter(n=>n.endsWith('.html'))
+  .map(name => fs.readFileSync(path.join(__dirname,'public',name),'utf8'));
+for (const source of [...staticHtml, ...publicSite.html.values(), publicSite.cardPortal, publicSite.notFound]) {
+  const html = source.replace(/\r\n?/g,'\n');
   for (const [,body] of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/ig)) {
     if (body.trim()) scriptHashes.add("'sha256-"+crypto.createHash('sha256').update(body).digest('base64')+"'");
   }
@@ -652,11 +660,10 @@ app.use((req, res, next) => {
     res.vary('Cookie');
     if (req.cookies.auth_token || req.originalUrl.includes('?')) res.set('Cache-Control', 'private, no-store');
   }
-  const isPublicIndexable =
-    (req.path === '/' && !req.cookies?.auth_token && !req.originalUrl.includes('?')) ||
-    (req.path === '/verification.html' && !req.originalUrl.includes('?')) ||
-    req.path === '/robots.txt' ||
-    req.path === '/sitemap.xml';
+  const isPublicIndexable = ['GET','HEAD'].includes(req.method) && !req.originalUrl.includes('?') &&
+    !(req.path === '/' && req.cookies?.auth_token) &&
+    (publicSite.html.has(req.path) || searchImages.has(req.path) ||
+      req.path === '/robots.txt' || req.path === '/sitemap.xml');
   if (!isPublicIndexable) res.set('X-Robots-Tag','noindex, nofollow, noarchive');
   if (production) {
     const sendJson = res.json.bind(res);
@@ -1445,8 +1452,14 @@ async function protectHtmlPages(req, res, next) {
   ];
   const isGoogleVerification = req.path.match(/^\/google[a-f0-9]+\.html$/);
   
-  if (publicPages.some(page => reqPathLower.endsWith(page)) || isGoogleVerification) {
+  if (publicPages.includes(reqPathLower) || isGoogleVerification) {
     return next();
+  }
+
+  // Unknown paths are not login pages. Never expose an unlisted file through
+  // express.static, even if a logged-in user requests an unfamiliar URL.
+  if (!['/index.html','/app.js','/obsidian.css'].includes(reqPathLower)) {
+    return publicNotFound(req, res);
   }
 
   const token = req.cookies.auth_token;
@@ -1467,9 +1480,29 @@ app.get('/login', (req, res) => {
   res.redirect('/login.html');
 });
 
-app.get('/home.html', (req, res) => {
-  res.redirect(301, '/');
+function publicNotFound(req, res) {
+  res.status(404).set({'Cache-Control':'private, no-store', 'X-Robots-Tag':'noindex, nofollow'});
+  if (req.accepts('html')) return res.type('html').send(publicSite.notFound);
+  return res.json({error:'Not found.'});
+}
+
+app.use((req, res, next) => {
+  const target = publicRedirect(req, production);
+  if (target) return res.redirect(301, target);
+  next();
 });
+
+function sendPublicPage(req, res) {
+  const page = req.path.toLowerCase().replace(/\/$/, '') || '/';
+  const hasQuery = req.originalUrl.includes('?');
+  const personal = hasQuery || (page === '/' && req.cookies?.auth_token);
+  const html = page === '/verification.html' && hasQuery ? publicSite.cardPortal : publicSite.html.get(page);
+  if (!html) return publicNotFound(req, res);
+  res.set('Cache-Control', personal ? 'private, no-store' : 'public, max-age=0, must-revalidate');
+  if (!personal) res.set('X-Robots-Tag', 'index, follow, max-image-preview:large');
+  return res.type('html').send(html);
+}
+app.get(publicPaths.filter(route => route !== '/'), sendPublicPage);
 
 // Serve protected dashboard index page with disabled cache headers
 const noCacheOptions = {
@@ -1483,7 +1516,7 @@ const noCacheOptions = {
 app.get('/', async (req, res) => {
   const token = req.cookies.auth_token;
   if (!token) {
-    return res.sendFile(path.join(__dirname, 'public', 'home.html'));
+    return sendPublicPage(req, res);
   }
 
   try {
@@ -1491,7 +1524,7 @@ app.get('/', async (req, res) => {
     res.sendFile(path.join(__dirname, 'public', 'index.html'), noCacheOptions);
   } catch (err) {
     res.clearCookie('auth_token');
-    res.sendFile(path.join(__dirname, 'public', 'home.html'));
+    sendPublicPage(req, res);
   }
 });
 
@@ -1509,6 +1542,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
     const ext = path.extname(filePath).toLowerCase();
     const basename = path.basename(filePath).toLowerCase();
     const hasVersionQuery = Boolean(res.req && res.req.query && res.req.query.v);
+    if (ext === '.avif') res.setHeader('Content-Type', 'image/avif');
     if (basename === 'sw.js') {
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     } else if (basename === 'manifest.json') {
@@ -1521,7 +1555,9 @@ app.use(express.static(path.join(__dirname, 'public'), {
       res.setHeader('Cache-Control', 'private, no-store');
     } else if (['.woff2', '.woff', '.ttf', '.eot'].includes(ext) || filePath.includes(path.sep + 'fonts' + path.sep) || filePath.includes(path.sep + 'lib' + path.sep)) {
       res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=2592000');
-    } else if (['.png', '.jpg', '.jpeg', '.webp', '.svg', '.ico'].includes(ext)) {
+    } else if (searchImages.has(res.req.path)) {
+      res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=2592000');
+    } else if (['.png', '.jpg', '.jpeg', '.webp', '.avif', '.svg', '.ico'].includes(ext)) {
       res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
     } else if ((ext === '.js' || ext === '.css') && hasVersionQuery) {
       res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=2592000');
@@ -7496,6 +7532,11 @@ async function warmEmployeeMediaCache() {
     console.warn('⚠️ Could not pre-warm employee media cache (will load on demand):', diagnostic(err));
   }
 }
+
+app.use((req, res, next) => {
+  if (req.path.startsWith('/api/') || !['GET','HEAD'].includes(req.method)) return next();
+  return publicNotFound(req, res);
+});
 
 // Express Error Handling Middleware: clean 400/413 JSON responses + internal PG error capture (no stack leaks)
 app.use(async (err, req, res, next) => {

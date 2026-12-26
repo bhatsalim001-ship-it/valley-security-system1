@@ -18,21 +18,23 @@ async function run() {
     page.on('pageerror', error => errors.push(error.name));
     const home = await page.goto(fixture.baseUrl + '/');
     assert.equal(home.status(), 200);
-    assert.equal(await home.headerValue('x-robots-tag'), null);
+    assert.match(await home.headerValue('x-robots-tag'), /^index, follow/);
     const canonical = await page.locator('link[rel="canonical"]').getAttribute('href');
     assert.equal(new URL(canonical).protocol, 'https:');
     assert.equal(await page.locator('meta[property="og:url"]').getAttribute('content'), canonical);
     const schema = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
-    assert.equal(schema.url, canonical);
-    assert.equal(schema['@type'], 'LocalBusiness');
+    const agency = schema['@graph'].find(item => item['@type'].includes('LocalBusiness'));
+    assert.equal(agency.url, canonical);
+    assert.equal(agency.name,'Valley Security Service Agency');
     const robots = await (await get('/robots.txt')).text();
     assert.ok(robots.includes(canonical + 'sitemap.xml'));
     const sitemap = await (await get('/sitemap.xml')).text();
     const links = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]);
-    assert.deepEqual(links, [canonical, canonical + 'verification.html']);
+    assert.deepEqual(links, ['', 'services/security-guards','services/manpower-outsourcing',
+      'services/facility-management','verification.html','contact'].map(route => canonical + route));
     const verify = await get('/verification.html');
-    assert.equal(verify.headers.get('x-robots-tag'), null);
-    assert.ok((await verify.text()).includes('rel="canonical" href="' + links[1] + '"'));
+    assert.match(verify.headers.get('x-robots-tag'), /^index, follow/);
+    assert.ok((await verify.text()).includes('rel="canonical" href="' + canonical + 'verification.html"'));
     for (const path of ['/index.html', '/login.html', '/register.html', '/upload-photo.html',
       '/?context=fixture', '/verification.html?id=fixture', '/offline.html', '/api/employees']) {
       assert.match((await get(path)).headers.get('x-robots-tag'), /noindex/);
