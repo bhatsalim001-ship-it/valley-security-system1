@@ -16,7 +16,7 @@ async function installPrevious(page,port) {
   const worker=execFileSync('git',['show',priorVersion+':public/sw.js']);
   // v32 checks the MIME type of every required asset before activation.
   const assets=new Map([
-    ['/offline.html','text/html'], ['/styles.css','text/css'], ['/icon-512.png','image/png'],
+    ['/offline.html','text/html'], ['/styles.css','text/css'], ['/accessibility.css?v=4','text/css'], ['/icon-512.png','image/png'],
     ['/favicon.png','image/png'], ['/manifest.json','application/manifest+json']
   ]);
   const oldServer=http.createServer((req,res)=>{
@@ -25,7 +25,7 @@ async function installPrevious(page,port) {
       res.end(worker);
     } else if (['32','33'].includes(prior) && assets.has(req.url)) {
       res.writeHead(200,{'Content-Type':assets.get(req.url)});
-      res.end(execFileSync('git',['show',priorVersion+':public'+req.url]));
+      res.end(execFileSync('git',['show',priorVersion+':public'+req.url.split('?')[0]]));
     } else {
       res.writeHead(200,{'Content-Type':'text/html'});
       res.end('<title>Old fixture</title>');

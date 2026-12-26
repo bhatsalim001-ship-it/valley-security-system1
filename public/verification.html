@@ -970,7 +970,7 @@
         <!-- Brand -->
         <div class="agency-brand">
             <div class="brand-logo">
-                <img src="/img/vsa-shield-white.png" alt="" width="28" height="32">
+                <img data-lucide="shield-check" src="/img/vsa-shield-white.png" alt="" width="28" height="32">
             </div>
             <h1 class="brand-title" id="verify-firm-title">Verify a Valley Security staff ID</h1>
             <span class="brand-subtitle">Official Identity Verification Service</span>
@@ -992,12 +992,15 @@
         </div>
     </main>
 
+    <template id="card-loader">
+        <div class="placeholder-message">
+            <i data-lucide="loader" class="animate-spin" style="width:24px; height:24px;"></i>
+            <p>Checking this card…</p>
+        </div>
+    </template>
     <script data-card-only>
         // Apply FIRM_CONFIG on verification page
         document.addEventListener('DOMContentLoaded', () => {
-            if (typeof lucide !== 'undefined') {
-                lucide.createIcons();
-            }
             if (typeof FIRM_CONFIG !== 'undefined') {
                 const C = FIRM_CONFIG;
                 const licNo = document.getElementById('verify-license-no');
@@ -1018,7 +1021,10 @@
             if (!empId) return;
             document.querySelector('.trail')?.remove();
             document.getElementById('verify-firm-title').textContent = window.FIRM_CONFIG?.nameShort || 'Valley Security';
-            contentDiv.innerHTML = '<div class="placeholder-message"><p>Checking this card…</p></div>';
+            const title = document.getElementById('verify-page-title');
+            if (title && window.FIRM_CONFIG?.name) title.textContent = 'Employee Verification - ' + window.FIRM_CONFIG.name;
+            contentDiv.replaceChildren(document.getElementById('card-loader').content.cloneNode(true));
+            if (typeof lucide !== 'undefined') lucide.createIcons();
 
             try {
                 const response = await fetch('/api/verify-card?id=' + encodeURIComponent(empId) + '&token=' + encodeURIComponent(token));

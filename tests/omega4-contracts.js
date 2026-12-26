@@ -12,11 +12,15 @@ function scan(root) {
   const select = (text,re) => [...text.matchAll(re)].map(m=>m[1]).sort();
   let js = read('app.js') + '\n' + read('portrait-studio.js') + '\n' + read('firm-config.js');
   for(const page of pages) {
-    const html=read(page+'.html').replace(/<!--[\s\S]*?-->/g,'');
+    // Compare the actual server-rendered portal, including its shared head.
+    const document = page === 'verification' && root === path.resolve(__dirname,'..')
+      ? require('../lib/publicSite').createPublicSite().cardPortal : read(page+'.html');
+    const html=document.replace(/<!--[\s\S]*?-->/g,'');
     const markup=html.replace(/<script\b[^>]*>([\s\S]*?)<\/script>/gi,(_,s)=>{js+='\n'+s;return '';})
       .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,'');
     // Restrict form checks to tags so ordinary prose (e.g. "for") is not a field.
-    const tags=(markup.match(/<[a-z][^>]*>/gi)||[]).join('\n');
+    // Exclude the obsolete keyword meta tag from form-field comparisons.
+    const tags=(markup.replace(/<meta\s+name="keywords"[^>]*>/gi,'').match(/<[a-z][^>]*>/gi)||[]).join('\n');
     inventory[page]={
       ids:select(markup,/\sid="([^"]+)"/g),
       fields:select(tags,/\s((?:name|type|required|pattern|accept|autocomplete|for|value|formaction|method|action)(?:="[^"]*")?)(?=[\s>])/g),

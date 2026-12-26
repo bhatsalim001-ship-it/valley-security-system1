@@ -616,6 +616,16 @@ app.set('trust proxy', proxyHops || false);
 // SECURITY: disable framework fingerprint leak
 app.disable('x-powered-by');
 
+// Keep the optional public tag and its CSP exceptions away from staff,
+// card lookups, query strings and other applications on this host.
+app.use(cookieParser());
+function measurementPage(req) {
+  return publicSite.measured.has(req.path) && !req.originalUrl.includes('?') &&
+    !req.cookies.auth_token && !req.cookies.vsa_kill_session && !req.headers.authorization &&
+    (req.method === 'GET' || req.method === 'HEAD');
+}
+const tagSource = source => req => measurementPage(req) ? source : '';
+
 // SECURITY: HTTP security headers (CSP, HSTS, X-Frame-Options, nosniff, Referrer-Policy)
 app.use(helmet({
   contentSecurityPolicy: {
@@ -625,7 +635,7 @@ app.use(helmet({
       // Package assets are served locally. Google sign-in is optional.
       "script-src": [
         "'self'", ...scriptHashes, "'wasm-unsafe-eval'",
-        "https://accounts.google.com"
+        "https://accounts.google.com", tagSource("https://www.googletagmanager.com")
       ],
       // The legacy vanilla-JS frontend uses inline onclick/onsubmit/onload handlers throughout.
       // Without this, every button in the dashboard stops working.
@@ -633,7 +643,8 @@ app.use(helmet({
       "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://accounts.google.com/gsi/style"],
       "font-src": ["'self'", "https://fonts.gstatic.com", "data:"],
       "img-src": ["'self'", "data:", "blob:", "https:"],
-      "connect-src": ["'self'", "https://accounts.google.com", "https://oauth2.googleapis.com"],
+      "connect-src": ["'self'", "https://accounts.google.com", "https://oauth2.googleapis.com",
+        tagSource("https://www.google-analytics.com"), tagSource("https://region1.google-analytics.com")],
       "frame-src": ["'self'", "https://accounts.google.com"],
       "worker-src": ["'self'", "blob:"],
       "form-action": ["'self'"],
@@ -652,8 +663,6 @@ app.use(helmet({
   hsts: NODE_ENV === 'production' ? { maxAge: 31536000, includeSubDomains: true, preload: true } : false
 }));
 
-// The homepage varies by session. Parse cookies before deciding its indexing policy.
-app.use(cookieParser());
 app.use((req, res, next) => {
   if (/^\/(api\/|kill-switch)/i.test(req.path) || /\.(csv|vcf)$/i.test(req.path)) res.set('Cache-Control','private, no-store');
   if (req.path === '/') {
@@ -1446,7 +1455,7 @@ async function protectHtmlPages(req, res, next) {
   if (req.path === '/favicon.ico' || req.path === '/icon-512.png') return next();
   const publicPages = [
     '/login.html', '/register.html', '/upload-photo.html', '/verification.html', '/offline.html',
-    '/firm-config.js', '/portrait-studio.js', '/styles.css', '/accessibility.css', '/developer.jpg', '/favicon.png',
+    '/agency-analytics.js', '/firm-config.js', '/portrait-studio.js', '/styles.css', '/accessibility.css', '/developer.jpg', '/favicon.png',
     '/favicon.ico', '/icon-512.png', '/manifest.json', '/sw.js',
     '/robots.txt', '/sitemap.xml'
   ];
@@ -1496,7 +1505,12 @@ function sendPublicPage(req, res) {
   const page = req.path.toLowerCase().replace(/\/$/, '') || '/';
   const hasQuery = req.originalUrl.includes('?');
   const personal = hasQuery || (page === '/' && req.cookies?.auth_token);
-  const html = page === '/verification.html' && hasQuery ? publicSite.cardPortal : publicSite.html.get(page);
+  if (publicSite.measured.has(page)) {
+    res.vary('Cookie');
+    res.vary('Authorization');
+  }
+  const html = page === '/verification.html' && hasQuery ? publicSite.cardPortal :
+    (measurementPage(req) ? publicSite.measured : publicSite.html).get(page);
   if (!html) return publicNotFound(req, res);
   res.set('Cache-Control', personal ? 'private, no-store' : 'public, max-age=0, must-revalidate');
   if (!personal) res.set('X-Robots-Tag', 'index, follow, max-image-preview:large');
