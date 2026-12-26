@@ -1,9 +1,40 @@
-# Release hold
+# Render startup and release checks
 
-Render configuration is a review template. Automatic deployment is off in
-the template. Existing service settings must be verified separately. The
-free plan has no persistent disk. Do not start production on ephemeral
-storage. See the README release gates before enabling traffic.
+The existing Render service **automatically deploys main**. The owner
+confirmed this with the failed fc50b7c rollout. The service ran npm install
+and Node 26.15.1. The reviewed render.yaml settings did not take effect on
+that service. Even a documentation push can trigger a new rollout. Confirm
+authorization before changing main. Work on omega/full-platform-upgrade.
+
+## Recovering from the PUBLIC_ORIGIN exit
+
+1. Check the deployment revision. The fc50b7c build succeeded and the server
+   exited before database initialization. OMEGA-056 restores the built-in
+   Render origin at startup. An explicit PUBLIC_ORIGIN must contain just
+   the HTTPS scheme, host and optional port, for example
+   `https://staff.example.org`. Remove paths, credentials, queries, wildcards
+   and fragments. For a custom domain set the exact approved address.
+2. To use the default Render domain, leave PUBLIC_ORIGIN unset on a public
+   service where Render supplies RENDER=true and a valid RENDER_EXTERNAL_URL.
+   The service uses that address for generated links. Invalid nonempty values
+   still stop startup. Check the actual QR destination before printing.
+   The older Render runtime default is one trusted proxy hop. Confirm the
+   network boundary and set TRUST_PROXY_HOPS explicitly to 0 or 1.
+3. Without a private mount setting, this Render runtime logs a warning and
+   returns HTTP 503 for the affected file operations. VSA_DOCS_DIR controls
+   vault uploads, signed links and downloads. VSA_BULK_ARTIFACTS_DIR controls
+   saved PDF jobs and downloads. Metadata and immediate sheet export remain
+   available. The free plan has ephemeral storage. Never use a temporary
+   directory for private files. Restore matching data on approved persistent
+   storage before enabling these operations. Invalid configured paths still
+   prevent startup. Full preflight checks both directories.
+4. Check Render for the intended Git revision, the ready message and a
+   successful health check. HTTP 200 on /api/health only confirms application
+   and database availability. A previous revision can still be serving traffic.
+   If startup fails, preserve the first redacted error and the revision.
+   Never share secret values or database URLs.
+
+## Full staging acceptance
 
 Build with Node 24 and `npm ci --omit=dev` followed by `npm run build`.
 Set NODE_ENV=production, an exact HTTPS PUBLIC_ORIGIN, explicit
@@ -20,8 +51,7 @@ Before release rehearse restore in staging, verify checksums and administrator a
 test registration, documents, QR and physical duplex printing, then obtain owner approval.
 On failure stop rollout and writes, preserve redacted diagnostics and restore the prior
 compatible build. Reconcile schema and external files using DATABASE.md before any
-approved data restore. Do not automatically apply down migrations. No rollout or
-production restore has been performed.
+approved data restore. Do not automatically apply down migrations.
 
 SIGTERM and SIGINT stop new requests, close the HTTP listener, wait for accepted
 PDF jobs and release the PostgreSQL pool. The web process sets a 30-second
@@ -34,8 +64,7 @@ This process-local queue has no durable automatic restart.
 Keep staging separate from production. Use only synthetic records for smoke
 checks and disposable provider accounts. Capture dates, build SHA, device and
 provider versions, redacted results, reviewer and a rollback decision for each
-gate. A push to main is a source update. Check the existing host's deployment
-policy separately.
+gate. Recheck the existing host's deployment policy before any main push.
 
 1. **Hosting and recovery.** Verify the mounted directories, service identity,
    backups, restore point and recovery time as in [DATABASE](DATABASE.md).

@@ -1,6 +1,7 @@
 # Remaining release risks
 
-No confirmed P0 application defect remains open in the verified ledger.
+The OMEGA-056 repair for the fc50b7c Render startup failure is verified on
+isolated PostgreSQL. Hosted startup and file capabilities require confirmation.
 The checks below still block a release decision. Priorities reflect potential
 impact. A blocked check does not establish a defect on a live installation.
 

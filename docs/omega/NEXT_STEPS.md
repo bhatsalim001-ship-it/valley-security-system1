@@ -1,4 +1,13 @@
-# OMEGA-050 · Hosted staging acceptance
+# OMEGA-056 · Confirm the Render retry
+
+The existing host automatically deploys main. The owner approved one retry
+after the fc50b7c startup failure. Compare the main SHA with the active
+revision on Render and check the startup log and /api/health. See
+[DEPLOYMENT](DEPLOYMENT.md) for the expected origin and storage warnings.
+If another error is present, preserve only its redacted message. The hosted
+result is unverified. Do not trigger a second deployment to update the log.
+
+## OMEGA-050 · Hosted staging acceptance
 
 Check both remote heads and any intervening changes with [RECOVERY](RECOVERY.md).
 The next action is to verify a separate authorized staging target with a
@@ -13,5 +22,5 @@ Use approved synthetic identities, printer stock and provider test accounts.
 Record redacted evidence and the actual tested revision. Mark a gate verified
 only after its acceptance criteria are met. Update PROGRESS.json, PROJECT_STATE,
 TEST_RESULTS and this file at each checkpoint. The owner must separately
-authorize any production rollout. No additional source change is required
+authorize further production rollouts. No additional source change is required
 to reproduce the current isolated checks.

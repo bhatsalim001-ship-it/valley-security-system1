@@ -3,7 +3,8 @@
 Valley Security's Express application manages employees, projects, onboarding,
 documents, badges and public verification. The owner requested an end-to-end
 audit, repairs, modernization, validation and durable handover. Work only on
-`omega/full-platform-upgrade`. Production release is on hold.
+`omega/full-platform-upgrade`. The existing Render service auto-deploys main.
+Check [deployment recovery](DEPLOYMENT.md) before any push to main.
 
 Read [state](PROJECT_STATE.md), [progress](PROGRESS.json), [next steps](NEXT_STEPS.md),
 [tracker](TASK_TRACKER.md) and the [complete brief](MASTER_PROMPT.md) first.

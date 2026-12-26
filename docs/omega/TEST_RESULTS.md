@@ -541,3 +541,30 @@ or 32 in a full clone. For static contract comparison use
 `node tests/omega4-contracts.js /absolute/path/to/3b88b9f-checkout`.
 Use [DATABASE](DATABASE.md) for PostgreSQL tests. Never repurpose any
 retained application database or pass production settings to a test.
+
+## OMEGA-056 · Render startup regression
+
+The owner supplied the failed fc50b7c log. Render built with npm install
+and Node 26.15.1. The process stopped at PUBLIC_ORIGIN validation. A
+synthetic environment using the earlier Render template reproduced the
+exit on Node 24.22.3. Setting the origin alone exposed proxy and directory
+requirements locally. Only the first error was observed on the host.
+
+At 840f9ac the 43 standard commands passed, including build, lint,
+security, audit, print and phases 2–11. The release harness passed the
+original 37 refusals plus Render checks for precedence, proxy settings,
+missing and invalid mounts, secrets and strict preflight. Reproduce with
+`node scripts/safe_test_runner.js tests/omega-release.js`.
+
+For the additional cold restore test use a clean checkout without .env,
+OpenSSL and PostgreSQL with TLS support. Set OMEGA_PG_BIN to the absolute
+PostgreSQL bin directory. Run
+`OMEGA_RENDER_SMOKE=1 node scripts/safe_test_runner.js tests/omega-pg-restore.js`.
+Only a newly created loopback cluster is used. PostgreSQL 17 passed the
+restore and two production-mode child starts with a disposable certificate
+and verified TLS. Both passed health, secure login, rejection of an
+untrusted origin and anonymous upload refusal. Without storage, authenticated
+file operations returned 503, signed links and job download URLs were absent.
+With synthetic private directories and a custom origin, the original
+document bytes and saved PDF downloaded successfully. The workspace
+network policy blocked public health requests. No hosted pass is claimed.

@@ -55,6 +55,13 @@ An operator can run `node tests/audit-regression.js` directly with NODE_ENV=test
 
 ## Production release gates
 
+**The existing Render service automatically deploys main.** See the
+[Render recovery guide](docs/omega/DEPLOYMENT.md) before pushing.
+With RENDER=true and a valid HTTPS RENDER_EXTERNAL_URL the app can use
+Render's address when PUBLIC_ORIGIN is unset. Missing private mount settings
+on that service disable the affected document files or saved PDF jobs.
+The full staging preflight still requires both persistent directories.
+
 1. Use a separate staging environment and rotated credentials in a managed secret store. Set NODE_ENV=production, DATABASE_URL, an exact HTTPS PUBLIC_ORIGIN, and distinct random JWT_SECRET and KILL_SWITCH_KEY values with at least 32 characters each. An intentionally empty KILL_SWITCH_KEY disables the emergency console. Confirm the operational fallback in that case. Validate the database CA chain. Keep TRUST_PROXY_HOPS=0 unless an authorized operator confirms exactly one trusted reverse proxy. Verify origin, TLS and secure cookies at that edge.
 2. Provision persistent storage outside public for VSA_DOCS_DIR and VSA_BULK_ARTIFACTS_DIR. Both absolute directories must already exist, be separate, and be readable, writable and traversable by the service account. Use mode 0700 on POSIX or restricted ACLs on Windows. Apply malware screening, access policies, retention rules, encrypted backups and a documented recovery drill. Restrict database networking and grants. Inspect real RLS, schema exposure and API grants if a separate Supabase project exists.
 3. Compare the schema and schema_migrations ledger with lib/migrator.js and versions 001 through 005. Preserve original line endings. Production startup requires exact checksums. No automatic bootstrap is included. Never populate a ledger to bypass a mismatch. The original migration 001 contains index removal and orphan cleanup. Obtain a reviewed plan with a restored backup and approval before any schema operation.

@@ -4,8 +4,8 @@
   "branch": "omega/full-platform-upgrade",
   "current_phase": "30",
   "current_task": "OMEGA-050",
-  "last_verified_commit": "5ed8fcee6c23d860226c7e5e4ea168376ebba510",
-  "last_updated_utc": "2026-12-25T23:58:49Z",
+  "last_verified_commit": "840f9acd5d512afc51d8f4a2f22a362b87088c97",
+  "last_updated_utc": "2026-12-26T00:13:32Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -55,7 +55,8 @@
     "OMEGA-046",
     "OMEGA-047",
     "OMEGA-048",
-    "OMEGA-049"
+    "OMEGA-049",
+    "OMEGA-056"
   ],
   "in_progress_tasks": [],
   "remaining_tasks": [
@@ -122,10 +123,12 @@
     "OMEGA-046 Rehearse a cold PostgreSQL restore",
     "OMEGA-047 Read PostgreSQL reports in batches and exercise concurrent intake",
     "OMEGA-048 Keep the batch design and orientation tied to the current view",
-    "OMEGA-049 Independent revalidation, scale benchmarks and handover"
+    "OMEGA-049 Independent revalidation, scale benchmarks and handover",
+    "OMEGA-056 Render startup with validated origins and missing mount safeguards on disposable PostgreSQL with TLS"
   ],
   "failed_tests": [],
   "unverified_features": [
+    "Hosted Render retry after fc50b7c and availability of private files",
     "Hosted staging restore, edge TLS, proxy and durable private storage",
     "Physical CR80 and duplex calibration, real QR and barcode scanners",
     "Live Google OAuth, Gemini, Telegram and CallMeBot integrations",
@@ -136,9 +139,9 @@
   "important_decisions": [
     "Isolated synthetic tests only",
     "Owner requested source publication to main and preservation of omega/full-platform-upgrade",
-    "No production deployment, migration or provider contact",
+    "Render auto-deploys main. The owner approved the OMEGA-056 retry. No production migration or provider tests.",
     "Use one JSON writer and keep matched journals",
     "Active-only PDF exports, explicit scope and saved version checks"
   ],
-  "next_action": "OMEGA-050. Verify an authorized staging restore with persistent private volumes and the exact migration ledger. Follow docs/omega/DEPLOYMENT.md before any traffic or release."
+  "next_action": "Confirm the active Render revision, health and storage after OMEGA-056. OMEGA-050. Verify an authorized staging restore with persistent private volumes and the exact migration ledger. Follow docs/omega/DEPLOYMENT.md before any traffic or release."
 }

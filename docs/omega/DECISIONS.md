@@ -74,3 +74,17 @@ whole roster, subject to current eligibility. Filters constrain supplied IDs.
 Third-party callers should omit allowInactive and use downloadUrl rather than
 a private filesystem path. Review any exceptional inactive reprint policy
 separately with the owner.
+## OMEGA-056 · Existing Render service
+
+The fc50b7c deployment used dashboard settings. Render supplies an exact
+service URL for public web services. Honor that URL only on Render and only
+when PUBLIC_ORIGIN is absent or empty. Preserve the existing single proxy
+hop for an older Render service unless explicitly overridden. Confirm the
+edge before full release. Never use inbound Host headers for production links.
+
+Keep the application available without accepting private files on a
+temporary disk. Each missing mount setting disables only its file
+operations. Preserve stored metadata and decline requests after checking
+permissions. Invalid supplied paths, database configuration, signing
+secrets and migration history still stop startup. Preflight requires both
+private directories and an explicit Render proxy setting.

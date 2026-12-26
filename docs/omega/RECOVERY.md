@@ -18,21 +18,19 @@ commit behind a documentation-only checkpoint. Inspect the intervening diff.
 Shared commits and this ledger are the cross-account record. Local stashes
 and chat-only instructions do not follow a fresh clone.
 
-## Source and release handover
+## Render recovery after the handover
 
-The final application change in this pass is 8259934. The verified
-documentation checkpoint 5ed8fce includes that source. Fetch both explicit
-refs, then inspect `git diff --stat 8259934..HEAD`. Only docs/omega changed
-during the handover. If a later account changed the application, inspect
-the new commits before relying on this test record. Check the latest remote
-heads rather than assuming the implementation SHA names the final docs commit.
+The OMEGA-049 handover fc50b7c reached both branches and automatically
+triggered a failed Render deployment. The OMEGA-056 fix is 840f9ac.
+Check the actual remote heads and Render revision before continuing.
+Avoid pushing documentation alone to main because this triggers a rollout.
 
 ```sh
 git fetch origin refs/heads/main:refs/remotes/origin/main refs/heads/omega/full-platform-upgrade:refs/remotes/origin/omega/full-platform-upgrade
 git status -sb
 git log --oneline --decorate -12
 git ls-remote origin refs/heads/main refs/heads/omega/full-platform-upgrade
-git diff --stat 8259934..HEAD
+git diff --stat 840f9ac..HEAD
 python3 scripts/omega-inventory.py --check
 ```
 
