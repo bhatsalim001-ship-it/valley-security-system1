@@ -1,9 +1,11 @@
-# OMEGA-056 · Confirm the Render retry
+# OMEGA-057 · Confirm the Render retry
 
-The existing host automatically deploys main. The owner approved one retry
-after the fc50b7c startup failure. Compare the main SHA with the active
+The existing host automatically deploys main. The owner approved a retry
+after 4d8da98 exited on KILL_SWITCH_KEY. Compare the main SHA with the active
 revision on Render and check the startup log and /api/health. See
-[DEPLOYMENT](DEPLOYMENT.md) for the expected origin and storage warnings.
+[DEPLOYMENT](DEPLOYMENT.md) for the console, origin and storage warnings.
+If emergency control is needed, arrange a separate random key with the
+owner. Never request secret values in chat or paste them into Git.
 If another error is present, preserve only its redacted message. The hosted
 result is unverified. Do not trigger a second deployment to update the log.
 

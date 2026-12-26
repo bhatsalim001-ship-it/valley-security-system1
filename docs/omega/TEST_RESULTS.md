@@ -568,3 +568,22 @@ file operations returned 503, signed links and job download URLs were absent.
 With synthetic private directories and a custom origin, the original
 document bytes and saved PDF downloaded successfully. The workspace
 network policy blocked public health requests. No hosted pass is claimed.
+
+## OMEGA-057 · Emergency console and Render restart
+
+Render built 4d8da98 and passed origin validation. The owner supplied the
+first error showing KILL_SWITCH_KEY validation stopped the instance.
+Reproduced both possible conditions with synthetic keys on Node 26.15.1.
+The hosted secret was never inspected. An offline startup against a closed
+loopback port confirmed the repaired process identifies the connection step.
+
+All 43 standard commands passed. On Node 24.22.3 and Node 26.15.1, the safe
+runner passed omega-release, omega-diagnostics and the OMEGA_RENDER_SMOKE=1
+restore drill documented above. Five production-mode boots per version tested
+missing, short, reused and separate keys, then a restart after a deliberate
+site shutdown on the disposable PostgreSQL database. Invalid keys produced
+no console cookie and no permission to set or toggle site state. Staff login
+worked while the site was enabled. A valid key created a private control
+session. A subsequent restart with an invalid key preserved the disabled site.
+Captured output contained no fixture keys or database password. Hosted
+deployment success remains unconfirmed.

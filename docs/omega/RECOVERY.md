@@ -21,7 +21,9 @@ and chat-only instructions do not follow a fresh clone.
 ## Render recovery after the handover
 
 The OMEGA-049 handover fc50b7c reached both branches and automatically
-triggered a failed Render deployment. The OMEGA-056 fix is 840f9ac.
+triggered a failed Render deployment. OMEGA-056 resolved origin validation.
+The 4d8da98 retry stopped on KILL_SWITCH_KEY. OMEGA-057 implementation
+e02e3c4 handles invalid optional keys by locking the emergency console.
 Check the actual remote heads and Render revision before continuing.
 Avoid pushing documentation alone to main because this triggers a rollout.
 
@@ -30,7 +32,7 @@ git fetch origin refs/heads/main:refs/remotes/origin/main refs/heads/omega/full-
 git status -sb
 git log --oneline --decorate -12
 git ls-remote origin refs/heads/main refs/heads/omega/full-platform-upgrade
-git diff --stat 840f9ac..HEAD
+git diff --stat e02e3c4..HEAD
 python3 scripts/omega-inventory.py --check
 ```
 

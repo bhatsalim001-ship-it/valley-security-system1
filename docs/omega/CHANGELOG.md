@@ -83,3 +83,4 @@
 
 - OMEGA-049 · Reviewed the integrated release, recorded scale results and handed off external acceptance gates 050–055. Production remains on hold.
 - OMEGA-056 · Repair the Render PUBLIC_ORIGIN startup regression. Keep file operations unavailable when the corresponding private storage setting is missing. Add a verified TLS startup drill.
+- OMEGA-057 · Lock the emergency console for invalid Render keys, preserve the saved site state and identify startup failures without logging private values.

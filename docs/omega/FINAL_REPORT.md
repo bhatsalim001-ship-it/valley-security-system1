@@ -1,8 +1,9 @@
 # Project Omega handover through OMEGA-049
 
 **Subsequent incident.** Render auto-deployed fc50b7c and rejected
-PUBLIC_ORIGIN during startup. See [current state](PROJECT_STATE.md) and
-[OMEGA-056 recovery](DEPLOYMENT.md) for the newer code and rollout status.
+PUBLIC_ORIGIN during startup. The retry on 4d8da98 passed that check and
+stopped on KILL_SWITCH_KEY. See [current state](PROJECT_STATE.md) and
+[OMEGA-057 recovery](DEPLOYMENT.md) for the newer code and rollout status.
 
 **Source verified in isolation. Production remains on hold.** The recovered
 Valley Verify application keeps the existing Express, PostgreSQL and local

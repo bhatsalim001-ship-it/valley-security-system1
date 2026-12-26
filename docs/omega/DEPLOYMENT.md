@@ -6,6 +6,34 @@ and Node 26.15.1. The reviewed render.yaml settings did not take effect on
 that service. Even a documentation push can trigger a new rollout. Confirm
 authorization before changing main. Work on omega/full-platform-upgrade.
 
+## Recovering from the KILL_SWITCH_KEY exit
+
+The 4d8da98 build passed origin validation and stopped on the emergency
+console key. The error covers both a short value and reuse of JWT_SECRET.
+There is no need to disclose either key to diagnose this error.
+
+With OMEGA-057 the managed Render runtime keeps the console locked if its
+key is missing, short or shared with the session signer. A warning saying
+"Emergency console disabled" is expected in this state. The service still
+reads and honors the saved site status. A site intentionally disabled by
+an administrator stays disabled after a restart. The console cannot
+restore it until a valid separate key is configured.
+
+To enable the console, open the web service's Environment settings and
+set KILL_SWITCH_KEY to a new, independently generated random secret of
+at least 32 characters. Store it in the authorized password manager.
+If the console is unused, remove its key and document alternate access.
+Coordinate saving and deploying with the release owner. Keep JWT_SECRET
+private. If the same secret was previously shared with console operators,
+arrange a separate signing-key rotation that accounts for session expiry.
+Preflight and non-Render production startup still reject invalid nonempty keys.
+
+If the next startup fails, the log identifies the step. Check connection
+and TLS settings first for connection errors. For migration, column or
+settings errors, verify the expected database, schema, grants and ledger
+on an authorized staging restore. Never bypass checks or run migrations
+against live data to clear a startup error.
+
 ## Recovering from the PUBLIC_ORIGIN exit
 
 1. Check the deployment revision. The fc50b7c build succeeded and the server

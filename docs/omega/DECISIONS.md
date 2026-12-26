@@ -88,3 +88,14 @@ operations. Preserve stored metadata and decline requests after checking
 permissions. Invalid supplied paths, database configuration, signing
 secrets and migration history still stop startup. Preflight requires both
 private directories and an explicit Render proxy setting.
+
+## OMEGA-057 · Emergency console isolation
+
+A managed Render web service can run without the optional control console.
+Apply the same eligibility rule to preflight and the console. If the trimmed
+key is shorter than 32 characters or matches the trimmed JWT secret, never
+present the login form, create a control session or authorize changes.
+A distinct key is still required for recovery from an intentional shutdown.
+Keep strict signing-key checks everywhere. Keep strict control key checks
+for full preflight and other production hosts. Report the failing startup
+stage with a fixed diagnostic category, never a raw database error.
