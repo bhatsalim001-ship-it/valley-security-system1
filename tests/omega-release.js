@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { validateProductionConfig } = require('../lib/productionConfig');
+const { validateProductionConfig, isKillSwitchEnabled } = require('../lib/productionConfig');
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'omega-release-'));
 try {
@@ -75,6 +75,16 @@ try {
   assert.throws(() => runtime({ VSA_BULK_ARTIFACTS_DIR: path.resolve('public') }), /public assets/);
   assert.throws(() => runtime({ VSA_DOCS_DIR: docs, VSA_BULK_ARTIFACTS_DIR: nested }), /separate/);
   assert.throws(() => runtime({ JWT_SECRET: '' }), /JWT_SECRET/);
+  assert.equal(isKillSwitchEnabled(good), true);
+  for (const key of [undefined, '', 'short', 'x'.repeat(31) + ' ', good.JWT_SECRET, ' ' + good.JWT_SECRET + ' ']) {
+    assert.equal(isKillSwitchEnabled({ ...render, KILL_SWITCH_KEY: key }), false);
+    assert.doesNotThrow(() => runtime({ KILL_SWITCH_KEY: key }));
+  }
+  assert.equal(isKillSwitchEnabled({ ...good, JWT_SECRET: ' ' + good.JWT_SECRET, KILL_SWITCH_KEY: good.JWT_SECRET }), false);
+  assert.throws(() => runtime({ JWT_SECRET: 'short', KILL_SWITCH_KEY: 'short' }), /JWT_SECRET/);
+  assert.throws(() => validateProductionConfig({ ...good, KILL_SWITCH_KEY: 'short' }, {runtime:true}), /KILL_SWITCH_KEY/);
+  assert.throws(() => validateProductionConfig({ ...good, RENDER: 'true', RENDER_EXTERNAL_URL: render.RENDER_EXTERNAL_URL,
+    KILL_SWITCH_KEY: 'short' }), /KILL_SWITCH_KEY/);
   assert.throws(() => runtime({ DATABASE_URL: '' }), /DATABASE_URL/);
   assert.throws(() => validateProductionConfig(render), /TRUST_PROXY_HOPS/);
   assert.throws(() => validateProductionConfig({ ...render, TRUST_PROXY_HOPS: '0' }), /VSA_DOCS_DIR/);

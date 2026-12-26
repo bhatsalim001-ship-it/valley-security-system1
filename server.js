@@ -1,4 +1,5 @@
 const { diagnostic } = require('./lib/diagnostics');
+const { validateProductionConfig, isKillSwitchEnabled } = require('./lib/productionConfig');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -139,7 +140,7 @@ if (dbResolution.mode === 'isolated_test_fallback') {
 if (process.env.NODE_ENV==='production' && process.env.VSA_TEST_MODE==='1') throw Error('Invalid production environment.');
 const production = NODE_ENV === 'production';
 const productionConfig = production
-  ? require('./lib/productionConfig').validateProductionConfig(process.env, { runtime: true }) : null;
+  ? validateProductionConfig(process.env, { runtime: true }) : null;
 const documentsEnabled = productionConfig?.documentsEnabled ?? true;
 const bulkJobsEnabled = productionConfig?.bulkJobsEnabled ?? true;
 if (production) {
@@ -856,14 +857,9 @@ app.use('/api/', (req, res, next) => {
 // --------------------------------------------------------------------------
 // KILL SWITCH — Site Enable/Disable State
 // --------------------------------------------------------------------------
-const devEphemeralKillKey = crypto.randomBytes(32).toString('hex');
-const KILL_SWITCH_KEY = checkEnv('KILL_SWITCH_KEY', { minLength: 32, fallback: devEphemeralKillKey });
-const KILL_SWITCH_ENABLED = typeof process.env.KILL_SWITCH_KEY === 'string' &&
-  process.env.KILL_SWITCH_KEY.trim().length >= 32 &&
-  process.env.KILL_SWITCH_KEY.trim() !== JWT_SECRET &&
-  process.env.KILL_SWITCH_KEY.trim() !== 'VSA-SALIM-MASTER-2024';
-if (production && !KILL_SWITCH_ENABLED) {
-  console.warn('⚠️ KILL_SWITCH_KEY is missing, <32 chars, or not distinct from JWT_SECRET; /kill-switch login is disabled.');
+const KILL_SWITCH_KEY = isKillSwitchEnabled(process.env) ? process.env.KILL_SWITCH_KEY : null;
+if (production && !KILL_SWITCH_KEY) {
+  console.warn('Emergency console disabled. To enable it, set KILL_SWITCH_KEY to a separate random value of at least 32 characters, distinct from JWT_SECRET.');
 }
 let _siteEnabled = true; // in-memory flag (loaded from DB on startup)
 
@@ -905,11 +901,12 @@ function generateKillSwitchSession() {
   return token;
 }
 function isKillSwitchAuthenticated(req) {
-  return controlSessions.get(req.cookies?.vsa_kill_session) > Date.now();
+  return Boolean(KILL_SWITCH_KEY) && controlSessions.get(req.cookies?.vsa_kill_session) > Date.now();
 }
 
 // Kill switch control portal
 app.get('/kill-switch', async (req, res) => {
+  if (!KILL_SWITCH_KEY) return res.status(503).send('Emergency console unavailable.');
   const errorMsg = req.query.error === 'invalid' ? '<div style="color:#ef4444; margin-bottom:20px; font-size:14px; font-weight:600;">⚠️ Invalid Master Key. Please try again.</div>' : '';
   
   // If not authenticated, render login page
@@ -1202,9 +1199,7 @@ app.get('/kill-switch', async (req, res) => {
 
 // Process login to kill-switch portal
 app.post('/kill-switch/login', controlLimiter, async (req, res) => {
-  if (!KILL_SWITCH_ENABLED) {
-    return res.status(503).send('Kill switch disabled until a distinct 32+ character KILL_SWITCH_KEY is configured.');
-  }
+  if (!KILL_SWITCH_KEY) return res.status(503).send('Emergency console unavailable.');
   const { key } = req.body;
   if (!key) {
     return res.redirect('/kill-switch?error=invalid');
@@ -1689,20 +1684,27 @@ const localIntakeStore = {
   readLocalDb, writeLocalDb, readPhotosDb, writePhotosDb, journalPath: DB_PATH + '.intake'
 };
 
+// Only log fixed stage names and redacted categories. PostgreSQL exceptions
+// can contain connection strings, SQL and private record values.
+let startupStage = 'local storage recovery';
 async function initDatabase() {
   if (!usePostgres) {
     localPair.recover();
     recoverLocalIntake(localIntakeStore);
     return;
   }
+  startupStage = 'PostgreSQL connection and TLS';
   await pool.query('SELECT 1');
   // The web process never migrates or seeds a live database during startup.
   if (!isolated || process.env.VSA_EMPTY_FIXTURE !== '1') {
+    startupStage = 'migration history verification';
     await migrator.verifyInstalledRelease(pool);
+    startupStage = 'required database columns';
     await pool.query('SELECT email, is_active FROM users LIMIT 0');
     await pool.query('SELECT id, canonical_status FROM employees LIMIT 0');
     return;
   }
+  startupStage = 'test fixture setup';
   await require('./tests/lib/fixtureBase')(pool);
   await require('./tests/lib/fixtureSchema')(pool, migrator);
 }
@@ -7568,12 +7570,14 @@ function installShutdown(server) {
 
 async function start() {
   await initDatabase();
+  startupStage = 'reading site availability from settings';
   await loadSiteEnabledFromDb();
+  startupStage = 'HTTP listener setup';
   const host = isolated ? '127.0.0.1' : (process.env.HOST || (production ? '0.0.0.0' : '127.0.0.1'));
   const server = app.listen(PORT,host,()=> console.log('Valley Security ready on port',PORT));
   installShutdown(server);
 }
 start().catch(err => {
-  console.error('Startup failed. Check configuration and migration status.', diagnostic(err));
+  console.error('Startup failed during ' + startupStage + '.', diagnostic(err));
   process.exit(1);
 });

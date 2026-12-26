@@ -9,6 +9,9 @@ async function run() {
   const marker = 'SyntheticPrivateMarker';
   const error = Object.assign(new Error(marker), { code: '23505', detail: marker, query: marker });
   assert.equal(diagnostic(error), 'unique constraint');
+  assert.equal(diagnostic({code:'28P01', message:marker}), 'database authentication failed');
+  assert.equal(diagnostic({code:'42P01', detail:marker}), 'missing table');
+  assert.equal(diagnostic({code:'ERR_TLS_CERT_ALTNAME_INVALID', message:marker}), 'certificate hostname mismatch');
   assert.equal(diagnostic({ code: marker, message: marker }), 'operation failed');
   assert.equal(diagnostic(marker), 'operation failed');
   const f = await startIsolatedServer({ port: 4469 });
