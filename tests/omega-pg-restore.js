@@ -34,6 +34,7 @@ async function run() {
   const url = 'postgresql://postgres:' + password + '@127.0.0.1:55451/';
   const testUrl = url + 'vsa_test_restore?sslmode=disable';
   const dirs = { VSA_DOCS_DIR:path.join(mount,'docs'), VSA_BULK_ARTIFACTS_DIR:path.join(mount,'bulk') };
+  const renderSmoke = process.env.OMEGA_RENDER_SMOKE === '1';
   const pgCtl = args => execFileSync(path.join(bin, 'pg_ctl'), ['-D', pg, '-w', ...args]);
   let running = false;
   function start() {
@@ -72,6 +73,13 @@ async function run() {
     fs.writeFileSync(credentials,password,{mode:0o600});
     execFileSync(path.join(bin,'initdb'), ['-D',pg,'--no-locale','--encoding=UTF8','-U','postgres',
       '--auth-host=scram-sha-256','--auth-local=trust','--pwfile='+credentials]);
+    if (renderSmoke) {
+      execFileSync('openssl', ['req','-x509','-newkey','rsa:2048','-nodes','-days','1',
+        '-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1',
+        '-keyout','server.key','-out','server.crt'], { cwd:pg, stdio:'ignore' });
+      fs.chmodSync(path.join(pg,'server.key'),0o600);
+      fs.appendFileSync(path.join(pg,'postgresql.conf'),'\nssl = on\n');
+    }
     start();
     await withDatabase(url+'postgres?sslmode=disable',db => db.query('CREATE DATABASE vsa_test_restore'));
     process.env.VSA_EMPTY_FIXTURE='1';
@@ -147,6 +155,9 @@ async function run() {
         });
       },4549);
     });
+    if (renderSmoke) {
+      await require('./lib/renderSmoke')({pg, dirs, id, download});
+    }
     console.log('PASS simultaneous registration on two restored application workers created one employee and one card');
     console.log('PASS PostgreSQL cold restore,',original.length,'file hashes, schema, audit count, administrator login, card ownership, media, document, PDF and next employee ID');
   } finally {

@@ -728,8 +728,8 @@ upload-photo.html:343 button uploadBtn
 - `lib/cards.js` reads VSA_CREATOR_EMPLOYEE_ID
 - `lib/productionConfig.js` reads ALLOWED_ORIGINS, BCRYPT_COST, DATABASE_URL, JWT_SECRET, KILL_SWITCH_KEY, NODE_ENV, NODE_TLS_REJECT_UNAUTHORIZED, PG_MAX_POOL, PUBLIC_ORIGIN, RENDER, RENDER_EXTERNAL_URL, TRUST_PROXY_HOPS, VSA_BULK_ARTIFACTS_DIR, VSA_DOCS_DIR, VSA_EMPTY_FIXTURE, VSA_TEST_MODE
 - `lib/security.js` reads DATABASE_URL, NODE_ENV, TEST_DATABASE_URL, VSA_TEST_MODE
-- `services/bulkJobs.js` reads VSA_BULK_ARTIFACTS_DIR, VSA_TEST_MODE
-- `services/documentStorage.js` reads VSA_DOCS_DIR, VSA_TEST_MODE
+- `services/bulkJobs.js` reads NODE_ENV, VSA_BULK_ARTIFACTS_DIR, VSA_TEST_MODE
+- `services/documentStorage.js` reads NODE_ENV, VSA_DOCS_DIR, VSA_TEST_MODE
 - `scripts/init-local.js` reads DATABASE_URL, NODE_ENV
 
 ## SQL declarations and references

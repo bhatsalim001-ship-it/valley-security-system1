@@ -52,6 +52,33 @@ try {
   }
   reject({ ALLOWED_ORIGINS: 'https://example.invalid,https://other.invalid/path' }, 'ALLOWED_ORIGINS');
   reject({ RENDER_EXTERNAL_URL: 'http://example.invalid' }, 'RENDER_EXTERNAL_URL');
+  const render = {
+    ...good, RENDER: 'true', RENDER_EXTERNAL_URL: 'https://fixture.onrender.com/',
+    PUBLIC_ORIGIN: undefined, TRUST_PROXY_HOPS: undefined,
+    VSA_DOCS_DIR: undefined, VSA_BULK_ARTIFACTS_DIR: undefined
+  };
+  const runtime = overrides => validateProductionConfig({ ...render, ...overrides }, { runtime: true });
+  assert.deepEqual(runtime(), {
+    publicOrigin: 'https://fixture.onrender.com', proxyHops: 1, documentsEnabled: false, bulkJobsEnabled: false
+  });
+  assert.equal(runtime({ TRUST_PROXY_HOPS: '0' }).proxyHops, 0);
+  assert.equal(runtime({ PUBLIC_ORIGIN: '' }).publicOrigin, 'https://fixture.onrender.com');
+  assert.equal(runtime({ PUBLIC_ORIGIN: good.PUBLIC_ORIGIN }).publicOrigin, good.PUBLIC_ORIGIN);
+  assert.equal(runtime({ VSA_DOCS_DIR: docs }).documentsEnabled, true);
+  assert.equal(runtime({ VSA_BULK_ARTIFACTS_DIR: bulk }).bulkJobsEnabled, true);
+  assert.throws(() => runtime({ RENDER: undefined }), /PUBLIC_ORIGIN/);
+  assert.throws(() => runtime({ RENDER_EXTERNAL_URL: undefined }), /PUBLIC_ORIGIN/);
+  assert.throws(() => runtime({ PUBLIC_ORIGIN: 'http://bad.invalid' }), /PUBLIC_ORIGIN/);
+  assert.throws(() => runtime({ RENDER_EXTERNAL_URL: 'https://example.invalid/path' }), /RENDER_EXTERNAL_URL/);
+  assert.throws(() => runtime({ TRUST_PROXY_HOPS: '2' }), /TRUST_PROXY_HOPS/);
+  assert.throws(() => runtime({ VSA_DOCS_DIR: 'relative' }), /VSA_DOCS_DIR/);
+  assert.throws(() => runtime({ VSA_BULK_ARTIFACTS_DIR: path.resolve('public') }), /public assets/);
+  assert.throws(() => runtime({ VSA_DOCS_DIR: docs, VSA_BULK_ARTIFACTS_DIR: nested }), /separate/);
+  assert.throws(() => runtime({ JWT_SECRET: '' }), /JWT_SECRET/);
+  assert.throws(() => runtime({ DATABASE_URL: '' }), /DATABASE_URL/);
+  assert.throws(() => validateProductionConfig(render), /TRUST_PROXY_HOPS/);
+  assert.throws(() => validateProductionConfig({ ...render, TRUST_PROXY_HOPS: '0' }), /VSA_DOCS_DIR/);
+  assert.throws(() => validateProductionConfig({ ...good, VSA_DOCS_DIR: undefined }, { runtime: true }), /VSA_DOCS_DIR/);
   reject({ RENDER: 'true', TRUST_PROXY_HOPS: undefined }, 'TRUST_PROXY_HOPS');
   reject({ TRUST_PROXY_HOPS: '2' }, 'TRUST_PROXY_HOPS');
   reject({ JWT_SECRET: ' '.repeat(40) }, 'JWT_SECRET');

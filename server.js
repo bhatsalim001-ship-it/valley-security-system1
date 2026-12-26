@@ -138,12 +138,21 @@ if (dbResolution.mode === 'isolated_test_fallback') {
 
 if (process.env.NODE_ENV==='production' && process.env.VSA_TEST_MODE==='1') throw Error('Invalid production environment.');
 const production = NODE_ENV === 'production';
+const productionConfig = production
+  ? require('./lib/productionConfig').validateProductionConfig(process.env, { runtime: true }) : null;
+const documentsEnabled = productionConfig?.documentsEnabled ?? true;
+const bulkJobsEnabled = productionConfig?.bulkJobsEnabled ?? true;
 if (production) {
-  require('./lib/productionConfig').validateProductionConfig(process.env);
   if (!dbUrl || JWT_SECRET === devEphemeralSecret) throw new Error('Production requires a database and a persistent session secret.');
+  if (!process.env.PUBLIC_ORIGIN) console.warn('Render is using RENDER_EXTERNAL_URL for public links. Set PUBLIC_ORIGIN for a custom domain.');
+  if (process.env.RENDER === 'true' && process.env.TRUST_PROXY_HOPS === undefined) {
+    console.warn('Render is using one proxy hop. Verify the edge and set TRUST_PROXY_HOPS explicitly.');
+  }
+  if (!documentsEnabled) console.warn('Render document uploads and downloads disabled. Mount private storage and set VSA_DOCS_DIR.');
+  if (!bulkJobsEnabled) console.warn('Render saved PDF jobs and downloads disabled. Mount private storage and set VSA_BULK_ARTIFACTS_DIR.');
 }
-const configuredOriginRaw = (process.env.PUBLIC_ORIGIN || process.env.RENDER_EXTERNAL_URL || '').trim();
-const publicOrigin = new URL(configuredOriginRaw || 'https://valleysecurityserviceagency.in');
+const publicOrigin = new URL(productionConfig?.publicOrigin ||
+  (process.env.PUBLIC_ORIGIN || process.env.RENDER_EXTERNAL_URL || '').trim() || 'https://valleysecurityserviceagency.in');
 const trustedProdOrigins = new Set([publicOrigin.origin]);
 for (const extraOriginRaw of [process.env.RENDER_EXTERNAL_URL, ...(process.env.ALLOWED_ORIGINS || '').split(',')]) {
   const candidate = String(extraOriginRaw || '').trim();
@@ -585,11 +594,15 @@ for (const name of fs.readdirSync(path.join(__dirname,'public')).filter(n=>n.end
   }
 }
 const app = express();
+const storageUnavailable = Object.freeze({
+  success: false, error: 'Private file storage is unavailable. Please contact the administrator.'
+});
 
 // SECURITY: trust exactly 1 proxy hop when explicitly configured or hosted on Render.
 // Without this, express-rate-limit cannot read the real client IP from X-Forwarded-For
 // and throws ERR_ERL_UNEXPECTED_X_FORWARDED_FOR on every /api/* request.
-app.set('trust proxy', (process.env.TRUST_PROXY_HOPS === '1' || (process.env.RENDER === 'true' && process.env.TRUST_PROXY_HOPS !== '0')) ? 1 : false);
+const proxyHops = productionConfig?.proxyHops ?? (process.env.TRUST_PROXY_HOPS === '1' ? 1 : 0);
+app.set('trust proxy', proxyHops || false);
 
 // SECURITY: disable framework fingerprint leak
 app.disable('x-powered-by');
@@ -646,7 +659,7 @@ app.use((req, res, next) => {
   if (!isPublicIndexable) res.set('X-Robots-Tag','noindex, nofollow, noarchive');
   if (production) {
     const sendJson = res.json.bind(res);
-    res.json = data => res.statusCode >= 500 && req.path !== '/api/health'
+    res.json = data => res.statusCode >= 500 && req.path !== '/api/health' && data !== storageUnavailable
       ? sendJson({success:false,error:'Service unavailable. Please retry.'}) : sendJson(data);
   }
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
@@ -3389,7 +3402,7 @@ app.get('/api/employees/:id/profile', authenticateToken, security.requirePermiss
 
 // 2B-3. Phase 7 (P7-01): Private Employee Document Vault, Magic-Byte Validator & Short-Lived Signed URLs
 function buildSignedDocumentUrl(doc, ttlSeconds = 120, disposition = 'inline') {
-  if (!doc || !doc.hasBinaryFile || !doc.docUid) return null;
+  if (!documentsEnabled || !doc || !doc.hasBinaryFile || !doc.docUid) return null;
   const signed = documentStorage.createSignedDownloadToken({
     docUid: doc.docUid,
     employeeId: doc.employeeId,
@@ -3461,6 +3474,7 @@ app.post(
   '/api/employees/:id/documents',
   authenticateToken,
   security.requirePermission('documents:write'),
+  (_req, res, next) => documentsEnabled ? next() : res.status(503).json(storageUnavailable),
   express.raw({ type: 'multipart/form-data', limit: '12mb' }),
   async (req, res) => {
     try {
@@ -3560,6 +3574,7 @@ app.patch('/api/documents/:docUid/status', authenticateToken, security.requirePe
 app.post('/api/documents/:docUid/status', authenticateToken, security.requirePermission('documents:verify'), handleDocumentStatusUpdate);
 
 app.get('/api/documents/:docUid/signed-url', authenticateToken, security.requirePermission('documents:read'), async (req, res) => {
+  if (!documentsEnabled) return res.status(503).json(storageUnavailable);
   try {
     const docUid = req.params.docUid;
     const ctx = { usePostgres, pool, readLocalDb, writeLocalDb };
@@ -3635,6 +3650,7 @@ app.get('/api/documents/:docUid/file', async (req, res) => {
       req._docDisposition = req.query.disposition === 'attachment' ? 'attachment' : 'inline';
     }
 
+    if (!documentsEnabled) return res.status(503).json(storageUnavailable);
     const ctx = { usePostgres, pool, readLocalDb, writeLocalDb };
     const doc = await documentStorage.getDocumentByUid(ctx, docUid);
     if (!doc) {
@@ -5844,6 +5860,10 @@ app.post('/api/cards/export-pdf', authenticateToken, security.requirePermission(
 function publicBatchJob(job) {
   const result = { ...job };
   delete result.artifactPath;
+  if (!bulkJobsEnabled) {
+    result.downloadable = false;
+    result.downloadUrl = null;
+  }
   return result;
 }
 
@@ -5920,6 +5940,7 @@ function validateCardBatch(req, res, next) {
 
 // 12C. Phase 6 (P6-02) Async Bulk Vector ID Card Job Queue & Print-Ready PDF Artifact Pipeline
 app.post('/api/bulk-jobs', authenticateToken, security.requirePermission('cards:generate'), validateCardBatch, async (req, res) => {
+  if (!bulkJobsEnabled) return res.status(503).json(storageUnavailable);
   try {
     const body = req.body;
     const { employeeIds, filters, outputMode, layoutType, duplexMode } = req.cardBatch;
@@ -6007,6 +6028,7 @@ app.get('/api/bulk-jobs/:jobId', authenticateToken, security.requirePermission([
 });
 
 app.get('/api/bulk-jobs/:jobId/download', authenticateToken, security.requirePermission('cards:print'), async (req, res) => {
+  if (!bulkJobsEnabled) return res.status(503).json(storageUnavailable);
   try {
     const ctx = { usePostgres, pool, readLocalDb, writeLocalDb };
     const job = await bulkJobs.getBulkJob(ctx, req.params.jobId);

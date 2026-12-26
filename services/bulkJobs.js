@@ -22,6 +22,7 @@ function resolveArtifactsDir() {
   if (process.env.VSA_BULK_ARTIFACTS_DIR) {
     return path.resolve(process.env.VSA_BULK_ARTIFACTS_DIR);
   }
+  if (process.env.NODE_ENV === 'production') throw new Error('Private PDF storage is not configured.');
   if (process.env.VSA_TEST_MODE === '1') {
     return path.join(os.tmpdir(), 'vsa-test-bulk-artifacts');
   }

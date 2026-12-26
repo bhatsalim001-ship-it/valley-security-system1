@@ -66,6 +66,7 @@ function resolveDocumentsDir() {
   if (process.env.VSA_DOCS_DIR) {
     return path.resolve(process.env.VSA_DOCS_DIR);
   }
+  if (process.env.NODE_ENV === 'production') throw new Error('Private document storage is not configured.');
   if (process.env.VSA_TEST_MODE === '1') {
     return path.join(os.tmpdir(), 'vsa-test-private-docs');
   }
