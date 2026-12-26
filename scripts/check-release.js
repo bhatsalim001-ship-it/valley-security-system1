@@ -33,8 +33,16 @@ for (const file of sources) {
   }
 }
 let inline=0, structured=0;
-for(const name of fs.readdirSync('public').filter(f=>f.endsWith('.html'))) {
-  const html=fs.readFileSync(path.join('public',name),'utf8');
+const {createPublicSite, origin, paths}=require('../lib/publicSite');
+const site=createPublicSite();
+const urls=[...fs.readFileSync('public/sitemap.xml','utf8').matchAll(/<loc>([^<]+)<\/loc>/g)].map(m=>m[1]);
+if(JSON.stringify(urls.sort())!==JSON.stringify(paths.map(route=>origin+route).sort())) throw Error('Stale public sitemap');
+const documents=fs.readdirSync('public').filter(f=>f.endsWith('.html') && f!=='verification.html')
+  .map(name=>[name,fs.readFileSync(path.join('public',name),'utf8')]);
+documents.push(...site.html,['card verification',site.cardPortal],['missing page',site.notFound]);
+for(const [name,html] of documents) {
+  if(site.html.has(name) && (!html.includes('rel="canonical" href="'+origin+name+'"') ||
+    !html.includes('application/ld+json'))) throw Error('Missing public metadata for '+name);
   for(const [,attrs,code] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/ig)) {
     if (/\stype\s*=\s*["']application\/(?:ld\+)?json["']/i.test(attrs)) {
       try { JSON.parse(code); } catch (err) {

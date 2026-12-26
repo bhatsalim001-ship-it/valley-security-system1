@@ -1,5 +1,10 @@
 # Resume safely
 
+For OMEGA-058 use `git fetch origin refs/heads/omega/organic-search-visibility:refs/remotes/origin/omega/organic-search-visibility`
+and resume the SEO review branch. Keep local work and stashes intact.
+Compare to main at 96ddb25 and follow [the report](../../SEO-IMPLEMENTATION.md).
+The steps below apply to the earlier platform branch.
+
 Use a fresh clone of https://github.com/bhatsalim001-ship-it/valley-security-system1
 with `git clone --branch omega/full-platform-upgrade <url>` or inspect the existing
 checkout with `git status -sb`, `git remote -v`, `git fetch origin`,

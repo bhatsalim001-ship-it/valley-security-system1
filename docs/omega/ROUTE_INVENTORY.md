@@ -1,9 +1,9 @@
 # HTTP surface
 
-107 Express declarations from server.js. Lists the declared permission or entry flow.
+107 Express declarations from server.js, including a grouped public route. Lists the declared permission or entry flow.
 See SECURITY_REVIEW for roles. Handler checks, project scope, feature flags, rate limits,
 origin policy and site lock still apply. Static assets use protectHtmlPages and express.static.
-The fallback is Express 404. See FEATURE_INVENTORY for HTML screens and hash navigation.
+Unmatched public HTML returns a non-indexable 404. API errors remain separate. See FEATURE_INVENTORY for HTML screens and hash navigation.
 
 | Method | Path | Access or entry flow |
 |---|---|---|
@@ -15,7 +15,10 @@ The fallback is Express 404. See FEATURE_INVENTORY for HTML screens and hash nav
 | GET | `/IUST_Contacts.vcf` | employees:export |
 | GET | `/IUST_Employees.csv` | employees:export |
 | GET | `/login` | Public entry |
-| GET | `/home.html` | Public entry |
+| GET | `/home.html`, `/home`, `/contact.html`, `/services`, `/verification` | Public aliases in publicRedirect, 301 for clean URLs |
+| GET | `/services/security-guards`, `/services/manpower-outsourcing`, `/services/facility-management` | Public service catalogue |
+| GET | `/contact` | Public office and enquiry details |
+| GET | `/verification.html` | Public guide. Query-bearing card requests use private no-store HTML and separate API validation |
 | GET | `/` | Session-dependent |
 | GET | `/index.html` | Staff session |
 | GET | `/assets/:file` | Public entry |

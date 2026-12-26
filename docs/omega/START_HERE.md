@@ -2,8 +2,10 @@
 
 Valley Security's Express application manages employees, projects, onboarding,
 documents, badges and public verification. The owner requested an end-to-end
-audit, repairs, modernization, validation and durable handover. Work only on
-`omega/full-platform-upgrade`. The existing Render service auto-deploys main.
+audit, repairs, modernization, validation and durable handover. The original work is on
+`omega/full-platform-upgrade`. For the organic search review, resume
+`omega/organic-search-visibility` and read [SEO-IMPLEMENTATION.md](../../SEO-IMPLEMENTATION.md).
+The existing Render service auto-deploys main.
 Check [deployment recovery](DEPLOYMENT.md) before any push to main.
 
 Read [state](PROJECT_STATE.md), [progress](PROGRESS.json), [next steps](NEXT_STEPS.md),

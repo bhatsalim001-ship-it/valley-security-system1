@@ -48,8 +48,9 @@ class Inventory(HTMLParser):
             self.view = self.page
 
 
-for path in sorted((root / 'public').glob('*.html')):
-    Inventory(path)
+for directory in ('public', 'views'):
+    for path in sorted((root / directory).glob('*.html')):
+        Inventory(path)
 lines += ['', '## Source locations', '', '```text', *controls, '```']
 sources = [root / 'server.js', root / 'formProcessor.js', root / 'tests/lib/fixtureBase.js']
 for directory in ('lib', 'services', 'scripts'):

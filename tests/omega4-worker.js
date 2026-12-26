@@ -11,21 +11,21 @@ const { startIsolatedServer } = require('./lib/testEnv');
 
 async function installPrevious(page,port) {
   const prior=process.env.OMEGA_WORKER_FROM || '26';
-  const priorVersion=new Map([['26','2d1144b'],['31','f6992c8'],['32','3b88b9f']]).get(prior);
-  assert.ok(priorVersion, 'Choose worker 26, 31 or 32');
+  const priorVersion=new Map([['26','2d1144b'],['31','f6992c8'],['32','3b88b9f'],['33','96ddb25']]).get(prior);
+  assert.ok(priorVersion, 'Choose worker 26, 31, 32 or 33');
   const worker=execFileSync('git',['show',priorVersion+':public/sw.js']);
   // v32 checks the MIME type of every required asset before activation.
   const assets=new Map([
-    ['/offline.html','text/html'], ['/styles.css','text/css'], ['/icon-512.png','image/png'],
+    ['/offline.html','text/html'], ['/styles.css','text/css'], ['/accessibility.css?v=4','text/css'], ['/icon-512.png','image/png'],
     ['/favicon.png','image/png'], ['/manifest.json','application/manifest+json']
   ]);
   const oldServer=http.createServer((req,res)=>{
     if (req.url==='/sw.js') {
       res.writeHead(200,{'Content-Type':'application/javascript','Cache-Control':'no-store'});
       res.end(worker);
-    } else if (prior==='32' && assets.has(req.url)) {
+    } else if (['32','33'].includes(prior) && assets.has(req.url)) {
       res.writeHead(200,{'Content-Type':assets.get(req.url)});
-      res.end(execFileSync('git',['show',priorVersion+':public'+req.url]));
+      res.end(execFileSync('git',['show',priorVersion+':public'+req.url.split('?')[0]]));
     } else {
       res.writeHead(200,{'Content-Type':'text/html'});
       res.end('<title>Old fixture</title>');

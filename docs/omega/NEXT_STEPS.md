@@ -1,4 +1,12 @@
-# OMEGA-057 · Confirm the Render retry
+# OMEGA-059 · Review the organic search branch
+
+Compare `omega/organic-search-visibility` against 96ddb25. Read
+[SEO-IMPLEMENTATION.md](../../SEO-IMPLEMENTATION.md) for reproduction, domain
+checks and the external work. No main push or rollout without owner approval.
+Verify the host, contact details and Google accounts separately. Record any
+changes to services, address or public business name before publishing.
+
+## Previous OMEGA-057 retry
 
 The existing host automatically deploys main. The owner approved a retry
 after 4d8da98 exited on KILL_SWITCH_KEY. Compare the main SHA with the active
@@ -6,8 +14,8 @@ revision on Render and check the startup log and /api/health. See
 [DEPLOYMENT](DEPLOYMENT.md) for the console, origin and storage warnings.
 If emergency control is needed, arrange a separate random key with the
 owner. Never request secret values in chat or paste them into Git.
-If another error is present, preserve only its redacted message. The hosted
-result is unverified. Do not trigger a second deployment to update the log.
+If another error is present, preserve only its redacted message. The owner reported no further errors. Independent hosted
+verification remains open. Do not trigger a second deployment to update the log.
 
 ## OMEGA-050 · Hosted staging acceptance
 

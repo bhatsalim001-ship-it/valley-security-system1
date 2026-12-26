@@ -587,3 +587,28 @@ worked while the site was enabled. A valid key created a private control
 session. A subsequent restart with an invalid key preserved the disabled site.
 Captured output contained no fixture keys or database password. Hosted
 deployment success remains unconfirmed.
+
+## OMEGA-058 · Organic search
+
+Baseline 96ddb25, application b91c921 on omega/organic-search-visibility.
+See [SEO-IMPLEMENTATION.md](../../SEO-IMPLEMENTATION.md) for the full methods,
+per-page results, operator steps and external limits. Lighthouse 13.9.1 with
+Chromium 156, three local mobile runs per homepage, measured median LCP
+4.36 s before and 1.13 s after. Transferred bytes fell from 774,345 to
+138,609. No field performance, Google ranking or live verification is implied.
+
+43 standard commands and 42 additional invocations passed. The dedicated
+SEO test validated six documents, 17 local targets, XML, structured data,
+enquiry links, 24 layouts, 12 axe scans, privacy and mocked analytics.
+Compared the six-document UI contract against 96ddb25 and verified the v33
+worker upgrade. Fixed AVIF MIME handling and mobile detail page margins.
+The earlier worker fixture lacked a required versioned accessibility sheet,
+and the raw contract scan missed the new rendered head. Corrected both
+and retested. The portal retains its original card loading indicator.
+URL checks through this workspace's proxy returned 403 before reaching the
+official site. No direct Google account changes or live queries were made.
+
+The clean production dependency build passed. The QA-only pdf-parse import
+required the separate development package path for the TLS restore harness.
+The rerun on Node 26.15.1 passed with an isolated cluster on loopback and
+the unchanged production bundle. All data was synthetic.
