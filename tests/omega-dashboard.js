@@ -1,7 +1,7 @@
 'use strict';
 // Run through safe_test_runner with Playwright on NODE_PATH. No live staff or services.
 const assert = require('node:assert/strict');
-const { chromium } = require('playwright');
+const { launchOmegaBrowser } = require('./lib/omegaBrowser');
 const { startIsolatedServer } = require('./lib/testEnv');
 
 async function run() {
@@ -15,7 +15,7 @@ async function run() {
   const fixture = await startIsolatedServer({ port: 4478, seedDb: { employees } });
   let browser;
   try {
-    browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+    browser = await launchOmegaBrowser();
     const page = await browser.newPage({ reducedMotion: 'reduce', serviceWorkers: 'block' });
     const errors = [];
     page.on('pageerror', error => errors.push(error.name));
@@ -116,6 +116,9 @@ async function run() {
           }
           return problems;
         });
+        if (width === 320 && height === 812 && process.env.OMEGA_DASHBOARD_CAPTURE) {
+          await page.locator('#analytics-dimension-tabs').screenshot({ path: process.env.OMEGA_DASHBOARD_CAPTURE });
+        }
         assert.deepEqual(issues, [], width + '×' + height + ' ' + JSON.stringify(issues));
       }
     }

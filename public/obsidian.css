@@ -294,7 +294,13 @@
   #view-dashboard .stat-card-body { flex-direction:column; }
   #view-dashboard .stat-card-action { width:16px; }
   #view-dashboard .pending-alert-btn { width:100%; min-height:44px; }
-  #analytics-dimension-tabs .btn { flex:1 1 28%; min-height:44px; }
+  /* Keep the long group names intact when a third column would clip them. */
+  #analytics-dimension-tabs .btn {
+    flex:1 1 max(28%, 8.5em);
+    min-height:44px;
+    white-space:normal;
+    overflow-wrap:anywhere;
+  }
 }
 
 /* Directory, projects and registration */

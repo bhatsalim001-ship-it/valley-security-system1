@@ -2,10 +2,10 @@
   "project": "Valley Security System",
   "mission": "OMEGA",
   "branch": "omega/cross-browser-review",
-  "current_phase": "23",
-  "current_task": "OMEGA-062",
-  "last_verified_commit": "ca3aec610d24d118f0053d1713bf45cd23929a12",
-  "last_updated_utc": "2026-12-31T05:36:14Z",
+  "current_phase": "21",
+  "current_task": "OMEGA-063",
+  "last_verified_commit": "21c90bfc92914595ce5708fae1805f4a22236fb8",
+  "last_updated_utc": "2026-12-31T05:37:07Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -60,10 +60,11 @@
     "OMEGA-057",
     "OMEGA-058",
     "OMEGA-60",
-    "OMEGA-61"
+    "OMEGA-61",
+    "OMEGA-62"
   ],
   "in_progress_tasks": [
-    "OMEGA-062"
+    "OMEGA-063"
   ],
   "remaining_tasks": [
     "OMEGA-050",
@@ -136,17 +137,16 @@
     "OMEGA-057 Render starts with invalid optional console keys locked and preserves the saved site-off state",
     "OMEGA-058 Local search implementation, six prerendered pages, contact actions, privacy and analytics opt-in on synthetic visits",
     "OMEGA-60 Run the PostgreSQL recovery drill on authenticated loopback TCP",
-    "OMEGA-61 Let pending requests run between expensive PDF faces"
+    "OMEGA-61 Let pending requests run between expensive PDF faces",
+    "OMEGA-62 Fit the dashboard group controls in Firefox and extend local three-engine coverage"
   ],
-  "failed_tests": [
-    "Firefox dashboard group labels at 320px. Recheck after layout repair."
-  ],
+  "failed_tests": [],
   "unverified_features": [
     "Independent hosted Render status, emergency access and availability of private files",
     "Hosted staging restore, edge TLS, proxy and durable private storage",
     "Physical CR80 and duplex calibration, real QR and barcode scanners",
     "Live Google OAuth, Gemini, Telegram and CallMeBot integrations",
-    "Current Firefox and WebKit, real mobile install, camera and assistive technology",
+    "Real mobile installation, camera hardware and assistive technology",
     "Business, licensing, retention and rollback approval",
     "Sustained representative capacity on the target host",
     "Google account verification, live crawl, indexing, Maps, rankings, enquiries and field performance"
@@ -160,5 +160,5 @@
     "Dedicated SEO branch from main 96ddb25. Merged by PR #9. No equipment services or invented business details.",
     "PR #9 merged at bbb27e4. Owner approved omega/cross-browser-review and GitHub plus local tests only. Earlier hosting instructions are historical."
   ],
-  "next_action": "Recheck the Firefox dashboard label fix and local analytics coverage. Finish the integrated browser, layout and print checks."
+  "next_action": "Reproduce delayed camera permission and lens-switch cancellation on an isolated registration page. Verify stream cleanup before final review."
 }

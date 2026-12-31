@@ -2,7 +2,7 @@
 // Requires the same external Playwright + axe QA installation as omega-home.
 const assert = require('node:assert/strict');
 const {randomBytes} = require('node:crypto');
-const {chromium} = require('playwright');
+const { launchOmegaBrowser } = require('./lib/omegaBrowser');
 const {startIsolatedServer, loginApi} = require('./lib/testEnv');
 const {origin, paths, publicRedirect, createPublicSite} = require('../lib/publicSite');
 const {name, phone, email} = (() => {
@@ -158,6 +158,67 @@ async function audit(browser, fixture) {
   console.log('PASS six server-rendered pages, XML, robots, linked data, contact details, redirects, privacy, 24 layouts, 12 axe scans and',links.size,'local link targets');
 }
 
+// This context has no fetch, page, resource loader or navigation. The origin
+// is only a string input for the production guard. Appending a tag records its
+// URL in memory. No analytics code or business contact is ever contacted.
+function measureConsent(id, overrides = {}) {
+  class HTMLElement extends EventTarget { hidden = true; }
+  class HTMLButtonElement extends HTMLElement {
+    click() { this.dispatchEvent(new Event('click')); }
+  }
+  const choice = new HTMLElement();
+  const allow = new HTMLButtonElement();
+  const decline = new HTMLButtonElement();
+  const tags = [];
+  const document = Object.assign(new EventTarget(), {
+    currentScript: {dataset:{measurement:id}},
+    querySelector: selector => selector === '.consent' ? choice : null,
+    getElementById: selector => ({'allow-usage':allow, 'decline-usage':decline})[selector],
+    createElement: tag => { assert.equal(tag, 'script'); return {}; },
+    head: {append: tag => tags.push(tag.src)}
+  });
+  const window = {};
+  const location = {origin, pathname:'/contact', search:''};
+  const context = {document, window, location, HTMLElement, HTMLButtonElement, navigator:{}, ...overrides};
+  require('node:vm').runInNewContext(require('node:fs').readFileSync('public/agency-analytics.js','utf8'),context);
+  function contact(protocol) {
+    const event = new Event('click');
+    Object.defineProperty(event, 'target', {value:{closest: () => ({protocol})}});
+    document.dispatchEvent(event);
+  }
+  return {choice, allow, decline, tags, window, contact};
+}
+
+function consentChecks(id) {
+  const rejected = measureConsent(id);
+  assert.equal(rejected.choice.hidden, false);
+  rejected.decline.click();
+  assert.equal(rejected.choice.hidden, true);
+  assert.deepEqual(rejected.tags, []);
+  for (const privacy of [{navigator:{globalPrivacyControl:true}}, {navigator:{doNotTrack:'1'}},
+    {location:{origin,search:'?fixture=1'}}, {location:{origin:'https://example.invalid'}}]) {
+    const state = measureConsent(id, privacy);
+    assert.ok(state.choice.hidden);
+    state.allow.click();
+    assert.deepEqual(state.tags, []);
+  }
+  const {allow, tags, window, contact, choice} = measureConsent(id);
+  assert.deepEqual(tags, []);
+  allow.click();
+  assert.equal(tags.length,1);
+  assert.ok(tags[0].endsWith('/gtag/js?id='+id));
+  contact('tel:');
+  contact('mailto:');
+  contact('https:');
+  allow.click();
+  contact('tel:');
+  assert.ok(choice.hidden);
+  assert.equal(window['ga-disable-'+id],true);
+  assert.equal(tags.length,1);
+  const events=Array.from(window.dataLayer).filter(item=>item[0]==='event').map(item=>[item[1],{...item[2]}]);
+  assert.deepEqual(events,[['contact_click',{method:'phone'}],['contact_click',{method:'email'}]]);
+}
+
 async function analytics(browser) {
   const id='G-'+randomBytes(5).toString('hex').toUpperCase();
   const token=randomBytes(24).toString('hex');
@@ -170,36 +231,23 @@ async function analytics(browser) {
       if (route!=='/verification.html') assert.match(res.headers.get('x-robots-tag'),/noindex/);
     }
     const page=await browser.newPage({serviceWorkers:'block'});
-    let external=0;
-    // Intercept every request. No call to Google or the business leaves loopback.
-    await page.route('**/*',async route=>{
-      const url=new URL(route.request().url());
-      if (url.origin===origin) {
-        const response=await fetch(fixture.baseUrl+url.pathname+url.search,{redirect:'manual'});
-        const headers=Object.fromEntries(response.headers);
-        delete headers['content-encoding'];
-        delete headers['content-length'];
-        return route.fulfill({status:response.status,headers,body:Buffer.from(await response.arrayBuffer())});
-      }
-      external++;
-      return route.fulfill({status:200,contentType:'application/javascript',body:''});
+    const external = [];
+    await page.route('**/*',route=>{
+      const url = new URL(route.request().url());
+      if (url.origin === fixture.baseUrl) return route.continue();
+      external.push(url.protocol);
+      return route.abort();
     });
-    await page.goto(origin+'/');
+    await page.goto(fixture.baseUrl+'/');
     assert.equal(await page.locator('meta[name=google-site-verification]').getAttribute('content'),token);
-    assert.equal(external,0);
-    await page.locator('#decline-usage').click();
-    assert.equal(external,0);
-    await page.goto(origin+'/contact');
-    await page.evaluate(()=>document.addEventListener('click',e=>{if(e.target.closest('a'))e.preventDefault();}));
-    await page.locator('#allow-usage').click();
-    await page.locator('a[href^="tel:"]').click();
-    await page.locator('a[href^="mailto:"]').click();
-    await page.locator('#allow-usage').click();
-    await page.locator('a[href^="tel:"]').click();
-    const events=await page.evaluate(()=>window.dataLayer.filter(item=>item[0]==='event').map(item=>[item[1],item[2]]));
-    assert.deepEqual(events,[['contact_click',{method:'phone'}],['contact_click',{method:'email'}]]);
-    assert.equal(external,1);
-    console.log('PASS optional site verification, opt-in, contact intents and withdrawal with the tag mocked');
+    await page.goto(fixture.baseUrl+'/contact');
+    assert.equal(await page.locator('script[src="/agency-analytics.js"]').getAttribute('data-measurement'),id);
+    assert.equal(await page.locator('.consent').count(),1);
+    assert.ok(await page.locator('.consent').isHidden(), 'No live measurement on a test origin');
+    assert.equal(await page.evaluate(()=>window.dataLayer === undefined),true);
+    assert.deepEqual(external,[]);
+    consentChecks(id);
+    console.log('PASS local verification metadata and offline consent, privacy signals, contact intents and withdrawal');
   } finally { await fixture.stop(); }
 }
 
@@ -211,7 +259,7 @@ async function run() {
   const fixture=await startIsolatedServer({port:4518,extraEnv:{GA4_MEASUREMENT_ID:'',GOOGLE_SITE_VERIFICATION:''}});
   let browser;
   try {
-    browser=await chromium.launch({executablePath:process.env.CHROME_PATH});
+    browser=await launchOmegaBrowser();
     await audit(browser,fixture);
     await analytics(browser);
   } finally {

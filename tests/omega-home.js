@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { chromium } = require('playwright');
+const { launchOmegaBrowser } = require('./lib/omegaBrowser');
 const { startIsolatedServer } = require('./lib/testEnv');
 
 async function run() {
@@ -9,7 +9,7 @@ async function run() {
   const f = await startIsolatedServer({ port: 4470 });
   let browser;
   try {
-    browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+    browser = await launchOmegaBrowser();
     const page = await browser.newPage({ reducedMotion: 'reduce', serviceWorkers: 'block' });
     const failures = [];
     page.on('pageerror', error => failures.push(error.name));
@@ -57,7 +57,7 @@ async function run() {
       if (issues.overlap || issues.overflow) failures.push({ width, issues });
     }
     assert.deepEqual(failures, []);
-    console.log('PASS public home, 15 widths, Chromium layout and three axe scans');
+    console.log('PASS public home, 15 widths, navigation and three axe scans');
   } finally {
     await browser?.close();
     await f.stop();

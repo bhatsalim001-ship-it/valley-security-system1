@@ -22,3 +22,10 @@ In Templates the orientation control can grow up to 232px inside the wrapping
 command group. The layout check measures each label with the current font and
 allows for padding and the native dropdown indicator. Check both themes after a
 font change. Native control rendering may differ across platforms.
+
+## Narrow grouping controls
+
+On screens up to 768 px, each workforce grouping button reserves at least
+8.5 em of preferred width. The six names fit in two columns at 320 px and
+wrap when text is enlarged. A button may grow taller than the 44 px minimum.
+Keep the selected state and the order of all six groupings.

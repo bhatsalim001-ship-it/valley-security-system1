@@ -639,3 +639,27 @@ a matching file checksum and correct QR resolution. See PERFORMANCE.md
 for five alternating timer trials per build and the observed throughput
 tradeoff. Lint, build, print sides, seven fitting sheet combinations,
 shutdown with an accepted export and browser selection checks passed.
+
+## OMEGA-62 · Fit the dashboard group controls in Firefox and extend local three-engine coverage
+
+QA installation outside the production dependencies. With OMEGA_BROWSER
+set to chromium, firefox and webkit, run tests/seo.js, omega-home.js,
+omega-dashboard.js, omega-session.js, omega4-interactions.js and
+omega4-print.js through the safe runner. Set a fresh OMEGA_PRINT_FILE
+for each print run. Chromium 158.0.8127.0, Firefox 162.0.1 and WebKit 27.2
+passed these six scripts per engine after the Firefox correction.
+
+Firefox at 320×812 initially clipped Department and Designation. Inspected
+the corrected two-column captures in Firefox and WebKit. Confirmed controls
+at 14 widths in two orientations, server failures and retries, keyboard
+navigation, staff session changes, search, reports and print geometry.
+Home passed 15 widths, 125% text enlargement at four widths and three axe
+checks per browser. Each engine also exercised the six public pages across
+24 layouts, 12 axe checks and 17 internal link targets.
+
+The earlier consent test navigated to the official address with interception
+and was stopped by automatic review. The replacement navigates to the local
+fixture only. It verifies the inactive local tag in each browser and runs
+the actual consent script in a network-free Node context with synthetic DOM
+events for privacy preferences, opt-in, contact intent and withdrawal.
+External tracking and real assistive technology remain untested.

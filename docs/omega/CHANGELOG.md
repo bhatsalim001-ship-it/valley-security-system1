@@ -92,3 +92,5 @@
 - OMEGA-60 · Run the PostgreSQL recovery drill on authenticated loopback TCP.
 
 - OMEGA-61 · Let pending requests run between expensive PDF faces.
+
+- OMEGA-62 · Fit the dashboard group controls in Firefox and extend local three-engine coverage.

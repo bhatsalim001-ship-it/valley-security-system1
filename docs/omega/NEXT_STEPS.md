@@ -1,6 +1,6 @@
-# OMEGA-062 · Continue on omega/cross-browser-review
+# OMEGA-063 · Continue on omega/cross-browser-review
 
-Recheck the Firefox dashboard label fix and local analytics coverage. Finish the integrated browser, layout and print checks.
+Reproduce delayed camera permission and lens-switch cancellation on an isolated registration page. Verify stream cleanup before final review.
 
 Use [RECOVERY](RECOVERY.md) to compare the branch with main first. Keep
 checks local to synthetic fixtures. Do not deploy or contact providers.
