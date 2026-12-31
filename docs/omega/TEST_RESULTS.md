@@ -680,3 +680,31 @@ crop, Escape, focus return and page exit. Existing registration tests with
 browser enabled passed on JSON and a fresh PostgreSQL store. Smart capture,
 onboarding, signed upload, CSV, build and lint passed. Real devices remain
 an owner acceptance step.
+
+## OMEGA-064 · Reconcile the merged baseline, local regression results and release limitations
+
+From bbb27e4 the baseline passed 42 of 43 standard commands. The repeat
+sweep passed 43 of 43, including build, lint, security, audit, print,
+phases 2–11 and all remaining root verify_*.test.js scripts through the
+safe runner. The 500-card paired probe maximum on the sweep was 206 ms.
+After the camera fix the affected registration checks were rerun. Further
+repeats passed acceptance 24/24, phase 6 29/29 (175 ms maximum) and
+phase 11 73/73. External services were excluded.
+
+The integrated print, sheet, browser print, card export and designer tests
+passed, including the 300 DPI ZIP, mirrored sides and cleanup. Scanning
+passed 16/16 digital cases. Graceful shutdown and card export passed on
+disposable PostgreSQL. The preflight harness refused all 37 negative cases.
+Public entry, icons, and worker upgrades from 26, 31, 32 and 33 to 34
+passed. The inventory matched all 693 static control declarations.
+
+With OMEGA_WCAG=1 and a fresh absolute OMEGA_CAPTURE directory,
+tests/omega4-layout.js measured 23 cases × 15 widths for 345 results.
+There were zero observed page or monitored control overflows, broken
+images or captured page errors, and zero violations across 46 extended
+axe scans. Inspected light and dark mobile dashboard images and grouping
+controls at 320 px. Retained no screenshots, raw test logs or personal
+records in Git. The camera follow-up changed scripting only.
+
+Latest verified application code is 9b3911a. Compare the tip against the
+remote as in RECOVERY.md. The closing checkpoint changes documentation only.

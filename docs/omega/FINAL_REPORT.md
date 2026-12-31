@@ -1,4 +1,79 @@
-# Project Omega handover through OMEGA-049
+# Cross-browser review · 31 December 2026
+
+**Three application defects were reproduced and fixed on the review branch.**
+The application changes are verified locally. This review is limited to GitHub
+and synthetic tests. No production release, hosting change or
+database migration on retained data was authorized or performed in this pass.
+
+[Review branch](https://github.com/bhatsalim001-ship-it/valley-security-system1/tree/omega/cross-browser-review) ·
+[Changes from main](https://github.com/bhatsalim001-ship-it/valley-security-system1/compare/bbb27e4...omega/cross-browser-review) ·
+[Verified application commit](https://github.com/bhatsalim001-ship-it/valley-security-system1/commit/9b3911a31b77e45252f80a5646511dceab34edd7)
+
+The owner requested continuation from the other account. The baseline is
+the [PR #9 merge](https://github.com/bhatsalim001-ship-it/valley-security-system1/commit/bbb27e494205c44b75592ed39b3413700b7f63a0).
+Its first parent 96ddb25 includes the platform work through OMEGA-057.
+Its tree matches 33b70b3, which contains the OMEGA-058 public pages.
+The new branch preserves both histories. No earlier draft was reapplied.
+
+## Findings since bbb27e4
+
+The three P1 application findings correspond to tasks 061–063. Count each
+row once. The additional test infrastructure change in 060 and this report
+are excluded. Previous reviews had different baselines and are reported
+separately below.
+
+| Feature | Original issue | Change | Evidence | Status |
+| --- | --- | --- | --- | --- |
+| Bulk card PDFs | Requests could wait behind 15 cards and their backs | Check elapsed time between faces while retaining the existing progress callbacks | [21c90bf](https://github.com/bhatsalim001-ship-it/valley-security-system1/commit/21c90bf) and [timing comparison](PERFORMANCE.md) | Verified locally |
+| Staff dashboard | Firefox clipped two group labels at 320 px | Give each control enough width and wrap groups onto additional rows | [a56ec48](https://github.com/bhatsalim001-ship-it/valley-security-system1/commit/a56ec48), three engines, 14 widths, two orientations | Verified locally |
+| Registration camera | A pending lens change could reopen the camera after Cancel | Discard late responses, stop tracks and detach the preview on exit or failed switch | [9b3911a](https://github.com/bhatsalim001-ship-it/valley-security-system1/commit/9b3911a), three engines with generated frames | Verified in simulation |
+
+The [recovery fixture](https://github.com/bhatsalim001-ship-it/valley-security-system1/commit/ca3aec6)
+now uses password-authenticated loopback TCP without a Unix socket.
+There are no new runtime dependencies, environment variables, permissions,
+schema changes, card formats or QR URL changes.
+
+## Verification
+
+- The 43-command sweep passed on repeat. The last registration edit was
+  followed by targeted browser and database repeats, build, lint and the
+  acceptance, bulk and phase 11 tests. See [test results](TEST_RESULTS.md).
+- The 500-card test recorded a 932 ms maximum health and job-status probe
+  before the fix. The next runs recorded 151, 206 and 175 ms. The local
+  CR80 sample took longer overall under shared load. Hosted capacity still requires
+  separate measurement.
+- Chromium, Firefox and WebKit exercised the homepage, six public routes,
+  dashboard, login and logout, staff workflows, digital print geometry and
+  camera lifecycle. The consent logic ran separately with no network.
+- Chromium measured 345 view, width and theme cases and 46 extended axe
+  scans. No monitored overflow, broken images, captured script errors or
+  automated violations were reported. Manual assistive technology remains open.
+- All 16 automatic QR and barcode raster checks passed. Physical stock,
+  duplex registration and device camera performance still need real hardware.
+- Isolated PostgreSQL recovery verified 1,460 hashes, startup over TLS,
+  a matched document and PDF, and one record after simultaneous registration.
+
+## Release decision and continuation
+
+Seven acceptance checks remain open. The P0 item is hosted persistence and
+restore (050). Five P1 items cover physical printing, providers, devices,
+business approval and search verification (051–054 and 059). The P2 item
+is hosted capacity (055). Their status reflects missing acceptance evidence. Keep the review branch separate from auto-deploying main.
+
+Read [recovery](RECOVERY.md), [current progress](PROGRESS.json) and
+[next steps](NEXT_STEPS.md). Compare the review branch with GitHub before
+continuing. After separate authorization, begin 050 with a staged restore
+using matched synthetic data and private volumes. See the [configuration
+and acceptance checklist](DEPLOYMENT.md), [database procedure](DATABASE.md)
+and [search plan](../../SEO-IMPLEMENTATION.md). Do not initiate a rollout
+from this report.
+
+---
+
+## Historical handover through OMEGA-049
+
+The following report describes an earlier checkout. Its branch and release
+instructions are superseded by the current review above.
 
 **Subsequent incident.** Render auto-deployed fc50b7c and rejected
 PUBLIC_ORIGIN during startup. The retry on 4d8da98 passed that check and

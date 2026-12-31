@@ -96,3 +96,5 @@
 - OMEGA-062 · Fit the dashboard group controls in Firefox and extend local three-engine coverage.
 
 - OMEGA-063 · Release stale camera streams after cancellation, denial or page exit.
+
+- OMEGA-064 · Reconcile the merged baseline, local regression results and release limitations.

@@ -133,7 +133,8 @@ gate. Recheck the existing host's deployment policy before any main push.
    Firefox and WebKit installed, set OMEGA_BROWSER to each engine and run
    seo.js, omega-home.js, omega-dashboard.js, omega-session.js,
    omega4-interactions.js, omega4-print.js and omega-camera-lifecycle.js
-   using the safe runner. The camera test uses synthetic canvas frames. Give each print run a new OMEGA_PRINT_FILE. Verify actual iOS and
+   using the safe runner. The camera test uses synthetic canvas frames.
+   Give each print run a new OMEGA_PRINT_FILE. Verify actual iOS and
    Android installation, update, offline visit, reconnect, photo permission
    denial and camera release. Test keyboard-only sign-in and recovery, dialog
    dismissal, reading order, validation announcements and dashboard controls

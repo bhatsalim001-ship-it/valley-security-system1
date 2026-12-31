@@ -2,10 +2,10 @@
   "project": "Valley Security System",
   "mission": "OMEGA",
   "branch": "omega/cross-browser-review",
-  "current_phase": "16",
-  "current_task": "OMEGA-064",
-  "last_verified_commit": "a56ec48cc7aa671d6441c160ef301deaaac0d2c9",
-  "last_updated_utc": "2026-12-31T05:39:43Z",
+  "current_phase": "30",
+  "current_task": "OMEGA-050",
+  "last_verified_commit": "9b3911a31b77e45252f80a5646511dceab34edd7",
+  "last_updated_utc": "2026-12-31T05:41:25Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -62,11 +62,10 @@
     "OMEGA-060",
     "OMEGA-061",
     "OMEGA-062",
-    "OMEGA-063"
-  ],
-  "in_progress_tasks": [
+    "OMEGA-063",
     "OMEGA-064"
   ],
+  "in_progress_tasks": [],
   "remaining_tasks": [
     "OMEGA-050",
     "OMEGA-051",
@@ -140,7 +139,8 @@
     "OMEGA-060 Run the PostgreSQL recovery drill on authenticated loopback TCP",
     "OMEGA-061 Let pending requests run between expensive PDF faces",
     "OMEGA-062 Fit the dashboard group controls in Firefox and extend local three-engine coverage",
-    "OMEGA-063 Release stale camera streams after cancellation, denial or page exit"
+    "OMEGA-063 Release stale camera streams after cancellation, denial or page exit",
+    "OMEGA-064 Reconcile the merged baseline, local regression results and release limitations"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -162,5 +162,5 @@
     "Dedicated SEO branch from main 96ddb25. Merged by PR #9. No equipment services or invented business details.",
     "PR #9 merged at bbb27e4. Owner approved omega/cross-browser-review and GitHub plus local tests only. Earlier hosting instructions are historical."
   ],
-  "next_action": "Reconcile the merged baseline against the review branch, check the final integration evidence and record the remaining device and release checks."
+  "next_action": "Review the changes from bbb27e4 through 9b3911a on the dedicated branch. Keep release on hold. The next external acceptance gate requires a separately approved staging target with persistent private volumes and a matched synthetic database restore."
 }

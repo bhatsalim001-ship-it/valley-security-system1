@@ -19,7 +19,7 @@ interactive use `npm run init:local` once and `npm start` on loopback port 3000.
 See [README](../../README.md) for setup. For tests skip initialization, set
 CHROME_PATH to Chromium and run `npm run lint`, `npm test`, `npm run test:security`,
 `npm run test:audit`, `npm run test:print` and each test:phase2 through test:phase11.
-See [results](TEST_RESULTS.md) for additional checks.
+See [results](TEST_RESULTS.md) for additional checks, including the local cross-browser matrix.
 
 If interrupted, follow [recovery](RECOVERY.md). Compare evidence and changed
 files since the last verified commit before picking the first pending action.

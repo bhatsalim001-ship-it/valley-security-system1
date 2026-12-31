@@ -1,6 +1,7 @@
 # Findings and evidence
 
-The initial report covers the first repair pass. See TASK_TRACKER.md for commit
+See [the 31 December review](FINAL_REPORT.md) for the latest findings.
+The following report covers the first repair pass. See TASK_TRACKER.md for commit
 references and TEST_RESULTS.md for environment details and limitations.
 
 | Observation | Change | Evidence |

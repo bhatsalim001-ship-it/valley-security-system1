@@ -1,8 +1,8 @@
 # Remaining release risks
 
-Render 4d8da98 passed the origin check and stopped at KILL_SWITCH_KEY.
-OMEGA-057 passed isolated startup tests. Hosted startup, emergency access
-and file capabilities require confirmation.
+An earlier hosted build exited at the emergency console configuration step.
+The startup fix passed isolated tests. The current hosted revision, emergency
+access and private file capabilities require separate confirmation.
 The checks below still block a release decision. Priorities reflect potential
 impact. A blocked check does not establish a defect on a live installation.
 
