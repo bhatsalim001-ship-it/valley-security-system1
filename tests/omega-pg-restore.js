@@ -38,7 +38,9 @@ async function run() {
   const pgCtl = args => execFileSync(path.join(bin, 'pg_ctl'), ['-D', pg, '-w', ...args]);
   let running = false;
   function start() {
-    pgCtl(['-l',path.join(scratch,'cluster.log'),'-o','-h 127.0.0.1 -p 55451 -k ' + scratch,'start']);
+    // Every client uses authenticated loopback TCP. Avoid the extra local
+    // socket so this drill also runs on hosts without Unix socket support.
+    pgCtl(['-l',path.join(scratch,'cluster.log'),'-o',"-h 127.0.0.1 -p 55451 -c unix_socket_directories=''",'start']);
     running = true;
   }
   function stop() {

@@ -1,9 +1,25 @@
 # Resume safely
 
-For OMEGA-058 use `git fetch origin refs/heads/omega/organic-search-visibility:refs/remotes/origin/omega/organic-search-visibility`
-and resume the SEO review branch. Keep local work and stashes intact.
-Compare to main at 96ddb25 and follow [the report](../../SEO-IMPLEMENTATION.md).
-The steps below apply to the earlier platform branch.
+Use the owner-approved review branch. Start with a clean checkout, preserve
+uncommitted changes separately and compare remote tips before continuing.
+
+```sh
+git fetch origin refs/heads/omega/cross-browser-review:refs/remotes/origin/omega/cross-browser-review refs/heads/main:refs/remotes/origin/main
+git switch omega/cross-browser-review
+git status -sb
+git log -8 --oneline --decorate
+git merge-base --is-ancestor bbb27e4 HEAD
+git rev-parse HEAD origin/omega/cross-browser-review
+git diff --stat origin/main...HEAD
+python3 scripts/omega-inventory.py --check
+```
+
+Confirm the tips agree before testing. Read START_HERE, PROJECT_STATE,
+PROGRESS.json, NEXT_STEPS and MASTER_PROMPT. Use Node 24 with npm ci.
+Use only isolated synthetic fixtures. Commit to the review branch and check
+the remote commit and tree before handover. Never force a divergent update.
+
+## Historical platform recovery
 
 Use a fresh clone of https://github.com/bhatsalim001-ship-it/valley-security-system1
 with `git clone --branch omega/full-platform-upgrade <url>` or inspect the existing

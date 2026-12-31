@@ -2,11 +2,11 @@
 
 Valley Security's Express application manages employees, projects, onboarding,
 documents, badges and public verification. The owner requested an end-to-end
-audit, repairs, modernization, validation and durable handover. The original work is on
-`omega/full-platform-upgrade`. For the organic search review, resume
-`omega/organic-search-visibility` and read [SEO-IMPLEMENTATION.md](../../SEO-IMPLEMENTATION.md).
-The existing Render service auto-deploys main.
-Check [deployment recovery](DEPLOYMENT.md) before any push to main.
+audit, repairs, modernization, validation and durable handover. Resume on
+`omega/cross-browser-review`. This branch starts from bbb27e4, the PR #9
+merge on main. It includes the previous platform and organic search branches.
+Keep this review on GitHub and local fixtures only. Main auto-deploys.
+See [the search report](../../SEO-IMPLEMENTATION.md) for the public pages.
 
 Read [state](PROJECT_STATE.md), [progress](PROGRESS.json), [next steps](NEXT_STEPS.md),
 [tracker](TASK_TRACKER.md) and the [complete brief](MASTER_PROMPT.md) first.

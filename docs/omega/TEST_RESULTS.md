@@ -612,3 +612,20 @@ The clean production dependency build passed. The QA-only pdf-parse import
 required the separate development package path for the TLS restore harness.
 The rerun on Node 26.15.1 passed with an isolated cluster on loopback and
 the unchanged production bundle. All data was synthetic.
+
+## OMEGA-60 · Run the PostgreSQL recovery drill on authenticated loopback TCP
+
+Started from the verified GitHub main commit bbb27e4. The prior head
+96ddb25 is its first parent and the PR #9 tree matches 33b70b3. Used
+a clean Node 24.24.0 install, npm ci and synthetic data. No earlier drafts
+were carried over. The baseline passed 42 of 43 commands. Phase 6 recorded
+932 ms during concurrent work and stopped after the download check.
+
+The initial cold restore could not open a Unix socket in this environment.
+The fixture now listens only on 127.0.0.1 with password authentication.
+Run OMEGA_RENDER_SMOKE=1 with OMEGA_PG_BIN and the safe runner as in
+DATABASE.md. PostgreSQL 17.12 passed recovery with 1,460 file hashes,
+TLS startup, mounted and unmounted cases, console state across restarts,
+and simultaneous intake creating one record and one card. Nine separate
+fresh clusters passed migrations, status, documents, reports, inbox,
+directory, edit conflicts, registration and shutdown. No live systems used.
