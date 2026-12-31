@@ -629,3 +629,13 @@ TLS startup, mounted and unmounted cases, console state across restarts,
 and simultaneous intake creating one record and one card. Nine separate
 fresh clusters passed migrations, status, documents, reports, inbox,
 directory, edit conflicts, registration and shutdown. No live systems used.
+
+## OMEGA-61 · Let pending requests run between expensive PDF faces
+
+On the merged baseline, the concurrent 500-card run exceeded the existing
+500 ms threshold. The repaired renderer passed 29/29 phase 6 checks with
+28 successful probes, 490 valid records, 10 fixture failures, 124 A4 pages,
+a matching file checksum and correct QR resolution. See PERFORMANCE.md
+for five alternating timer trials per build and the observed throughput
+tradeoff. Lint, build, print sides, seven fitting sheet combinations,
+shutdown with an accepted export and browser selection checks passed.

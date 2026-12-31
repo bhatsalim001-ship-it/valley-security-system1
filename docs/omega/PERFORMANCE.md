@@ -66,3 +66,31 @@ terminated status and a nonexistent employee. Median concurrent list latency
 was 206.88 ms during the larger job. Browser evaluation took 2.57 ms at the
 median. No duplicate cards appeared. The deliberately missing template
 produced a failed job. These figures describe this local machine and fixture.
+
+## OMEGA-061 · Time between requests during PDF generation
+
+The server previously yielded after 15 records, even on duplex sheets where
+the reverse faces did not count toward that interval. It now checks elapsed
+time after each face and gives pending I/O a turn after roughly 20 ms.
+The next turn must still wait for the current face to finish. A slow face,
+PDF completion or a busy host can exceed this duration. The progress
+callback remains on the original 15-record interval and at completion.
+
+Use Node 24 and `node scripts/safe_test_runner.js benchmarks/omega-pdf-scheduling.js`.
+To compare, copy the same benchmark into a disposable checkout of bbb27e4
+with identical dependencies. Alternate the two builds across five trials.
+A 10 ms timer records the longest gap between callbacks including the tail
+through completion. Each run renders 80 synthetic duplex cards in memory
+and checks page counts, byte counts and progress. The table gives medians
+across five runs per build while unrelated local browser tasks were running.
+
+| Output | Pages | Largest timer gap before / after (ms) | Total time before / after (ms) |
+| --- | ---: | ---: | ---: |
+| A4 sheet | 20 | 290 / 127 | 832 / 790 |
+| CR80 single | 160 | 157 / 52 | 616 / 768 |
+
+The scheduling change improved responsiveness in this sample. CR80 took
+longer overall under shared load. Do not infer a throughput gain. In the
+separate phase 6 HTTP test, the slowest paired health and job-status probe
+was 932 ms before and 151 ms after. Both samples overlapped other work.
+The synthetic harness and the real service have different workloads.

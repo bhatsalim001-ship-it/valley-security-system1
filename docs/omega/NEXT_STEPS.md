@@ -1,6 +1,6 @@
-# OMEGA-061 · Continue on omega/cross-browser-review
+# OMEGA-062 · Continue on omega/cross-browser-review
 
-Verify batch PDF responsiveness, progress and final output. Recheck the narrow dashboard across all three engines.
+Recheck the Firefox dashboard label fix and local analytics coverage. Finish the integrated browser, layout and print checks.
 
 Use [RECOVERY](RECOVERY.md) to compare the branch with main first. Keep
 checks local to synthetic fixtures. Do not deploy or contact providers.

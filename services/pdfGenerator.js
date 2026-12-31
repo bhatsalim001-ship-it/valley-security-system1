@@ -14,7 +14,8 @@ const cardPdfRenderer = require('./cardPdfRenderer');
 
 const A4_WIDTH_PT = templatesLib.mmToPt(210);   // 595.2756 pt
 const A4_HEIGHT_PT = templatesLib.mmToPt(297);  // 841.8898 pt
-const YIELD_INTERVAL = 15;
+const PROGRESS_INTERVAL = 15;
+const RENDER_SLICE_MS = 20;
 
 function validateEmployeeForBatchPdf(emp, { requirePhoto = false } = {}) {
   const reasons = [];
@@ -204,6 +205,15 @@ async function generateBulkCardsPdf({
   const assetCache = new BoundedLruCache({ maxEntries: 64, maxBytes: 16 * 1024 * 1024 });
   let pageCount = 0;
 
+  // A complex front or a full sheet of backs can take much longer than a
+  // simple card. Bound uninterrupted work independently of progress writes.
+  let nextYield = performance.now() + RENDER_SLICE_MS;
+  async function servicePendingRequests() {
+    if (performance.now() < nextYield) return;
+    await new Promise(resolve => setImmediate(resolve));
+    nextYield = performance.now() + RENDER_SLICE_MS;
+  }
+
   try {
     if (outputMode === 'cr80-single') {
       const sides = duplexMode === 'front-only' ? ['front'] : (duplexMode === 'back-only' ? ['back'] : ['front', 'back']);
@@ -225,10 +235,10 @@ async function generateBulkCardsPdf({
             assetCache
           });
           pageCount++;
+          await servicePendingRequests();
         }
-        if ((i + 1) % YIELD_INTERVAL === 0) {
-          if (typeof onProgress === 'function') await onProgress(i + 1, employees.length);
-          await new Promise((r) => setImmediate(r));
+        if ((i + 1) % PROGRESS_INTERVAL === 0 && typeof onProgress === 'function') {
+          await onProgress(i + 1, employees.length);
         }
       }
     } else {
@@ -271,11 +281,11 @@ async function generateBulkCardsPdf({
             if (cropMarks) {
               drawSlotCropMarks(doc, x, y, dims.widthPt, dims.heightPt);
             }
+            await servicePendingRequests();
             if (side === 'front' || duplexMode === 'back-only') {
               renderedCards++;
-              if (renderedCards % YIELD_INTERVAL === 0) {
-                if (typeof onProgress === 'function') await onProgress(renderedCards, employees.length);
-                await new Promise((r) => setImmediate(r));
+              if (renderedCards % PROGRESS_INTERVAL === 0 && typeof onProgress === 'function') {
+                await onProgress(renderedCards, employees.length);
               }
             }
           }

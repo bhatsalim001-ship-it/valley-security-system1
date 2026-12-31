@@ -90,3 +90,5 @@
 - OMEGA-058 · Added optional, per-page consent for public analytics, synthetic browser coverage and a previous-worker update fixture. All 43 standard commands passed. The v33 fixture initially lacked its versioned accessibility stylesheet. Corrected the fixture and verified v33 to v34, including private request exclusion. Next verify the production bundle and publish the report and review branch.
 
 - OMEGA-60 · Run the PostgreSQL recovery drill on authenticated loopback TCP.
+
+- OMEGA-61 · Let pending requests run between expensive PDF faces.
