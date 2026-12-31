@@ -11,9 +11,10 @@ impact. A blocked check does not establish a defect on a live installation.
 | OMEGA-050 | P0 | Render's free plan lacks a persistent disk. Verify approved volumes, the actual release ledger, database TLS, trusted proxy, staff grants and managed restore. A local copy cannot establish these. |
 | OMEGA-051 | P1 | Check physical stock, duplex alignment, actual-size printing, live-origin verification and phone or scanner reads. Generated PDFs and raster scans passed. |
 | OMEGA-052 | P1 | Validate approved external providers, consent, configured recipients, account lifecycle and failure handling with separate test credentials. |
-| OMEGA-053 | P1 | Rerun current Firefox and WebKit workflows. Verify mobile install and camera behavior and assistive technology with real devices. Current browser downloads were unavailable. |
+| OMEGA-053 | P1 | Chromium, Firefox and WebKit desktop tests passed. Verify mobile install, camera permission, physical lens switching and assistive technology on real devices. |
 | OMEGA-054 | P1 | Confirm deployment policy, business rules, retention, third-party licensing, release approval and rollback ownership. |
 | OMEGA-055 | P2 | Measure sustained workload, memory, storage and timeouts with representative data volumes and deployment concurrency. |
+| OMEGA-059 | P1 | PR #9 is merged. Verify domain ownership, business details and real search results separately. |
 
 ## Operating limits
 

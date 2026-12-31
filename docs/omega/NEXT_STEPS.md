@@ -1,6 +1,6 @@
-# OMEGA-063 · Continue on omega/cross-browser-review
+# OMEGA-064 · Continue on omega/cross-browser-review
 
-Reproduce delayed camera permission and lens-switch cancellation on an isolated registration page. Verify stream cleanup before final review.
+Reconcile the merged baseline against the review branch, check the final integration evidence and record the remaining device and release checks.
 
 Use [RECOVERY](RECOVERY.md) to compare the branch with main first. Keep
 checks local to synthetic fixtures. Do not deploy or contact providers.

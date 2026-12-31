@@ -4,7 +4,8 @@ The existing Render service **automatically deploys main**. The owner
 confirmed this with the failed fc50b7c rollout. The service ran npm install
 and Node 26.15.1. The reviewed render.yaml settings did not take effect on
 that service. Even a documentation push can trigger a new rollout. Confirm
-authorization before changing main. Work on omega/full-platform-upgrade.
+authorization before changing main. Continue the current local review on
+omega/cross-browser-review.
 
 ## Recovering from the KILL_SWITCH_KEY exit
 
@@ -130,8 +131,9 @@ gate. Recheck the existing host's deployment policy before any main push.
    signed calibration record without tokens or employee data.
 6. **Browsers and accessibility.** On a trusted machine with Playwright
    Firefox and WebKit installed, set OMEGA_BROWSER to each engine and run
-   omega-session.js, omega4-interactions.js and omega4-print.js using the safe
-   runner. Give each print run a new OMEGA_PRINT_FILE. Verify actual iOS and
+   seo.js, omega-home.js, omega-dashboard.js, omega-session.js,
+   omega4-interactions.js, omega4-print.js and omega-camera-lifecycle.js
+   using the safe runner. The camera test uses synthetic canvas frames. Give each print run a new OMEGA_PRINT_FILE. Verify actual iOS and
    Android installation, update, offline visit, reconnect, photo permission
    denial and camera release. Test keyboard-only sign-in and recovery, dialog
    dismissal, reading order, validation announcements and dashboard controls

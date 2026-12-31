@@ -2,10 +2,10 @@
   "project": "Valley Security System",
   "mission": "OMEGA",
   "branch": "omega/cross-browser-review",
-  "current_phase": "21",
-  "current_task": "OMEGA-063",
-  "last_verified_commit": "21c90bfc92914595ce5708fae1805f4a22236fb8",
-  "last_updated_utc": "2026-12-31T05:37:07Z",
+  "current_phase": "16",
+  "current_task": "OMEGA-064",
+  "last_verified_commit": "a56ec48cc7aa671d6441c160ef301deaaac0d2c9",
+  "last_updated_utc": "2026-12-31T05:39:43Z",
   "completed_tasks": [
     "OMEGA-001",
     "OMEGA-002",
@@ -59,12 +59,13 @@
     "OMEGA-056",
     "OMEGA-057",
     "OMEGA-058",
-    "OMEGA-60",
-    "OMEGA-61",
-    "OMEGA-62"
+    "OMEGA-060",
+    "OMEGA-061",
+    "OMEGA-062",
+    "OMEGA-063"
   ],
   "in_progress_tasks": [
-    "OMEGA-063"
+    "OMEGA-064"
   ],
   "remaining_tasks": [
     "OMEGA-050",
@@ -136,9 +137,10 @@
     "OMEGA-056 Render startup with validated origins and missing mount safeguards on disposable PostgreSQL with TLS",
     "OMEGA-057 Render starts with invalid optional console keys locked and preserves the saved site-off state",
     "OMEGA-058 Local search implementation, six prerendered pages, contact actions, privacy and analytics opt-in on synthetic visits",
-    "OMEGA-60 Run the PostgreSQL recovery drill on authenticated loopback TCP",
-    "OMEGA-61 Let pending requests run between expensive PDF faces",
-    "OMEGA-62 Fit the dashboard group controls in Firefox and extend local three-engine coverage"
+    "OMEGA-060 Run the PostgreSQL recovery drill on authenticated loopback TCP",
+    "OMEGA-061 Let pending requests run between expensive PDF faces",
+    "OMEGA-062 Fit the dashboard group controls in Firefox and extend local three-engine coverage",
+    "OMEGA-063 Release stale camera streams after cancellation, denial or page exit"
   ],
   "failed_tests": [],
   "unverified_features": [
@@ -160,5 +162,5 @@
     "Dedicated SEO branch from main 96ddb25. Merged by PR #9. No equipment services or invented business details.",
     "PR #9 merged at bbb27e4. Owner approved omega/cross-browser-review and GitHub plus local tests only. Earlier hosting instructions are historical."
   ],
-  "next_action": "Reproduce delayed camera permission and lens-switch cancellation on an isolated registration page. Verify stream cleanup before final review."
+  "next_action": "Reconcile the merged baseline against the review branch, check the final integration evidence and record the remaining device and release checks."
 }

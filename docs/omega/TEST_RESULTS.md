@@ -613,7 +613,7 @@ required the separate development package path for the TLS restore harness.
 The rerun on Node 26.15.1 passed with an isolated cluster on loopback and
 the unchanged production bundle. All data was synthetic.
 
-## OMEGA-60 · Run the PostgreSQL recovery drill on authenticated loopback TCP
+## OMEGA-060 · Run the PostgreSQL recovery drill on authenticated loopback TCP
 
 Started from the verified GitHub main commit bbb27e4. The prior head
 96ddb25 is its first parent and the PR #9 tree matches 33b70b3. Used
@@ -630,7 +630,7 @@ and simultaneous intake creating one record and one card. Nine separate
 fresh clusters passed migrations, status, documents, reports, inbox,
 directory, edit conflicts, registration and shutdown. No live systems used.
 
-## OMEGA-61 · Let pending requests run between expensive PDF faces
+## OMEGA-061 · Let pending requests run between expensive PDF faces
 
 On the merged baseline, the concurrent 500-card run exceeded the existing
 500 ms threshold. The repaired renderer passed 29/29 phase 6 checks with
@@ -640,7 +640,7 @@ for five alternating timer trials per build and the observed throughput
 tradeoff. Lint, build, print sides, seven fitting sheet combinations,
 shutdown with an accepted export and browser selection checks passed.
 
-## OMEGA-62 · Fit the dashboard group controls in Firefox and extend local three-engine coverage
+## OMEGA-062 · Fit the dashboard group controls in Firefox and extend local three-engine coverage
 
 QA installation outside the production dependencies. With OMEGA_BROWSER
 set to chromium, firefox and webkit, run tests/seo.js, omega-home.js,
@@ -663,3 +663,20 @@ fixture only. It verifies the inactive local tag in each browser and runs
 the actual consent script in a network-free Node context with synthetic DOM
 events for privacy preferences, opt-in, contact intent and withdrawal.
 External tracking and real assistive technology remain untested.
+
+## OMEGA-063 · Release stale camera streams after cancellation, denial or page exit
+
+Reproduced in Chromium before the fix. Canceling a lens change before
+the new stream arrived reopened the camera dialog. Camera requests now
+have a sequence number and obsolete responses stop their tracks. Cancel,
+page exit and a gallery crop detach the video source. A denied switch
+closes the dialog and keeps the upload alternative available.
+
+With OMEGA_BROWSER set to chromium, firefox and webkit, run
+`node scripts/safe_test_runner.js tests/omega-camera-lifecycle.js`.
+All three passed with generated canvas streams and no camera permission.
+Checked delayed cancellation, denial feedback, track state, a 480 × 640
+crop, Escape, focus return and page exit. Existing registration tests with
+browser enabled passed on JSON and a fresh PostgreSQL store. Smart capture,
+onboarding, signed upload, CSV, build and lint passed. Real devices remain
+an owner acceptance step.

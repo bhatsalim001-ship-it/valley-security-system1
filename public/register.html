@@ -1745,6 +1745,7 @@
         let pendingPhotoEnhancementPromise = null;
         let photoProcessGeneration = 0;
         let activeStream = null;
+        let cameraRequest = 0;
         let activeCropper = null;
         let isAspectLocked = true; // Lock aspect ratio to 3:4 by default for official IDs
 
@@ -2081,6 +2082,8 @@
         // Open Cropper Modal
         function startCropper(base64Source) {
             if (!base64Source) return;
+            // A gallery selection can finish while a device request is pending.
+            closeLiveCamera();
             const sessionId = ++cropSessionId;
             pendingCropSource = base64Source;
 
@@ -2374,27 +2377,36 @@
 
         let currentFacingMode = 'user'; // 'user' for guard selfie, 'environment' for supervisor taking photo
 
-        // Open live camera capture modal
+        function releaseCameraStream() {
+            if (activeStream) activeStream.getTracks().forEach(track => track.stop());
+            activeStream = null;
+            document.getElementById('camera-stream-video').srcObject = null;
+        }
+
         async function openLiveCamera() {
             const modal = document.getElementById('camera-modal');
             const video = document.getElementById('camera-stream-video');
             const facingLabel = document.getElementById('camera-facing-label');
-
-            if (activeStream) {
-                activeStream.getTracks().forEach(track => track.stop());
-                activeStream = null;
-            }
+            const request = ++cameraRequest;
+            releaseCameraStream();
 
             try {
-                activeStream = await navigator.mediaDevices.getUserMedia({
-                    video: { 
-                        facingMode: currentFacingMode, 
-                        width: { ideal: 1280 }, 
-                        height: { ideal: 960 } 
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        facingMode: currentFacingMode,
+                        width: { ideal: 1280 },
+                        height: { ideal: 960 }
                     },
                     audio: false
                 });
-                video.srcObject = activeStream;
+                // A permission prompt may finish after Cancel, a second switch
+                // or navigation. Only the current request owns the preview.
+                if (request !== cameraRequest) {
+                    stream.getTracks().forEach(track => track.stop());
+                    return;
+                }
+                activeStream = stream;
+                video.srcObject = stream;
 
                 // Mirror video stream only for front selfie
                 if (currentFacingMode === 'user') {
@@ -2408,7 +2420,10 @@
                 modal.classList.add('active');
                 if (window.lucide && lucide.createIcons) lucide.createIcons();
             } catch (err) {
-                console.error("Camera access failed:", err);
+                if (request !== cameraRequest) return;
+                closeLiveCamera();
+                currentFacingMode = 'user';
+                console.warn('Camera unavailable', err.name);
                 alert("Could not access your camera. Please check your browser permissions or upload a photo from your gallery instead.");
             }
         }
@@ -2421,20 +2436,19 @@
 
         // Close camera modal
         function closeLiveCamera() {
-            const modal = document.getElementById('camera-modal');
-            modal.classList.remove('active');
-            if (activeStream) {
-                activeStream.getTracks().forEach(track => track.stop());
-                activeStream = null;
-            }
+            cameraRequest++;
+            releaseCameraStream();
+            document.getElementById('camera-modal').classList.remove('active');
         }
+
+        window.addEventListener('pagehide', closeLiveCamera);
 
         // Snap portrait photo and stop stream
         function snapSelfie() {
             const video = document.getElementById('camera-stream-video');
             const vw = video ? video.videoWidth : 0;
             const vh = video ? video.videoHeight : 0;
-            if (!vw || !vh) {
+            if (!activeStream || !vw || !vh || video.readyState < 2) {
                 alert('Camera is still starting. Please wait a second and tap Capture Photo again.');
                 return;
             }
@@ -2466,7 +2480,6 @@
             ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
 
             const selfieBase64 = canvas.toDataURL('image/jpeg', 0.92);
-            closeLiveCamera();
             startCropper(selfieBase64);
         }
 
