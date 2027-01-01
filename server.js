@@ -658,7 +658,7 @@ app.use(helmet({
   crossOriginResourcePolicy: { policy: "cross-origin" },
   // Google Sign-In needs to open its own popup/iframe – relax COOP from default
   crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" },
-  referrerPolicy: { policy: "no-referrer" },
+  referrerPolicy: { policy: "same-origin" },
   frameguard: { action: "deny" },
   hsts: NODE_ENV === 'production' ? { maxAge: 31536000, includeSubDomains: true, preload: true } : false
 }));
@@ -754,10 +754,15 @@ function validateStringIdArray(ids, { min = 1, max = 500, label = 'employeeIds' 
 // SECURITY: Same-Origin CSRF guard for cookie-authenticated state-changing requests
 app.use((req,res,next) => {
   if (['GET','HEAD','OPTIONS'].includes(req.method)) return next();
-  const source = req.headers.origin || req.headers.referer;
+  const secFetchSite = req.headers['sec-fetch-site'];
+  if (secFetchSite === 'cross-site') {
+    return res.status(403).json({success:false,error:'Untrusted request origin.'});
+  }
+  const origin = req.headers.origin;
+  const source = (origin && origin !== 'null') ? origin : req.headers.referer;
   const cookie = req.cookies.auth_token || req.cookies.vsa_kill_session;
-  if ((source && !isTrustedOrigin(source, req.headers.host)) ||
-      (production && cookie && !source) || req.headers['sec-fetch-site'] === 'cross-site') {
+  const trusted = source ? isTrustedOrigin(source, req.headers.host) : false;
+  if (source ? !trusted : (production && cookie && secFetchSite !== 'same-origin')) {
     return res.status(403).json({success:false,error:'Untrusted request origin.'});
   }
   next();
